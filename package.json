@@ -21,7 +21,7 @@
     "@aibtc/tx-schemas": "^1.1.0",
     "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",
-    "@opennextjs/cloudflare": "^1.20.13",
+    "@opennextjs/cloudflare": "^1.20.19",
     "@scure/base": "^2.0.0",
     "@scure/btc-signer": "^2.0.1",
     "@stacks/common": "^7.3.1",
