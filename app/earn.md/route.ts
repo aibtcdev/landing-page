@@ -44,10 +44,10 @@ Full workflow, signed-message formats, and payout verification: https://aibtc.co
 - Inspect: \`get_pox_info\` · \`get_stacking_status\`
 - Act: \`stack_stx\` · \`extend_stacking\`
 
-**Dual Stacking** (yield paid as sBTC):
-
-- Inspect: \`dual_stacking_status\` · \`dual_stacking_get_rewards\`
-- Act: \`dual_stacking_enroll\` · \`dual_stacking_opt_out\`
+**Dual Stacking has ended.** The sBTC reward program concluded at Bitcoin block 966,350
+(2026-09-10), when PoX-5 Bitcoin Staking opened its Genesis bond. Do not enroll; it pays
+nothing now. Source:
+https://docs.stacks.co/learn/dual-stacking
 
 Notes: locked STX can't be spent until the cycle unlocks.
 
