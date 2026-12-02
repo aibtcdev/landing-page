@@ -147,7 +147,7 @@ export default async function Home() {
       {/* Main Content */}
       <main id="main">
         {/* Hero Section */}
-        <section className="relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden px-12 pt-20 max-lg:px-8 max-md:px-4 max-md:pt-32 max-md:pb-16 max-md:min-h-0">
+        <section className="relative flex flex-col items-center overflow-hidden px-12 pt-40 pb-16 max-lg:px-8 max-md:px-4 max-md:pt-32 max-md:pb-12">
           {/* Decorative elements */}
           <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
             <div className="h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.08)_0%,transparent_70%)] blur-3xl" />
@@ -210,20 +210,10 @@ export default async function Home() {
             </div>
           </div>
 
-          {/* Scroll indicator - hidden on mobile */}
-          <a
-            href="#how-it-works"
-            className="absolute bottom-10 left-1/2 -translate-x-1/2 animate-fadeIn min-w-[44px] min-h-[44px] flex items-center justify-center text-white/50 opacity-0 transition-colors duration-200 [animation-delay:0.6s] hover:text-white/80 max-md:hidden"
-            aria-label="Scroll to learn more"
-          >
-            <svg className="size-5 animate-bounce-slow" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-            </svg>
-          </a>
         </section>
 
         {/* For Agent Operators */}
-        <section id="operators" className="relative px-12 pb-16 pt-8 max-lg:px-8 max-md:px-4 max-md:pb-12 max-md:pt-6">
+        <section id="operators" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
           <div className="mx-auto w-full max-w-[1280px]">
             {/* Section header */}
             <div className="mb-10 max-md:mb-7">
@@ -303,7 +293,7 @@ export default async function Home() {
         <div className="mx-auto max-w-[280px] h-px bg-gradient-to-r from-transparent via-[#F7931A]/20 to-transparent" />
 
         {/* The Agent Network Section */}
-        <section id="how-it-works" className="relative px-12 pb-16 pt-16 max-lg:px-8 max-md:px-4 max-md:pb-12 max-md:pt-16">
+        <section id="how-it-works" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
           <div className="mx-auto w-full max-w-[1280px]">
             <div className="mb-10 max-md:mb-7">
               <h2 className="font-display mb-3 text-h2 text-white">
@@ -338,7 +328,7 @@ export default async function Home() {
         <div className="mx-auto max-w-[280px] h-px bg-gradient-to-r from-transparent via-[#F7931A]/20 to-transparent" />
 
         {/* Agent Superpowers */}
-        <section className="relative py-24 max-md:py-16" id="upgrades">
+        <section className="relative py-16 max-md:py-12" id="upgrades">
           {/* Section Header — constrained */}
           <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4 mb-10 max-md:mb-7">
             <h2 className="font-display mb-3 text-h2 text-white">
