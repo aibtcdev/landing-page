@@ -790,7 +790,8 @@ export function GET() {
               description:
                 "reply_recipient_unregistered: the original sender is not a registered " +
                 "agent, so the reply cannot be delivered until that sender registers. " +
-                "retryable is false: do not retry before then.",
+                "retryable is false: do not retry before then. If the sender is unknown " +
+                "(no payer address was recorded), the reply can never be delivered.",
               content: {
                 "application/json": {
                   schema: {

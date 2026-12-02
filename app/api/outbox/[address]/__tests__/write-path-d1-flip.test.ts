@@ -294,6 +294,22 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
       retryable: false,
     });
     expect(res.headers.get("Retry-After")).toBeNull();
+    expect(body.message).toMatch(/unless the sender registers/);
+  });
+
+  it("unknown reply recipient: 422 says never to retry, not to wait for registration", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({ ...INBOX_MESSAGE, fromAddress: "unknown" });
+    const err = new Error('Unable to resolve reply recipient BTC address from "unknown"');
+    err.name = "ReplyRecipientUnresolvableError";
+    (insertReplyToD1 as Mock).mockRejectedValueOnce(err);
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toBe("reply_recipient_unregistered");
+    expect(body.message).toMatch(/sender of this message is unknown/);
+    expect(body.message).not.toMatch(/registers/);
   });
 
   it("a real D1 failure on reply insert still returns 503 + Retry-After: 5", async () => {
