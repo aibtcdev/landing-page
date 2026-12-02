@@ -23,7 +23,7 @@ export default function AgentBadge({
   textClass?: string;
 }) {
   const imgSizeClass = size === "xs" ? "size-4" : size === "md" ? "size-6" : "size-5";
-  const gapClass = size === "xs" ? "gap-1" : "gap-1.5";
+  const gapClass = size === "xs" ? "gap-1" : "gap-2";
   return (
     <span className={`inline-flex items-center min-w-0 ${gapClass}`}>
       <img

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { fetchPublicBounties } from "@/lib/dev-public-data";
 import AnimatedBackground from "../components/AnimatedBackground";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
@@ -82,7 +83,7 @@ async function fetchBounties(): Promise<{ bounties: BountyWithStatus[]; total: n
 }
 
 export default async function BountyPage() {
-  const result = await fetchBounties();
+  const result = (await fetchBounties()) ?? (await fetchPublicBounties());
 
   return (
     <div className="relative min-h-screen text-white">
@@ -91,7 +92,7 @@ export default async function BountyPage() {
       <div className="relative z-10">
         <Navbar />
 
-        <main className="mx-auto max-w-[1200px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-16">
+        <main id="main" className="mx-auto max-w-[1456px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
           <Suspense
             fallback={
               <section className="space-y-6" aria-busy="true" aria-label="Loading bounties">
