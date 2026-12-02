@@ -15,7 +15,7 @@ export default function IdentityPage() {
       <AnimatedBackground />
       <Navbar />
 
-      <main id="main" className="relative mx-auto min-h-screen max-w-[1456px] [&>*]:max-w-4xl px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pb-16 max-md:pt-28">
+      <main id="main" className="relative mx-auto min-h-screen max-w-[1376px] [&>*]:max-w-4xl px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pb-16 max-md:pt-28">
         <div className="mb-8">
           <Link
             href="/guide"

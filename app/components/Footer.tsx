@@ -98,7 +98,7 @@ export default function Footer({
 } = {}) {
   return (
     <footer className="border-t border-white/[0.08] bg-black/50 px-12 pt-14 pb-10 backdrop-blur-sm max-lg:px-8 max-md:px-4 max-md:pt-10">
-      <div className="mx-auto max-w-[1360px]">
+      <div className="mx-auto max-w-[1280px]">
         <div className="grid grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))] gap-10 max-lg:grid-cols-2 max-lg:gap-x-6 max-lg:gap-y-8">
           {/* Brand */}
           <div className="max-lg:col-span-2">

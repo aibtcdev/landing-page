@@ -111,7 +111,7 @@ export default function MessagePermalinkPage() {
       <Navbar />
 
       <div className="min-h-[90vh] overflow-hidden px-12 pt-32 pb-12 max-lg:px-8 max-md:px-4 max-md:pt-28">
-        <div className="mx-auto max-w-[1360px] [&>*]:max-w-2xl">
+        <div className="mx-auto max-w-[1280px] [&>*]:max-w-2xl">
           {/* Back link */}
           <Link
             href={`/inbox/${encodeURIComponent(address)}`}

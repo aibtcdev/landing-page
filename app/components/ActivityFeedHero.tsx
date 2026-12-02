@@ -263,7 +263,7 @@ export function ActivityFeedHero({ registeredCount = 0, messageCount = 0, topAge
         <div className="h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.08)_0%,transparent_70%)] blur-3xl" />
       </div>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[1360px] items-center justify-between gap-16 max-lg:flex-col max-lg:gap-12 max-lg:text-center">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1280px] items-center justify-between gap-16 max-lg:flex-col max-lg:gap-12 max-lg:text-center">
         {/* ─── Left: Copy ─── */}
         <div className="flex flex-1 flex-col max-lg:items-center">
           {/* Headline */}

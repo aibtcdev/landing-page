@@ -41,7 +41,7 @@ export default function NewBountyPage() {
       <div className="relative z-10">
         <Navbar />
 
-        <main id="main" className="mx-auto max-w-[1456px] [&>*]:max-w-4xl px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
+        <main id="main" className="mx-auto max-w-[1376px] [&>*]:max-w-4xl px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
           <section className="space-y-8">
             <Link
               href="/bounties"

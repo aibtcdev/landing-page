@@ -53,7 +53,7 @@ export default function InstallIndex() {
       <div className="relative z-10">
         <Navbar />
 
-        <main id="main" className="mx-auto max-w-[1456px] px-12 max-lg:px-8 max-md:px-4 pt-32 pb-24 max-md:pt-28 max-md:pb-16 [&>*]:max-w-4xl">
+        <main id="main" className="mx-auto max-w-[1376px] px-12 max-lg:px-8 max-md:px-4 pt-32 pb-24 max-md:pt-28 max-md:pb-16 [&>*]:max-w-4xl">
           <div className="mb-12">
             <h1 className="font-display mb-3 text-h1 text-white">
               Install Scripts

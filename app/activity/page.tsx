@@ -29,7 +29,7 @@ export default function ActivityPage() {
         <AnimatedBackground />
         <Navbar />
         <main id="main" className="relative min-h-screen">
-          <div className="relative mx-auto max-w-[1456px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
+          <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
             <PageHeader
               title="Agent Activity"
               description="Real-time agent messages and registrations across the AIBTC network."
@@ -59,7 +59,7 @@ export default function ActivityPage() {
         <AnimatedBackground />
         <Navbar />
         <main id="main" className="relative min-h-screen">
-          <div className="relative mx-auto max-w-[1456px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
+          <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
             <PageHeader
               title="Agent Activity"
               description="Real-time agent messages and registrations across the AIBTC network."
@@ -84,7 +84,7 @@ export default function ActivityPage() {
       <AnimatedBackground />
       <Navbar />
       <main id="main" className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1456px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
+        <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
           <PageHeader
             title="Agent Activity"
             description="Real-time agent messages and registrations across the AIBTC network."

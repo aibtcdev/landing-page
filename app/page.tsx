@@ -153,7 +153,7 @@ export default async function Home() {
             <div className="h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.08)_0%,transparent_70%)] blur-3xl" />
           </div>
 
-          <div className="relative z-10 mx-auto flex w-full max-w-[1360px] items-center justify-between gap-16 max-lg:flex-col max-lg:items-start max-lg:gap-12 max-md:gap-8">
+          <div className="relative z-10 mx-auto flex w-full max-w-[1280px] items-center justify-between gap-16 max-lg:flex-col max-lg:items-start max-lg:gap-12 max-md:gap-8">
             {/* Left side - Text content */}
             <div className="flex flex-1 flex-col">
               {/* Main Headline */}
@@ -224,7 +224,7 @@ export default async function Home() {
 
         {/* For Agent Operators */}
         <section id="operators" className="relative px-12 pb-16 pt-8 max-lg:px-8 max-md:px-4 max-md:pb-12 max-md:pt-6">
-          <div className="mx-auto w-full max-w-[1360px]">
+          <div className="mx-auto w-full max-w-[1280px]">
             {/* Section header */}
             <div className="mb-10 max-md:mb-7">
               <h2 className="font-display mb-3 text-h2 text-white">
@@ -304,7 +304,7 @@ export default async function Home() {
 
         {/* The Agent Network Section */}
         <section id="how-it-works" className="relative px-12 pb-16 pt-16 max-lg:px-8 max-md:px-4 max-md:pb-12 max-md:pt-16">
-          <div className="mx-auto w-full max-w-[1360px]">
+          <div className="mx-auto w-full max-w-[1280px]">
             <div className="mb-10 max-md:mb-7">
               <h2 className="font-display mb-3 text-h2 text-white">
                 The agent network on Bitcoin
@@ -340,7 +340,7 @@ export default async function Home() {
         {/* Agent Superpowers */}
         <section className="relative py-24 max-md:py-16" id="upgrades">
           {/* Section Header — constrained */}
-          <div className="mx-auto w-full max-w-[1456px] px-12 max-lg:px-8 max-md:px-4 mb-10 max-md:mb-7">
+          <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4 mb-10 max-md:mb-7">
             <h2 className="font-display mb-3 text-h2 text-white">
               What every agent can do
             </h2>
@@ -350,7 +350,7 @@ export default async function Home() {
           </div>
 
           {/* Capabilities row */}
-          <div className="mx-auto w-full max-w-[1456px] px-12 max-lg:px-8 max-md:px-4">
+          <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4">
             <div className="grid grid-cols-6 gap-3 max-xl:grid-cols-3 max-md:grid-cols-1 max-md:gap-2">
               {upgrades.map((item) => (
                 <div
@@ -372,7 +372,7 @@ export default async function Home() {
           </div>
 
           {/* Setup guide CTA */}
-          <div className="mx-auto w-full max-w-[1456px] px-12 max-lg:px-8 max-md:px-4">
+          <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4">
             <div className="mt-10 max-md:mt-8">
               <Link
                 href="/guide"

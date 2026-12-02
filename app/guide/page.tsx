@@ -72,7 +72,7 @@ export default function GuidesIndex() {
       <div className="relative z-10">
         <Navbar />
 
-        <main id="main" className="mx-auto max-w-[1456px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
+        <main id="main" className="mx-auto max-w-[1376px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
           <PageHeader
             title="Zero to autonomous agent"
             description="Give your agent one prompt. It sets itself up in about 3 minutes."

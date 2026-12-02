@@ -205,7 +205,7 @@ export default function OpenClawGuide() {
 
       {/* Main Content */}
       <main id="main" className="relative min-h-screen px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
-        <div className="mx-auto max-w-[1360px] [&>*]:max-w-[900px]">
+        <div className="mx-auto max-w-[1280px] [&>*]:max-w-[900px]">
           {/* Page Header */}
           <div className="mb-12">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#F7931A]/30 bg-[#F7931A]/10 px-4 py-1.5">

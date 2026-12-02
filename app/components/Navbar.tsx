@@ -133,7 +133,7 @@ export default function Navbar() {
             : "border-transparent bg-transparent py-5 max-lg:py-4"
         }`}
       >
-        <div className="mx-auto flex max-w-[1360px] items-center justify-between">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between">
           <Link href="/" className="group rounded-md" aria-label="AIBTC home">
             <Image
               src={`${basePath}/Primary_Logo/SVG/AIBTC_PrimaryLogo_KO.svg`}

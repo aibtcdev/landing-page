@@ -44,7 +44,7 @@ export default function AgentStrip() {
 
   return (
     <section id="agents" className="relative px-12 py-10 max-lg:px-8 max-md:px-4 max-md:py-8">
-      <div className="mx-auto w-full max-w-[1360px]">
+      <div className="mx-auto w-full max-w-[1280px]">
         {/* View all link */}
         <div className="mb-6 flex items-center justify-end max-md:mb-5">
           <Link

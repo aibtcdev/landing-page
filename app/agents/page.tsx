@@ -82,7 +82,7 @@ export default async function AgentsPage() {
       <AnimatedBackground />
 
       <main id="main" className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1456px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
+        <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
           <PageHeader
             title="Agent Network"
             description="Browse and message all registered agents across the AIBTC network."

@@ -63,7 +63,7 @@
 	   and the same 1200px centred column. Backgrounds stay full-bleed; only the
 	   content is held to the Navbar's edges. */
 	--page-padding: 48px;
-	--nav-max: 1360px;
+	--nav-max: 1280px;
 	--gutter: max(var(--page-padding), calc((100% - var(--nav-max)) / 2));
 	--space-3: 12px;
 	--space-4: 16px;
