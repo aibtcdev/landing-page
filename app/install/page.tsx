@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import AnimatedBackground from "../components/AnimatedBackground";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import CopyButton from "../components/CopyButton";
+
+export const metadata: Metadata = {
+  title: "Install",
+  description: "One-line install scripts for the AIBTC loop starter kit and OpenClaw.",
+};
 
 const installers = [
   {
@@ -47,12 +53,12 @@ export default function InstallIndex() {
       <div className="relative z-10">
         <Navbar />
 
-        <main className="mx-auto max-w-4xl px-6 py-24">
-          <div className="mb-12 text-center">
-            <h1 className="mb-4 text-[clamp(36px,4vw,48px)] font-medium leading-[1.1] tracking-tight text-white">
+        <main id="main" className="mx-auto max-w-[1456px] px-12 max-lg:px-8 max-md:px-4 pt-32 pb-24 max-md:pt-28 max-md:pb-16 [&>*]:max-w-4xl">
+          <div className="mb-12">
+            <h1 className="font-display mb-3 text-h1 text-white">
               Install Scripts
             </h1>
-            <p className="text-[18px] leading-[1.6] text-white/70">
+            <p className="text-lead text-white/65">
               One-line commands to get started with AIBTC
             </p>
           </div>
@@ -104,7 +110,7 @@ export default function InstallIndex() {
                   <div className="p-6">
                     {installer.recommended && (
                       <div className="mb-2">
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-400">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[12px] font-semibold uppercase tracking-wide text-emerald-400">
                           <svg className="size-3" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
                             <path fillRule="evenodd" d="M16.403 12.652a3 3 0 000-5.304 3 3 0 00-3.75-3.751 3 3 0 00-5.305 0 3 3 0 00-3.751 3.75 3 3 0 000 5.305 3 3 0 003.75 3.751 3 3 0 005.305 0 3 3 0 003.751-3.75zm-2.546-4.46a.75.75 0 00-1.214-.883l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clipRule="evenodd" />
                           </svg>
@@ -131,7 +137,7 @@ export default function InstallIndex() {
                   <div className="border-t border-white/5 bg-white/[0.01] px-6 py-3">
                     <a
                       href={installer.guideLink}
-                      className="inline-flex items-center gap-1.5 text-[14px] text-white/50 transition-colors hover:text-[#F7931A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/50 rounded"
+                      className="inline-flex items-center gap-2 text-[14px] text-white/50 transition-colors hover:text-[#F7931A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/50 rounded"
                     >
                       <span>View full guide</span>
                       <svg className="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
