@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -54,7 +55,7 @@ function SocialLinks({
 }) {
   const baseStyles =
     variant === "header"
-      ? "text-white/40 hover:text-white"
+      ? "text-white/55 hover:text-white"
       : "text-white/60 hover:text-white";
 
   return (
@@ -76,13 +77,26 @@ function SocialLinks({
   );
 }
 
+function isActivePath(pathname: string | null, href: string) {
+  if (!pathname) return false;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export default function Navbar() {
+  const pathname = usePathname();
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuPath, setMenuPath] = useState(pathname);
+
+  // Close the mobile menu whenever the route changes (back/forward, in-page links).
+  if (menuPath !== pathname) {
+    setMenuPath(pathname);
+    if (isMenuOpen) setIsMenuOpen(false);
+  }
 
   useEffect(() => {
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 50);
+      setIsScrolled(window.scrollY > 8);
     };
 
     window.addEventListener("scroll", handleScroll, { passive: true });
@@ -92,39 +106,51 @@ export default function Navbar() {
   }, []);
 
   useEffect(() => {
-    if (isMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
+    if (!isMenuOpen) return;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
       document.body.style.overflow = "";
-    }
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isMenuOpen]);
 
   return (
     <>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-[#F7931A] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-black"
+      >
+        Skip to content
+      </a>
       <header
-        className={`fixed left-0 right-0 top-0 z-[60] px-12 pb-5 pt-5 transition-[background-color,border-color,padding,backdrop-filter] duration-200 ease-out max-xl:px-8 max-lg:px-5 max-lg:pb-4 max-lg:pt-4 ${
-          isScrolled
-            ? "border-b border-white/[0.06] bg-[rgba(10,10,10,0.75)] pb-4 pt-4 backdrop-blur-2xl backdrop-saturate-150 max-lg:pb-3 max-lg:pt-3"
-            : "border-b border-transparent"
+        className={`fixed left-0 right-0 top-0 z-[60] border-b px-12 transition-[background-color,border-color,padding] duration-200 ease-out max-lg:px-8 max-md:px-4 ${
+          isScrolled || isMenuOpen
+            ? "border-white/[0.08] bg-black/90 py-3 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl backdrop-saturate-150"
+            : "border-transparent bg-transparent py-5 max-lg:py-4"
         }`}
       >
-        <div className="mx-auto flex max-w-[1200px] items-center justify-between">
-          <Link href="/" className="group">
+        <div className="mx-auto flex max-w-[1360px] items-center justify-between">
+          <Link href="/" className="group rounded-md" aria-label="AIBTC home">
             <Image
               src={`${basePath}/Primary_Logo/SVG/AIBTC_PrimaryLogo_KO.svg`}
               alt="AIBTC"
               width={120}
               height={32}
               priority
-              className="h-8 w-auto transition-[filter] duration-200 group-hover:drop-shadow-[0_0_20px_rgba(247,147,26,0.5)] max-lg:h-7"
+              className="h-7 w-auto transition-[filter] duration-200 group-hover:drop-shadow-[0_0_20px_rgba(247,147,26,0.5)] max-lg:h-6"
             />
           </Link>
 
           {/* Mobile Menu Button */}
           <button
-            className="hidden size-11 items-center justify-center rounded-lg border border-white/15 bg-white/[0.08] transition-[background-color,border-color] duration-200 hover:border-white/25 hover:bg-white/[0.12] max-lg:flex"
+            className="hidden size-10 items-center justify-center rounded-xl border border-white/15 bg-black/50 transition-[background-color,border-color] duration-200 hover:border-white/25 hover:bg-white/[0.12] max-lg:flex"
             aria-label={isMenuOpen ? "Close menu" : "Open menu"}
             aria-expanded={isMenuOpen}
+            aria-controls="mobile-nav"
             onClick={() => setIsMenuOpen(!isMenuOpen)}
           >
             <div className="flex size-5 flex-col items-center justify-center gap-[5px]">
@@ -140,18 +166,26 @@ export default function Navbar() {
             role="navigation"
             aria-label="Main navigation"
           >
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className="inline-flex shrink-0 items-center whitespace-nowrap px-2 py-1 text-[13px] xl:px-3 xl:text-sm font-medium text-white/60 transition-colors duration-200 hover:text-white"
-              >
-                {link.label}
-              </Link>
-            ))}
+            {navLinks.map((link) => {
+              const active = isActivePath(pathname, link.href);
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 xl:px-3.5 xl:text-sm ${
+                    active
+                      ? "bg-white/[0.09] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+                      : "text-white/65 hover:bg-white/[0.05] hover:text-white"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
             <Link
               href="/guide"
-              className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[#F7931A]/30 bg-[rgba(30,20,10,0.85)] px-3 py-1.5 text-[13px] xl:px-4 xl:py-2 xl:text-sm font-medium text-[#F7931A] transition-[background-color,border-color,color,transform] duration-200 hover:border-[#F7931A]/50 hover:bg-[rgba(40,28,12,0.9)] hover:text-[#FFB347] active:scale-[0.97]"
+              className="btn-primary ml-2 shrink-0 whitespace-nowrap px-4 py-2 text-[13px] xl:text-sm"
             >
               Get Started
             </Link>
@@ -161,6 +195,8 @@ export default function Navbar() {
 
       {/* Mobile Menu Overlay — rendered outside header to avoid backdrop-filter containing block */}
       <nav
+        id="mobile-nav"
+        aria-hidden={!isMenuOpen}
         className={`fixed inset-0 z-[55] hidden flex-col items-center justify-center gap-2 overflow-y-auto px-5 py-20 bg-black/98 backdrop-blur-[24px] transition-[opacity,visibility] duration-300 max-lg:flex ${
           isMenuOpen
             ? "visible opacity-100"
@@ -169,21 +205,31 @@ export default function Navbar() {
         role="navigation"
         aria-label="Mobile navigation"
       >
-        {navLinks.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            onClick={() => setIsMenuOpen(false)}
-            className="w-full max-w-[280px] shrink-0 rounded-xl border border-white/10 bg-white/5 px-6 py-3.5 text-center text-base font-medium text-white/85 transition-colors duration-200 hover:border-white/20 hover:bg-white/10"
-          >
-            {link.label}
-          </Link>
-        ))}
+        {navLinks.map((link) => {
+          const active = isActivePath(pathname, link.href);
+          return (
+            <Link
+              key={link.href}
+              href={link.href}
+              tabIndex={isMenuOpen ? undefined : -1}
+              aria-current={active ? "page" : undefined}
+              onClick={() => setIsMenuOpen(false)}
+              className={`w-full max-w-[280px] shrink-0 rounded-xl border px-6 py-3.5 text-center text-base font-medium transition-colors duration-200 ${
+                active
+                  ? "border-[#F7931A]/40 bg-[#F7931A]/10 text-white"
+                  : "border-white/10 bg-white/5 text-white/85 hover:border-white/20 hover:bg-white/10"
+              }`}
+            >
+              {link.label}
+            </Link>
+          );
+        })}
 
         <Link
           href="/guide"
+          tabIndex={isMenuOpen ? undefined : -1}
           onClick={() => setIsMenuOpen(false)}
-          className="mt-2 inline-flex w-full max-w-[280px] shrink-0 items-center justify-center rounded-xl bg-[#F7931A] py-3.5 text-base font-medium text-white transition-[background-color,transform] duration-200 hover:bg-[#E8850F] active:scale-[0.97]"
+          className="btn-primary mt-2 w-full max-w-[280px] shrink-0 py-3.5 text-base"
         >
           Get Started
         </Link>
