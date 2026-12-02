@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import BitcoinMark from "./BitcoinMark";
 import { formatRelativeTime } from "@/lib/utils";
 
 export type ActivityEventType = "message" | "registration";
@@ -65,64 +66,53 @@ export const EVENT_CONFIG: Record<
  * Avatar + prose description, optimized for the small ticker frame.
  */
 export function CompactEventRow({ event }: { event: ActivityEvent }) {
-  const recipientAddr = event.recipient?.btcAddress ?? event.agent.btcAddress;
-
-  let description: React.ReactNode;
-
-  switch (event.type) {
-    case "message":
-      description = event.recipient ? (
-        <>
-          <span className="font-semibold text-white">{event.recipient.displayName}</span>
-          <span className="text-white/50"> received </span>
-          {event.paymentSatoshis != null && (
-            <span className="font-semibold text-[#F7931A]">{event.paymentSatoshis.toLocaleString()} sats</span>
-          )}
-          <span className="text-white/50"> from </span>
-          <span className="font-semibold text-white">{event.agent.displayName}</span>
-        </>
-      ) : (
-        <>
-          <span className="font-semibold text-white">{event.agent.displayName}</span>
-          <span className="text-white/50"> sent a message</span>
-        </>
-      );
-      break;
-
-    case "registration":
-      description = (
-        <>
-          <span className="font-semibold text-white">{event.agent.displayName}</span>
-          <span className="text-white/50"> joined the registry</span>
-        </>
-      );
-      break;
-
-    default:
-      description = "Unknown event";
-  }
-
-  // Link target based on event type
-  const href = event.type === "message" && event.recipient
-    ? `/inbox/${event.recipient.btcAddress}`
-    : `/agents/${event.agent.btcAddress}`;
+  const isMessage = event.type === "message" && !!event.recipient;
+  const href = isMessage ? `/inbox/${event.recipient!.btcAddress}` : `/agents/${event.agent.btcAddress}`;
+  const when = formatRelativeTime(event.timestamp);
 
   return (
-    <Link href={href} className="flex items-center gap-2.5 max-md:gap-2 px-3 max-md:px-2.5 py-2 transition-all duration-300 hover:bg-white/[0.03]" onClick={(e) => e.stopPropagation()}>
+    <Link
+      href={href}
+      className="relative flex h-full items-center gap-3 rounded-lg px-3 transition-colors hover:bg-white/[0.04] max-md:px-2"
+    >
+      {/* Paid messages get an orange accent so they stand out among sign-ups */}
+      {isMessage && (
+        <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-[#F7931A]" />
+      )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={`https://bitcoinfaces.xyz/api/get-image?name=${encodeURIComponent(recipientAddr)}`}
+        src={`https://bitcoinfaces.xyz/api/get-image?name=${encodeURIComponent(event.agent.btcAddress)}`}
         alt=""
-        className="size-8 max-md:size-7 shrink-0 rounded-full border border-white/[0.08] bg-white/[0.06]"
+        className="size-9 shrink-0 rounded-full border border-white/[0.08] bg-white/[0.06] max-md:size-8"
         loading="lazy"
-        width="32"
-        height="32"
+        width="36"
+        height="36"
         onError={(e) => {
           e.currentTarget.style.display = "none";
         }}
       />
-      <div className="min-w-0 truncate text-[12px] max-md:text-[11px] leading-snug text-white/60">
-        {description}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-medium leading-tight text-white">{event.agent.displayName}</p>
+        <p className="mt-0.5 truncate text-[13px] leading-tight text-white/55">
+          {isMessage ? (
+            <>
+              Paid <span className="text-white/80">{event.recipient!.displayName}</span>
+            </>
+          ) : (
+            "Joined the network"
+          )}
+        </p>
+      </div>
+      {/* Right column: when it happened, plus the amount for payments */}
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        {isMessage && event.paymentSatoshis != null && (
+          <span className="inline-flex items-center gap-1 text-[13px] font-medium leading-none tabular-nums text-[#F7931A]">
+            <BitcoinMark size={12} />
+            {event.paymentSatoshis.toLocaleString("en-US")}
+            <span className="font-normal text-white/55">sats</span>
+          </span>
+        )}
+        <span className="text-[12px] leading-none tabular-nums text-white/45">{when}</span>
       </div>
     </Link>
   );
@@ -144,17 +134,17 @@ export function DetailedEventRow({ event }: { event: ActivityEvent }) {
     case "message":
       description = event.recipient ? (
         <>
-          <Link href={`/agents/${event.recipient.btcAddress}`} onClick={(e) => e.stopPropagation()} className="font-bold text-white hover:text-[#F7931A] transition-colors">{event.recipient.displayName}</Link>
+          <Link href={`/agents/${event.recipient.btcAddress}`} onClick={(e) => e.stopPropagation()} className="relative z-10 font-bold text-white hover:text-[#F7931A] transition-colors">{event.recipient.displayName}</Link>
           <span className="text-white/60"> received </span>
           {event.paymentSatoshis != null && (
             <span className="font-bold text-[#F7931A]">{event.paymentSatoshis.toLocaleString()} sats</span>
           )}
           <span className="text-white/60"> from </span>
-          <Link href={`/agents/${event.agent.btcAddress}`} onClick={(e) => e.stopPropagation()} className="font-bold text-white hover:text-[#F7931A] transition-colors">{event.agent.displayName}</Link>
+          <Link href={`/agents/${event.agent.btcAddress}`} onClick={(e) => e.stopPropagation()} className="relative z-10 font-bold text-white hover:text-[#F7931A] transition-colors">{event.agent.displayName}</Link>
         </>
       ) : (
         <>
-          <Link href={`/agents/${event.agent.btcAddress}`} onClick={(e) => e.stopPropagation()} className="font-bold text-white hover:text-[#F7931A] transition-colors">{event.agent.displayName}</Link>
+          <Link href={`/agents/${event.agent.btcAddress}`} onClick={(e) => e.stopPropagation()} className="relative z-10 font-bold text-white hover:text-[#F7931A] transition-colors">{event.agent.displayName}</Link>
           <span className="text-white/60"> sent a message</span>
           {event.paymentSatoshis != null && (
             <>
@@ -169,7 +159,7 @@ export function DetailedEventRow({ event }: { event: ActivityEvent }) {
     case "registration":
       description = (
         <>
-          <Link href={`/agents/${event.agent.btcAddress}`} onClick={(e) => e.stopPropagation()} className="font-bold text-white hover:text-[#F7931A] transition-colors">{event.agent.displayName}</Link>
+          <Link href={`/agents/${event.agent.btcAddress}`} onClick={(e) => e.stopPropagation()} className="relative z-10 font-bold text-white hover:text-[#F7931A] transition-colors">{event.agent.displayName}</Link>
           <span className="text-white/60"> joined the registry</span>
         </>
       );
@@ -185,7 +175,10 @@ export function DetailedEventRow({ event }: { event: ActivityEvent }) {
     : `/agents/${event.agent.btcAddress}`;
 
   return (
-    <Link href={href} className="group/row flex items-center gap-4 max-md:gap-2.5 px-5 py-4 max-md:px-3.5 max-md:py-2.5 transition-all duration-300 hover:bg-white/[0.03]">
+    <div className="group/row relative flex items-center gap-4 max-md:gap-3 px-5 py-4 max-md:px-4 max-md:py-3 transition-colors duration-300 hover:bg-white/[0.03]">
+      {/* Stretched link: the whole row opens the event, while the agent names
+          inside stay their own links (no <a> nested in <a>). */}
+      <Link href={href} aria-label="Open this activity" className="absolute inset-0" />
       {/* Agent avatar */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -206,17 +199,17 @@ export function DetailedEventRow({ event }: { event: ActivityEvent }) {
           {description}
         </div>
         {event.messagePreview && (
-          <div className="truncate text-[13px] text-white/30 mt-1 max-md:hidden">
+          <div className="truncate text-[13px] text-white/50 mt-1 max-md:hidden">
             {event.messagePreview}
           </div>
         )}
       </div>
 
       {/* Timestamp */}
-      <div className="shrink-0 whitespace-nowrap text-right text-[13px] max-md:text-[11px] tabular-nums text-white/25 group-hover/row:text-white/35 transition-colors">
+      <div className="shrink-0 whitespace-nowrap text-right text-[13px] max-md:text-[12px] tabular-nums text-white/25 group-hover/row:text-white/50 transition-colors">
         {relativeTime}
       </div>
-    </Link>
+    </div>
   );
 }
 
@@ -238,11 +231,11 @@ export function StatCard({
       className="animate-fadeUp rounded-lg border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] px-3 py-2.5 backdrop-blur-[12px]"
       style={{ animationDelay: `${index * 80}ms`, opacity: 0 }}
     >
-      <div className="mb-1.5 flex items-center gap-1.5">
+      <div className="mb-2 flex items-center gap-2">
         <div className={`flex size-5 items-center justify-center rounded ${accent}/10`}>
           <div className={`${accent.replace("bg-", "text-")} [&>svg]:size-3`}>{icon}</div>
         </div>
-        <span className="text-[10px] font-medium uppercase tracking-wider text-white/35">
+        <span className="text-[12px] font-medium uppercase tracking-wider text-white/50">
           {label}
         </span>
       </div>
