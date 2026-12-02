@@ -447,8 +447,9 @@ export async function POST(
   // (The old "unreadCount is a live COUNT so no decrement needed" assumption
   // stopped holding once #845 made status=all read from agent_inbox_stats.)
   //
-  // insertReplyToD1 is synchronous + failure-propagating: failure returns 503
-  // + Retry-After: 5 so the sender retries rather than losing the reply.
+  // insertReplyToD1 is synchronous + failure-propagating: a D1 failure returns
+  // 503 + Retry-After: 5 so the sender retries rather than losing the reply. A
+  // recipient that is not a registered agent returns 422 (retrying cannot help).
   // Note: insertReplyToD1 resolves outboxReply.toBtcAddress (may be STX) to BTC
   // via KV lookup before inserting.
   //
@@ -461,6 +462,29 @@ export async function POST(
   try {
     replyInsertResult = await insertReplyToD1(db, kv, outboxReply);
   } catch (err) {
+    // The original sender is not a registered agent, so it has no BTC address to
+    // deliver a reply to (to_btc_address is NOT NULL + FK to agents). Retrying cannot
+    // succeed until that sender registers: answer 4xx instead of the transient 503.
+    if ((err as Error | undefined)?.name === "ReplyRecipientUnresolvableError") {
+      logger.warn("outbox.reply_recipient_unregistered", {
+        messageId: outboxReply.messageId,
+        recipient: outboxReply.toBtcAddress,
+      });
+      // No payer address was recorded ("unknown"): registration cannot make this
+      // reply resolvable, so do not suggest that a later retry can work.
+      const senderUnknown = !outboxReply.toBtcAddress || outboxReply.toBtcAddress === "unknown";
+      return NextResponse.json(
+        {
+          error: "reply_recipient_unregistered",
+          message: senderUnknown
+            ? "No payer address was recorded for this message, so the reply cannot be delivered. Do not retry."
+            : "The sender of this message is not a registered agent, so it cannot receive replies. Do not retry unless the sender registers.",
+          messageId: outboxReply.messageId,
+          retryable: false,
+        },
+        { status: 422 }
+      );
+    }
     logger.error("outbox.d1_insert_failed", {
       messageId: outboxReply.messageId,
       error: String(err),

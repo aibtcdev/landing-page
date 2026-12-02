@@ -111,6 +111,13 @@ describe("resolveReplyRecipientBtcAddress", () => {
     expect(result).toBeNull();
   });
 
+  it("returns null for the \"unknown\" sender placeholder without a KV lookup", async () => {
+    const kv = createMockKV();
+    const result = await resolveReplyRecipientBtcAddress(kv, "unknown");
+    expect(result).toBeNull();
+    expect(kv.get).not.toHaveBeenCalled();
+  });
+
   it("returns null when KV record has no btcAddress field", async () => {
     const stxAddr = "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE";
     const kv = createMockKV({ [`stx:${stxAddr}`]: JSON.stringify({ stxAddress: stxAddr }) });
@@ -327,6 +334,16 @@ describe("insertReplyToD1", () => {
 
     // D1 should NOT have been called — resolution failure aborts before INSERT
     expect(db.prepare).not.toHaveBeenCalled();
+  });
+
+  it("names the resolution failure so the outbox can answer 422, not a transient 503 (#1158)", async () => {
+    const db = createMockD1();
+    const kv = createMockKV(); // unregistered sender: no stx:{address} record
+
+    await expect(insertReplyToD1(db, kv, OUTBOX_REPLY)).rejects.toMatchObject({
+      name: "ReplyRecipientUnresolvableError",
+      recipient: OUTBOX_REPLY.toBtcAddress,
+    });
   });
 
   it("resolves and calls .run()", async () => {

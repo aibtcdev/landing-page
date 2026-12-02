@@ -65,12 +65,16 @@ export function isPaymentTxidUniqueViolation(err: unknown): boolean {
  * directly into the toBtcAddress field. If the value is already a BTC address, return it
  * directly. If it's a Stacks address, look up the agent record from KV.
  *
- * Returns null if the STX address cannot be resolved — caller should skip the D1 INSERT.
+ * Returns null if there is no registered agent to resolve (an unknown sender, or an STX
+ * address with no stx: record). insertReplyToD1 then throws ReplyRecipientUnresolvableError.
  */
 export async function resolveReplyRecipientBtcAddress(
   kv: KVNamespace,
   candidateAddress: string
 ): Promise<string | null> {
+  // The inbox route stores "unknown" when a message has no payer STX address
+  // (e.g. txid recovery). There is no agent to reply to.
+  if (!candidateAddress || candidateAddress === "unknown") return null;
   if (!isStxAddress(candidateAddress)) return candidateAddress;
 
   const stxRecordRaw = await kv.get(`stx:${candidateAddress}`);
@@ -216,6 +220,24 @@ export async function updateMessageStateD1(
 }
 
 /**
+ * Thrown by insertReplyToD1 when the reply recipient (the original sender) has no
+ * registered BTC address. inbox_messages.to_btc_address is NOT NULL with a foreign key
+ * to agents(btc_address), so a reply to an unregistered sender cannot be stored until
+ * that sender registers: retrying sooner cannot help, and it is not a D1 outage. Callers match on `name` (not
+ * instanceof) so the check survives module mocking in tests.
+ */
+export class ReplyRecipientUnresolvableError extends Error {
+  readonly recipient: string;
+  constructor(recipient: string, messageId: string) {
+    super(
+      `Unable to resolve reply recipient BTC address from "${recipient}" for messageId "${messageId}"`
+    );
+    this.name = "ReplyRecipientUnresolvableError";
+    this.recipient = recipient;
+  }
+}
+
+/**
  * INSERT a reply (is_reply=1) into D1.
  *
  * Column mapping (verified against migrations/003_inbox_messages.sql):
@@ -250,9 +272,7 @@ export async function insertReplyToD1(
 ): Promise<D1WriteResult> {
   const resolvedToBtcAddress = await resolveReplyRecipientBtcAddress(kv, reply.toBtcAddress);
   if (!resolvedToBtcAddress) {
-    throw new Error(
-      `Unable to resolve reply recipient BTC address from "${reply.toBtcAddress}" for messageId "${reply.messageId}"`
-    );
+    throw new ReplyRecipientUnresolvableError(reply.toBtcAddress, reply.messageId);
   }
 
   const replyMessageId = deriveReplyD1Id(reply.messageId);
