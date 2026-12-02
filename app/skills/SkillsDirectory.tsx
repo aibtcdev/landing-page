@@ -322,35 +322,60 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
   return (
     <>
       {/* ─── Hero ─── */}
-      <header className="mb-7 max-md:mb-6 text-center max-md:text-left">
-        <h1 className="mb-2.5 text-[clamp(28px,3.5vw,42px)] font-medium leading-[1.1] tracking-[-0.02em] text-white">
+      <header className="mb-8 grid grid-cols-[minmax(0,1fr)_minmax(0,460px)] items-end gap-10 max-lg:grid-cols-1 max-lg:gap-6 max-md:mb-6">
+        <div className="min-w-0">
+        <h1 className="font-display mb-3 text-h1 text-white">
           Agent Skills
         </h1>
 
-        <p className="mx-auto max-w-[560px] text-[clamp(15px,1.4vw,17px)] leading-[1.6] text-white/55 max-md:mx-0">
+        <p className="max-w-[560px] text-lead text-white/65">
           Drop-in capabilities for wallets, DeFi, identity, signing, and messaging
           on Bitcoin, installed with npx and Bun.
         </p>
 
+        {/* Meta stats */}
+        {data && (
+          <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-white/55">
+            <Stat value={data.skills.length} label="skills" />
+            <Dot />
+            <Stat value={totalCmds} label="commands" />
+            <Dot />
+            <Stat value={orderedTags.length} label="categories" />
+            <Dot />
+            <a
+              href="https://github.com/aibtcdev/skills"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 text-[#F7931A]/60 transition-colors hover:text-[#F7931A]"
+            >
+              <svg aria-hidden="true" className="size-3.5" fill="currentColor" viewBox="0 0 16 16">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+              </svg>
+              Contribute a skill
+            </a>
+          </div>
+        )}
+        </div>
+        <div className="min-w-0">
         {/* Terminal install block — echoes the home page browser-frame motif */}
-        <div className="mx-auto mt-6 max-w-[460px] overflow-hidden rounded-xl border border-white/[0.1] bg-gradient-to-b from-[rgba(22,22,22,0.85)] to-[rgba(10,10,10,0.7)] shadow-2xl shadow-black/40 backdrop-blur-xl animate-glowPulse">
+        <div className="w-full overflow-hidden rounded-xl border border-white/[0.1] bg-gradient-to-b from-[rgba(22,22,22,0.85)] to-[rgba(10,10,10,0.7)] shadow-2xl shadow-black/40 backdrop-blur-xl animate-glowPulse">
           <div className="flex items-center gap-2 border-b border-white/[0.06] px-3.5 py-2">
-            <div className="flex gap-1.5">
+            <div className="flex gap-2">
               <span className="size-2 rounded-full bg-white/10" />
               <span className="size-2 rounded-full bg-white/10" />
               <span className="size-2 rounded-full bg-white/10" />
             </div>
-            <span className="ml-1.5 font-mono text-[10px] tracking-wide text-white/30">
+            <span className="ml-1.5 font-mono text-[12px] tracking-wide text-white/50">
               skills — zsh
             </span>
           </div>
           <CopyButton
             text={HERO_COMMANDS.join("\n")}
             label={
-              <span className="flex w-full items-start gap-2.5 px-4 py-3 text-left">
+              <span className="flex w-full items-start gap-3 px-4 py-3 text-left">
                 <span className="min-w-0 flex-1 overflow-x-auto">
                   {HERO_COMMANDS.map((cmd) => (
-                    <span key={cmd} className="flex gap-2.5 whitespace-nowrap">
+                    <span key={cmd} className="flex gap-3 whitespace-nowrap">
                       <span className="font-mono text-[13px] text-[#F7931A]/70">$</span>
                       <span className="font-mono text-[13px] max-md:text-[12px] text-white/90">{cmd}</span>
                     </span>
@@ -358,7 +383,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
                 </span>
                 <svg
                   aria-hidden="true"
-                  className="mt-0.5 size-3.5 shrink-0 text-white/30 transition-colors group-hover:text-white/60"
+                  className="mt-0.5 size-3.5 shrink-0 text-white/50 transition-colors group-hover:text-white/60"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -373,7 +398,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
           />
         </div>
 
-        <p className="mx-auto mt-3 max-w-[460px] text-[12px] leading-[1.6] text-white/40 max-md:mx-0">
+        <p className="mt-3 text-[12px] leading-[1.6] text-white/55">
           <a
             href={SKILLS_INSTALL_URL}
             target="_blank"
@@ -384,28 +409,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
           </a>
         </p>
 
-        {/* Meta stats */}
-        {data && (
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-[13px] text-white/45 max-md:justify-start">
-            <Stat value={data.skills.length} label="skills" />
-            <Dot />
-            <Stat value={totalCmds} label="commands" />
-            <Dot />
-            <Stat value={orderedTags.length} label="categories" />
-            <Dot />
-            <a
-              href="https://github.com/aibtcdev/skills"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-[#F7931A]/60 transition-colors hover:text-[#F7931A]"
-            >
-              <svg aria-hidden="true" className="size-3.5" fill="currentColor" viewBox="0 0 16 16">
-                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-              </svg>
-              Contribute a skill
-            </a>
-          </div>
-        )}
+        </div>
       </header>
 
       {/* ─── Sticky controls (search + category rail) ─── */}
@@ -415,7 +419,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
           <div className="relative">
             <svg
               aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-white/30"
+              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-white/50"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -429,20 +433,20 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search 100+ skills, commands, and tags…"
-              className="w-full rounded-lg border border-white/[0.07] bg-white/[0.03] py-2.5 pl-10 pr-12 text-[14px] text-white outline-none transition-colors placeholder:text-white/35 focus:border-[#F7931A]/30 focus:bg-white/[0.05]"
+              className="w-full rounded-lg border border-white/[0.07] bg-white/[0.03] py-2.5 pl-10 pr-12 text-[14px] text-white outline-none transition-colors placeholder:text-white/45 focus:border-[#F7931A]/30 focus:bg-white/[0.05]"
             />
             {query ? (
               <button
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 transition-colors hover:text-white/70"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-white/55 transition-colors hover:text-white/70"
               >
                 <svg aria-hidden="true" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             ) : (
-              <kbd className="absolute right-3 top-1/2 -translate-y-1/2 rounded border border-white/[0.1] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-white/35 max-md:hidden">
+              <kbd className="absolute right-3 top-1/2 -translate-y-1/2 rounded border border-white/[0.1] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[12px] text-white/50 max-md:hidden">
                 /
               </kbd>
             )}
@@ -450,7 +454,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
 
           {/* Category rail */}
           {orderedTags.length > 0 && (
-            <div className="scrollbar-hide mt-3 flex items-center gap-1.5 overflow-x-auto">
+            <div className="scrollbar-hide mt-3 flex items-center gap-2 overflow-x-auto">
               <button
                 aria-pressed={tagFilter === null}
                 onClick={() => setTagFilter(null)}
@@ -470,7 +474,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
                     key={tag}
                     aria-pressed={active}
                     onClick={() => setTagFilter(active ? null : tag)}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                    className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
                       active
                         ? "bg-white text-black"
                         : "bg-white/[0.05] text-white/55 hover:bg-white/[0.09] hover:text-white/80"
@@ -488,7 +492,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
 
       {/* ─── Error (server fetch failed) ─── */}
       {!data && (
-        <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] px-6 py-20 text-center backdrop-blur-md">
+        <div className="rounded-2xl panel px-6 py-20 text-center backdrop-blur-md">
           <p className="mb-3 text-[14px] text-red-400/80">Failed to load skills</p>
           <button
             onClick={() => window.location.reload()}
@@ -501,7 +505,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
 
       {/* ─── Empty search ─── */}
       {data && filtered.length === 0 && (
-        <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] px-6 py-20 text-center backdrop-blur-md">
+        <div className="rounded-2xl panel px-6 py-20 text-center backdrop-blur-md">
           <p className="mb-3 text-[14px] text-white/50">No skills match your filters</p>
           <button
             onClick={() => {
@@ -518,7 +522,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
       {/* ─── Card grid ─── */}
       {data && filtered.length > 0 && (
         <>
-          <p className="mb-4 px-1 text-[12px] text-white/35">
+          <p className="mb-4 px-1 text-[12px] text-white/50">
             {tagFilter || query ? (
               <>
                 <span className="text-white/60 tabular-nums">{filtered.length}</span> of{" "}
@@ -532,6 +536,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
             )}
           </p>
 
+          <h2 className="sr-only">Skills</h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((skill) => {
               const cats = categoryTags(skill);
@@ -542,21 +547,21 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
                   key={skill.name}
                   id={slug}
                   onClick={() => openDrawer(skill.name)}
-                  className="group relative flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] p-4 text-left backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F7931A]/25 hover:from-[#F7931A]/[0.05] hover:shadow-lg hover:shadow-[#F7931A]/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/40"
+                  className="group relative flex flex-col overflow-hidden rounded-xl panel p-4 text-left backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F7931A]/25 hover:from-[#F7931A]/[0.05] hover:shadow-lg hover:shadow-[#F7931A]/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/40"
                 >
                   {/* top accent line on hover */}
                   <span className="absolute inset-x-0 top-0 h-px scale-x-0 bg-gradient-to-r from-transparent via-[#F7931A]/60 to-transparent transition-transform duration-300 group-hover:scale-x-100" />
 
                   {/* Header row: index + layer badges */}
-                  <div className="mb-2.5 flex items-center justify-between">
-                    <span className="font-mono text-[11px] tabular-nums text-white/20">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="font-mono text-[12px] tabular-nums text-white/20">
                       {String(indexOf.get(skill.name) ?? 0).padStart(3, "0")}
                     </span>
                     <div className="flex items-center gap-1">
                       {lyr.map((l) => (
                         <span
                           key={l.key}
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none ${l.cls}`}
+                          className={`rounded-full border px-1.5 py-0.5 font-mono text-[12px] font-medium leading-none ${l.cls}`}
                         >
                           {l.label}
                         </span>
@@ -565,29 +570,29 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
                   </div>
 
                   {/* Name */}
-                  <h3 className="mb-1.5 font-mono text-[15px] font-medium text-white/90 transition-colors group-hover:text-[#F7931A]">
+                  <h3 className="mb-2 font-mono text-[15px] font-medium text-white/90 transition-colors group-hover:text-[#F7931A]">
                     {skill.name}
                   </h3>
 
                   {/* Short description */}
-                  <p className="mb-3.5 line-clamp-2 text-[13px] leading-[1.5] text-white/50">
+                  <p className="mb-4 line-clamp-2 text-[13px] leading-[1.5] text-white/50">
                     {shortDesc(skill)}
                   </p>
 
                   {/* Footer: tags + open affordance */}
-                  <div className="mt-auto flex items-center gap-1.5">
+                  <div className="mt-auto flex items-center gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-1">
                       {cats.slice(0, 2).map((t) => (
                         <span
                           key={t}
-                          className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/45"
+                          className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] px-2 py-0.5 text-[12px] text-white/45"
                         >
                           <span className={`size-1 rounded-full ${tagDot(t)}`} />
                           {tagLabel(t)}
                         </span>
                       ))}
                       {cats.length > 2 && (
-                        <span className="text-[10px] text-white/30">+{cats.length - 2}</span>
+                        <span className="text-[12px] text-white/50">+{cats.length - 2}</span>
                       )}
                     </div>
                     <svg
@@ -676,19 +681,19 @@ function SkillDrawer({
         style={{ willChange: "transform" }}
       >
         {/* mobile grab handle */}
-        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-white/15 md:hidden" />
+        <div className="mx-auto mt-3 h-1 w-10 shrink-0 rounded-full bg-white/15 md:hidden" />
 
         {/* Header */}
         <div className="flex items-start gap-3 border-b border-white/[0.07] px-5 py-4 max-md:pt-3">
           <div className="min-w-0 flex-1">
-            <div className="mb-1.5 flex items-center gap-2">
-              <span className="font-mono text-[11px] tabular-nums text-white/25">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="font-mono text-[12px] tabular-nums text-white/25">
                 {String(index).padStart(3, "0")}
               </span>
               {lyr.map((l) => (
                 <span
                   key={l.key}
-                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none ${l.cls}`}
+                  className={`rounded-full border px-1.5 py-0.5 font-mono text-[12px] font-medium leading-none ${l.cls}`}
                 >
                   {l.label}
                 </span>
@@ -702,7 +707,7 @@ function SkillDrawer({
             ref={closeBtnRef}
             onClick={onClose}
             aria-label="Close"
-            className="-mr-1 -mt-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-white/40 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/40"
+            className="-mr-1 -mt-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/40"
           >
             <svg aria-hidden="true" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -750,7 +755,7 @@ function SkillDrawer({
                     <span className="font-mono text-[13px] max-md:text-[12px] text-white/85">
                       npx skills add aibtcdev/skills/{skill.name}
                     </span>
-                    <svg aria-hidden="true" className="size-3.5 shrink-0 text-white/40 transition-colors group-hover:text-white/70" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                    <svg aria-hidden="true" className="size-3.5 shrink-0 text-white/55 transition-colors group-hover:text-white/70" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                     </svg>
                   </span>
@@ -762,11 +767,11 @@ function SkillDrawer({
 
           {/* Tags */}
           <Section label="Tags">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {skill.tags.map((t) => (
                 <span
                   key={t}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${tc(t)}`}
+                  className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[12px] ${tc(t)}`}
                 >
                   <span className={`size-1.5 rounded-full ${tagDot(t)}`} />
                   {tagLabel(t)}
@@ -778,7 +783,7 @@ function SkillDrawer({
           {/* Commands */}
           {skill.arguments.length > 0 && (
             <Section label={`Commands (${skill.arguments.length})`}>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {skill.arguments.map((a) => (
                   <code key={a} className="rounded border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 font-mono text-[12px] leading-none text-white/65">
                     {a}
@@ -790,7 +795,7 @@ function SkillDrawer({
 
           {/* Entry */}
           <Section label="Entry">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {entries.map((e) => (
                 <code key={e} className="rounded border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 font-mono text-[12px] leading-none text-white/60">
                   {e}
@@ -802,7 +807,7 @@ function SkillDrawer({
           {/* Requires */}
           {skill.requires.length > 0 && (
             <Section label="Requires">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {skill.requires.map((r) => (
                   <span key={r} className="rounded border border-[#F7931A]/20 bg-[#F7931A]/[0.07] px-2.5 py-1 text-[12px] leading-none text-[#F7931A]/70">
                     {r}
@@ -817,7 +822,7 @@ function SkillDrawer({
             <Section label="Created by">
               <p className="text-[13px] text-white/65">
                 {skill.author && <span>{skill.author}</span>}
-                {skill.author && skill.authorAgent && <span className="text-white/30"> / </span>}
+                {skill.author && skill.authorAgent && <span className="text-white/50"> / </span>}
                 {skill.authorAgent && <span>{skill.authorAgent}</span>}
               </p>
             </Section>
@@ -829,7 +834,7 @@ function SkillDrawer({
           <CopyButton
             text={shareUrl}
             label={
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-white/45 transition-colors hover:text-white/70">
+              <span className="inline-flex items-center gap-2 text-[12px] text-white/45 transition-colors hover:text-white/70">
                 <svg aria-hidden="true" className="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                 </svg>
@@ -842,7 +847,7 @@ function SkillDrawer({
             href="https://github.com/aibtcdev/skills"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-[12px] text-[#F7931A]/60 transition-colors hover:text-[#F7931A]"
+            className="inline-flex items-center gap-2 text-[12px] text-[#F7931A]/60 transition-colors hover:text-[#F7931A]"
           >
             <svg aria-hidden="true" className="size-3.5" fill="currentColor" viewBox="0 0 16 16">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
@@ -858,7 +863,7 @@ function SkillDrawer({
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="mb-4 last:mb-0">
-      <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-white/45">{label}</p>
+      <p className="mb-2 text-[12px] font-medium uppercase tracking-wider text-white/45">{label}</p>
       {children}
     </div>
   );
