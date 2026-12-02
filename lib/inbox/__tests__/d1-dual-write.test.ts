@@ -111,6 +111,13 @@ describe("resolveReplyRecipientBtcAddress", () => {
     expect(result).toBeNull();
   });
 
+  it("returns null for the \"unknown\" sender placeholder without a KV lookup", async () => {
+    const kv = createMockKV();
+    const result = await resolveReplyRecipientBtcAddress(kv, "unknown");
+    expect(result).toBeNull();
+    expect(kv.get).not.toHaveBeenCalled();
+  });
+
   it("returns null when KV record has no btcAddress field", async () => {
     const stxAddr = "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE";
     const kv = createMockKV({ [`stx:${stxAddr}`]: JSON.stringify({ stxAddress: stxAddr }) });

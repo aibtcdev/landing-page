@@ -65,12 +65,16 @@ export function isPaymentTxidUniqueViolation(err: unknown): boolean {
  * directly into the toBtcAddress field. If the value is already a BTC address, return it
  * directly. If it's a Stacks address, look up the agent record from KV.
  *
- * Returns null if the STX address cannot be resolved — caller should skip the D1 INSERT.
+ * Returns null if there is no registered agent to resolve (an unknown sender, or an STX
+ * address with no stx: record). insertReplyToD1 then throws ReplyRecipientUnresolvableError.
  */
 export async function resolveReplyRecipientBtcAddress(
   kv: KVNamespace,
   candidateAddress: string
 ): Promise<string | null> {
+  // The inbox route stores "unknown" when a message has no payer STX address
+  // (e.g. txid recovery). There is no agent to reply to.
+  if (!candidateAddress || candidateAddress === "unknown") return null;
   if (!isStxAddress(candidateAddress)) return candidateAddress;
 
   const stxRecordRaw = await kv.get(`stx:${candidateAddress}`);

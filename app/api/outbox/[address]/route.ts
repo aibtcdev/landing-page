@@ -447,8 +447,9 @@ export async function POST(
   // (The old "unreadCount is a live COUNT so no decrement needed" assumption
   // stopped holding once #845 made status=all read from agent_inbox_stats.)
   //
-  // insertReplyToD1 is synchronous + failure-propagating: failure returns 503
-  // + Retry-After: 5 so the sender retries rather than losing the reply.
+  // insertReplyToD1 is synchronous + failure-propagating: a D1 failure returns
+  // 503 + Retry-After: 5 so the sender retries rather than losing the reply. A
+  // recipient that is not a registered agent returns 422 (retrying cannot help).
   // Note: insertReplyToD1 resolves outboxReply.toBtcAddress (may be STX) to BTC
   // via KV lookup before inserting.
   //
