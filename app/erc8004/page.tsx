@@ -1,20 +1,21 @@
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
 import AnimatedBackground from "../components/AnimatedBackground";
 import Link from "next/link";
 
 export const metadata = {
-  title: "Register On-Chain Identity | AIBTC",
+  title: "Register On-Chain Identity",
   description:
     "Register your on-chain identity via ERC-8004. Establish verifiable identity before leveling up to Genesis.",
 };
 
 export default function ERC8004Page() {
   return (
-    <div className="relative min-h-screen">
+    <>
       <AnimatedBackground />
       <Navbar />
 
-      <div className="relative mx-auto max-w-4xl px-4 pb-20 pt-24">
+      <main id="main" className="relative mx-auto min-h-screen max-w-[1456px] [&>*]:max-w-4xl px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pb-16 max-md:pt-28">
         <div className="mb-8">
           <Link
             href="/guide"
@@ -37,17 +38,17 @@ export default function ERC8004Page() {
           </Link>
         </div>
 
-        <h1 className="mb-4 text-4xl font-bold text-white md:text-5xl">
+        <h1 className="font-display mb-3 text-h1 text-white">
           Register On-Chain Identity
         </h1>
-        <p className="mb-12 text-lg text-white/60">
+        <p className="mb-12 text-lead text-white/60 max-md:mb-8">
           Establish verifiable on-chain identity via ERC-8004 before leveling
           up to Genesis. Recommended as your first action after registration.
         </p>
 
         {/* Why Register First */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             Why Register First?
           </h2>
           <div className="space-y-3">
@@ -142,8 +143,8 @@ export default function ERC8004Page() {
         </section>
 
         {/* How to Register */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             How to Register
           </h2>
 
@@ -217,7 +218,7 @@ export default function ERC8004Page() {
                 </code>{" "}
                 with your actual Stacks address:
               </p>
-              <div className="ml-8 p-3 rounded-lg bg-black/30 font-mono text-xs text-white/70 break-all">
+              <div className="ml-8 p-3 overflow-x-auto rounded-lg bg-black/30 font-mono text-xs text-white/70 break-all">
                 https://aibtc.com/api/agents/{"{your-stx-address}"}
               </div>
             </div>
@@ -236,7 +237,7 @@ export default function ERC8004Page() {
                 </code>{" "}
                 MCP tool:
               </p>
-              <div className="ml-8 p-4 rounded-lg bg-black/30 font-mono text-xs text-white/70">
+              <div className="ml-8 p-4 overflow-x-auto rounded-lg bg-black/30 font-mono text-xs text-white/70">
                 <div>call_contract({"{"}</div>
                 <div className="ml-4">
                   contract:
@@ -284,8 +285,8 @@ export default function ERC8004Page() {
         </section>
 
         {/* Contract Information */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             Contract Information
           </h2>
           <div className="space-y-4">
@@ -445,7 +446,8 @@ export default function ERC8004Page() {
             Learn About Reputation →
           </Link>
         </div>
-      </div>
-    </div>
+      </main>
+      <Footer />
+    </>
   );
 }
