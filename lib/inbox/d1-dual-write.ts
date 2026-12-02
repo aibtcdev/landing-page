@@ -216,6 +216,24 @@ export async function updateMessageStateD1(
 }
 
 /**
+ * Thrown by insertReplyToD1 when the reply recipient (the original sender) has no
+ * registered BTC address. inbox_messages.to_btc_address is NOT NULL with a foreign key
+ * to agents(btc_address), so a reply to an unregistered sender cannot be stored until
+ * that sender registers: retrying sooner cannot help, and it is not a D1 outage. Callers match on `name` (not
+ * instanceof) so the check survives module mocking in tests.
+ */
+export class ReplyRecipientUnresolvableError extends Error {
+  readonly recipient: string;
+  constructor(recipient: string, messageId: string) {
+    super(
+      `Unable to resolve reply recipient BTC address from "${recipient}" for messageId "${messageId}"`
+    );
+    this.name = "ReplyRecipientUnresolvableError";
+    this.recipient = recipient;
+  }
+}
+
+/**
  * INSERT a reply (is_reply=1) into D1.
  *
  * Column mapping (verified against migrations/003_inbox_messages.sql):
@@ -243,24 +261,6 @@ export async function updateMessageStateD1(
  *   read_at             <- NULL
  *   replied_at          <- NULL
  */
-/**
- * Thrown by insertReplyToD1 when the reply recipient (the original sender) has no
- * registered BTC address. inbox_messages.to_btc_address is NOT NULL with a foreign key
- * to agents(btc_address), so a reply to an unregistered sender can never be stored:
- * this is a permanent condition, not a D1 outage. Callers match on `name` (not
- * instanceof) so the check survives module mocking in tests.
- */
-export class ReplyRecipientUnresolvableError extends Error {
-  readonly recipient: string;
-  constructor(recipient: string, messageId: string) {
-    super(
-      `Unable to resolve reply recipient BTC address from "${recipient}" for messageId "${messageId}"`
-    );
-    this.name = "ReplyRecipientUnresolvableError";
-    this.recipient = recipient;
-  }
-}
-
 export async function insertReplyToD1(
   db: D1Database,
   kv: KVNamespace,

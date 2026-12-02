@@ -462,8 +462,8 @@ export async function POST(
     replyInsertResult = await insertReplyToD1(db, kv, outboxReply);
   } catch (err) {
     // The original sender is not a registered agent, so it has no BTC address to
-    // deliver a reply to (to_btc_address is NOT NULL + FK to agents). Retrying can
-    // never succeed: answer with a permanent 4xx instead of the transient 503.
+    // deliver a reply to (to_btc_address is NOT NULL + FK to agents). Retrying cannot
+    // succeed until that sender registers: answer 4xx instead of the transient 503.
     if ((err as Error | undefined)?.name === "ReplyRecipientUnresolvableError") {
       logger.warn("outbox.reply_recipient_unregistered", {
         messageId: outboxReply.messageId,
@@ -473,7 +473,7 @@ export async function POST(
         {
           error: "reply_recipient_unregistered",
           message:
-            "The sender of this message is not a registered agent, so it cannot receive replies. Do not retry.",
+            "The sender of this message is not a registered agent, so it cannot receive replies. Do not retry unless the sender registers.",
           messageId: outboxReply.messageId,
           retryable: false,
         },
