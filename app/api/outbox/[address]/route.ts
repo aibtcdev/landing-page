@@ -470,14 +470,14 @@ export async function POST(
         messageId: outboxReply.messageId,
         recipient: outboxReply.toBtcAddress,
       });
-      // No payer address was recorded ("unknown"): there is no sender who could
-      // ever register, so do not suggest that a later retry can work.
+      // No payer address was recorded ("unknown"): registration cannot make this
+      // reply resolvable, so do not suggest that a later retry can work.
       const senderUnknown = !outboxReply.toBtcAddress || outboxReply.toBtcAddress === "unknown";
       return NextResponse.json(
         {
           error: "reply_recipient_unregistered",
           message: senderUnknown
-            ? "The sender of this message is unknown, so it cannot receive replies. Do not retry."
+            ? "No payer address was recorded for this message, so the reply cannot be delivered. Do not retry."
             : "The sender of this message is not a registered agent, so it cannot receive replies. Do not retry unless the sender registers.",
           messageId: outboxReply.messageId,
           retryable: false,

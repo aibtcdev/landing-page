@@ -297,7 +297,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     expect(body.message).toMatch(/unless the sender registers/);
   });
 
-  it("unknown reply recipient: 422 says never to retry, not to wait for registration", async () => {
+  it("no payer address recorded: 422 says not to retry, not to wait for registration", async () => {
     (getInboxMessageFromD1 as Mock).mockResolvedValue({ ...INBOX_MESSAGE, fromAddress: "unknown" });
     const err = new Error('Unable to resolve reply recipient BTC address from "unknown"');
     err.name = "ReplyRecipientUnresolvableError";
@@ -308,7 +308,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     expect(res.status).toBe(422);
     const body = await res.json();
     expect(body.error).toBe("reply_recipient_unregistered");
-    expect(body.message).toMatch(/sender of this message is unknown/);
+    expect(body.message).toMatch(/no payer address was recorded/i);
     expect(body.message).not.toMatch(/registers/);
   });
 
