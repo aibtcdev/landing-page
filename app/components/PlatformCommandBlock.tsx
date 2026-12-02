@@ -29,7 +29,7 @@ export default function PlatformCommandBlock({
                 className={`rounded px-2.5 py-1 text-[12px] font-medium transition-all ${
                   i === activeTab
                     ? "bg-[#F7931A]/20 text-[#F7931A]"
-                    : "text-white/40 hover:text-white/60"
+                    : "text-white/55 hover:text-white/60"
                 }`}
               >
                 {cmd.label}
@@ -40,7 +40,7 @@ export default function PlatformCommandBlock({
             text={active.command}
             label="Copy"
             variant="icon"
-            className="gap-1.5 rounded px-2 py-1 text-[12px]"
+            className="gap-2 rounded px-2 py-1 text-[12px]"
           />
         </div>
         <div className="rounded-b-lg border border-t-0 border-white/[0.08] bg-black/40 px-4 py-3">
@@ -53,7 +53,7 @@ export default function PlatformCommandBlock({
       {active.output && (
         <div>
           <div className="flex items-center rounded-t-lg border border-white/[0.08] bg-[rgba(15,15,15,0.8)] px-4 py-2">
-            <span className="text-[12px] font-medium text-white/40">
+            <span className="text-[12px] font-medium text-white/55">
               Output
             </span>
           </div>

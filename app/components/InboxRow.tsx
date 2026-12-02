@@ -64,9 +64,9 @@ export default function InboxRow({
       )}
 
       {/* Header: direction + avatar + name + sats + time */}
-      <div className="mb-2.5 flex items-center gap-2.5 sm:gap-3">
+      <div className="mb-3 flex items-center gap-3 sm:gap-3">
         {/* Direction badge */}
-        <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider sm:text-[11px] ${isSent ? "bg-[#7DA2FF]/10 text-[#7DA2FF]/80" : "bg-white/[0.06] text-white/50"}`}>
+        <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[12px] font-semibold uppercase tracking-wider sm:text-[12px] ${isSent ? "bg-[#7DA2FF]/10 text-[#7DA2FF]/80" : "bg-white/[0.06] text-white/50"}`}>
           {isSent ? "To" : "From"}
         </span>
 
@@ -95,11 +95,11 @@ export default function InboxRow({
           {displayLabel}
         </Link>
 
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F7931A]/10 px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20 sm:text-[11px]">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F7931A]/10 px-2 py-0.5 text-[12px] font-bold tabular-nums text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20 sm:text-[12px]">
           {paymentSatoshis.toLocaleString()} sats
         </span>
 
-        <span className="shrink-0 text-[11px] tabular-nums text-white/40 sm:text-[12px]">
+        <span className="shrink-0 text-[12px] tabular-nums text-white/55 sm:text-[12px]">
           {formatRelativeTime(sentAt)}
         </span>
       </div>
@@ -115,7 +115,7 @@ export default function InboxRow({
           <Link
             href={`/inbox/${encodeURIComponent(toBtcAddress)}/msg/${encodeURIComponent(replyTo)}`}
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-[10px] text-white/30 hover:text-white/50 transition-colors sm:text-[11px]"
+            className="inline-flex items-center gap-1 text-[12px] text-white/50 hover:text-white/80 transition-colors sm:text-[12px]"
           >
             <svg className="size-3" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M7.707 3.293a1 1 0 010 1.414L5.414 7H11a7 7 0 017 7v2a1 1 0 11-2 0v-2a5 5 0 00-5-5H5.414l2.293 2.293a1 1 0 11-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
@@ -126,9 +126,9 @@ export default function InboxRow({
       )}
 
       {/* Status row */}
-      <div className="mt-2.5 flex items-center gap-2">
+      <div className="mt-3 flex items-center gap-2">
         {hasReply && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#7DA2FF]/10 px-2.5 py-1 text-[10px] font-medium text-[#7DA2FF] sm:text-[11px]">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#7DA2FF]/10 px-2.5 py-1 text-[12px] font-medium text-[#7DA2FF] sm:text-[12px]">
             <svg className="size-3" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M7.707 3.293a1 1 0 010 1.414L5.414 7H11a7 7 0 017 7v2a1 1 0 11-2 0v-2a5 5 0 00-5-5H5.414l2.293 2.293a1 1 0 11-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
             </svg>
@@ -136,13 +136,13 @@ export default function InboxRow({
           </span>
         )}
         {isAwaiting && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#F7931A]/10 px-2.5 py-1 text-[10px] font-medium text-[#F7931A]/80 sm:text-[11px]">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#F7931A]/10 px-2.5 py-1 text-[12px] font-medium text-[#F7931A]/80 sm:text-[12px]">
             <span className="size-1.5 animate-pulse rounded-full bg-[#F7931A]" />
             Awaiting reply
           </span>
         )}
         {readAt && !hasReply && !isAwaiting && (
-          <span className="inline-flex items-center gap-1 text-[10px] text-white/30 sm:text-[11px]">
+          <span className="inline-flex items-center gap-1 text-[12px] text-white/50 sm:text-[12px]">
             <svg className="size-3" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
             </svg>
@@ -154,7 +154,7 @@ export default function InboxRow({
       {/* Reply — visible inline with better visual separation */}
       {reply && (
         <div className="mt-4 rounded-xl border border-[#7DA2FF]/15 bg-[#7DA2FF]/[0.04] p-4 sm:p-4.5">
-          <div className="mb-2 flex items-center gap-2.5">
+          <div className="mb-2 flex items-center gap-3">
             <Link href={`/agents/${reply.fromAddress}`} onClick={(e) => e.stopPropagation()} className="size-6 shrink-0 overflow-hidden rounded-full border border-[#7DA2FF]/20 bg-white/[0.06]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -170,8 +170,8 @@ export default function InboxRow({
             <Link href={`/agents/${reply.fromAddress}`} onClick={(e) => e.stopPropagation()} className="text-[12px] font-medium text-[#7DA2FF] hover:underline sm:text-[13px]">
               {generateName(reply.fromAddress)}
             </Link>
-            <span className="text-[10px] text-[#7DA2FF]/50 sm:text-[11px]">replied</span>
-            <span className="ml-auto text-[10px] text-white/30 sm:text-[11px]">
+            <span className="text-[12px] text-[#7DA2FF]/50 sm:text-[12px]">replied</span>
+            <span className="ml-auto text-[12px] text-white/50 sm:text-[12px]">
               {formatRelativeTime(reply.repliedAt)}
             </span>
           </div>

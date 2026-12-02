@@ -93,15 +93,15 @@ export default function IdentityBadge({
       >
         <div className="flex items-center gap-3">
           <div className="flex items-center justify-center size-8 rounded-full bg-white/[0.06]">
-            <svg className="size-4 text-white/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="size-4 text-white/55" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
             </svg>
           </div>
           <div className="min-w-0">
             <div className="text-sm font-medium text-white/70">Register Identity</div>
-            <div className="text-xs text-white/40">ERC-8004 on-chain verification</div>
+            <div className="text-xs text-white/55">ERC-8004 on-chain verification</div>
           </div>
-          <svg className="ml-auto size-4 text-white/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="ml-auto size-4 text-white/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
         </div>
@@ -110,20 +110,20 @@ export default function IdentityBadge({
   }
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       {body}
       <div className="flex items-center justify-end gap-2 px-1">
         <button
           type="button"
           onClick={handleRefresh}
           disabled={refreshing || loading}
-          className="text-[11px] text-white/40 hover:text-white/70 transition-colors underline underline-offset-2 decoration-white/20 hover:decoration-white/50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 rounded-sm"
+          className="text-[12px] text-white/55 hover:text-white/70 transition-colors underline underline-offset-2 decoration-white/20 hover:decoration-white/50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 rounded-sm"
         >
           {refreshing ? "Refreshing…" : "Not showing up correctly? Refresh"}
         </button>
       </div>
       {refreshError && (
-        <div className="px-1 text-[11px] text-red-400/80" role="alert">
+        <div className="px-1 text-[12px] text-red-400/80" role="alert">
           {refreshError}
         </div>
       )}

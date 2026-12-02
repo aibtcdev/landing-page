@@ -52,7 +52,7 @@ export default function InteractionGraph({
               className="flex items-center gap-3"
             >
               <div className="size-10 animate-pulse rounded-full bg-white/[0.06]" />
-              <div className="flex-1 space-y-1.5">
+              <div className="flex-1 space-y-2">
                 <div className="h-3 w-32 animate-pulse rounded bg-white/[0.06]" />
                 <div className="h-2.5 w-24 animate-pulse rounded bg-white/[0.06]" />
               </div>
@@ -84,7 +84,7 @@ export default function InteractionGraph({
       {/* Empty state */}
       {!hasPartners && (
         <div className="rounded-lg border border-dashed border-white/[0.08] bg-white/[0.02] px-4 py-6 text-center">
-          <p className="text-[13px] text-white/40">No interactions yet</p>
+          <p className="text-[13px] text-white/55">No interactions yet</p>
         </div>
       )}
 
@@ -124,23 +124,23 @@ export default function InteractionGraph({
 
                     {/* Direction indicator */}
                     {partner.direction === "both" && (
-                      <span className="shrink-0 rounded-full bg-[#7DA2FF]/10 px-1.5 py-0.5 text-[9px] font-medium text-[#7DA2FF]">
+                      <span className="shrink-0 rounded-full bg-[#7DA2FF]/10 px-1.5 py-0.5 text-[12px] font-medium text-[#7DA2FF]">
                         ↔
                       </span>
                     )}
                     {partner.direction === "sent" && (
-                      <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[9px] font-medium text-white/60">
+                      <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[12px] font-medium text-white/60">
                         →
                       </span>
                     )}
                     {partner.direction === "received" && (
-                      <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[9px] font-medium text-white/60">
+                      <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[12px] font-medium text-white/60">
                         ←
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 text-[11px] text-white/40">
+                  <div className="flex items-center gap-2 text-[12px] text-white/55">
                     <span>{partner.messageCount} message{partner.messageCount !== 1 ? "s" : ""}</span>
                     <span>•</span>
                     <span>{formatRelativeTime(partner.lastInteractionAt)}</span>
