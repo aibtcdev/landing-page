@@ -113,7 +113,7 @@ const SHORT_DESC: Record<string, string> = {
   credentials: "Encrypted secret storage and retrieval",
   dca: "Automate DCA swaps on Bitflow",
   defi: "DeFi swaps and pool queries",
-  "dual-stacking": "Stack STX across two PoX pools",
+  "dual-stacking": "Ended 2026-09-10, do not enroll",
   erc8004: "ERC-8004 on-chain agent identity",
   "hermetica-yield-rotator": "Cross-protocol yield rotation automator",
   "hodlmm-bin-guardian": "Monitor HODLMM LP position ranges",
