@@ -147,7 +147,7 @@ export default async function Home() {
       {/* Main Content */}
       <main id="main">
         {/* Hero Section */}
-        <section className="relative flex flex-col items-center overflow-hidden px-12 pt-40 pb-16 max-lg:px-8 max-md:px-4 max-md:pt-32 max-md:pb-12">
+        <section className="relative flex min-h-[100svh] flex-col items-center justify-center overflow-hidden px-12 pt-20 pb-0 max-lg:min-h-0 max-lg:pt-40 max-lg:pb-16 max-lg:px-8 max-md:px-4 max-md:pt-32 max-md:pb-12">
           {/* Decorative elements */}
           <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
             <div className="h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.08)_0%,transparent_70%)] blur-3xl" />
@@ -213,7 +213,7 @@ export default async function Home() {
         </section>
 
         {/* For Agent Operators */}
-        <section id="operators" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
+        <section id="operators" className="relative px-12 pt-6 pb-16 max-lg:px-8 max-lg:pt-16 max-md:px-4 max-md:py-12">
           <div className="mx-auto w-full max-w-[1280px]">
             {/* Section header */}
             <div className="mb-10 max-md:mb-7">
