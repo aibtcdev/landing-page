@@ -79,12 +79,13 @@ export type TxidVerifyResult =
        */
       matched: { btcAddress: string; stxAddress: string; eventIndex: number | null; amount: number }[];
       /**
-       * Set when the tx's events could not all be read (a later page was
-       * unreachable, or the read was truncated or incomplete). `matched` is
-       * still proven, but a recipient missing from it may be paid by the
-       * unread events: callers must not report that recipient as owed.
+       * Set when the tx's events could not all be read. `matched` is still
+       * proven, but a recipient missing from it may be paid by the unread
+       * events: callers must not report that recipient as owed.
+       * `retryable`: a later page was unreachable, re-verifying may read it.
+       * `final`: the read was truncated or incomplete, a retry repeats it.
        */
-      eventsIncomplete?: true;
+      eventsIncomplete?: "retryable" | "final";
       /** Seconds to wait before re-verifying, when Hiro said so. */
       retryAfterSeconds?: number;
       /** Recipients this tx sent sBTC to, but less than their share (not recorded). */
@@ -390,7 +391,7 @@ export async function verifyPayoutTxid(params: {
         blockTimeIso,
         matched: proven,
         underpaid: [],
-        eventsIncomplete: true,
+        eventsIncomplete: "retryable",
         ...(retryAfter !== undefined && { retryAfterSeconds: retryAfter }),
       };
     }
@@ -427,7 +428,7 @@ export async function verifyPayoutTxid(params: {
       blockTimeIso,
       matched,
       underpaid,
-      ...(partial && { eventsIncomplete: true as const }),
+      ...(partial && { eventsIncomplete: "final" as const }),
     };
   }
 

@@ -402,7 +402,7 @@ describe("POST /api/bounties/[id]/paid: team payouts", () => {
       blockTimeIso,
       matched: [{ btcAddress: WINNER_BTC, stxAddress: WINNER_STX, eventIndex: 0, amount: 2500 }],
       underpaid: [],
-      eventsIncomplete: true,
+      eventsIncomplete: "retryable",
     });
     recordMemberPaymentsMock.mockResolvedValue({ recordedMembers: [WINNER_BTC], bountyPaid: false });
 
@@ -411,6 +411,7 @@ describe("POST /api/bounties/[id]/paid: team payouts", () => {
     const json = (await res.json()) as { message: string; eventsIncomplete?: boolean; retryAfterSeconds?: number };
     expect(json.eventsIncomplete).toBe(true);
     expect(json.retryAfterSeconds).toBeGreaterThan(0);
+    expect(res.headers.get("Retry-After")).toBe(String(json.retryAfterSeconds));
     expect(json.message).not.toMatch(/Send each with memo/);
     expect(json.message).toMatch(/same txid/);
   });
@@ -427,6 +428,75 @@ describe("POST /api/bounties/[id]/paid: team payouts", () => {
     expect(json.alreadyRecorded).toBe(true);
     expect(json.eventsIncomplete).toBe(true);
     expect(json.retryAfterSeconds).toBe(7);
+    expect(json.message).not.toMatch(/still owed/);
+  });
+
+  it("a tx whose events can never all be read says to report it, not to retry forever", async () => {
+    const bounty = makeBounty();
+    const blockTimeIso = new Date(Date.parse(bounty.acceptedAt!) + 3_600_000).toISOString();
+    getBountyMock.mockResolvedValue(bounty);
+    listMembersMock
+      .mockResolvedValueOnce(new Map([[SUBMISSION_ID, TEAM]]))
+      .mockResolvedValueOnce(
+        new Map([[SUBMISSION_ID, [member(WINNER_BTC, WINNER_STX, 2500, TXID), TEAM[1]]]])
+      );
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: true,
+      canonicalTxid: TXID,
+      blockTimeIso,
+      matched: [{ btcAddress: WINNER_BTC, stxAddress: WINNER_STX, eventIndex: 0, amount: 2500 }],
+      underpaid: [],
+      eventsIncomplete: "final",
+    });
+    recordMemberPaymentsMock.mockResolvedValue({ recordedMembers: [WINNER_BTC], bountyPaid: false });
+
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { message: string; eventsIncomplete?: boolean; retryAfterSeconds?: number };
+    expect(json.eventsIncomplete).toBe(true);
+    expect(json.retryAfterSeconds).toBeUndefined();
+    expect(res.headers.get("Retry-After")).toBeNull();
+    expect(json.message).not.toMatch(/Retry POST|Send each with memo/);
+    expect(json.message).toMatch(/report the txid/);
+  });
+
+  it("a retry that hits EVENTS_TRUNCATED on a recorded txid says to report it, not to retry", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(
+      new Map([[SUBMISSION_ID, [member(WINNER_BTC, WINNER_STX, 2500, TXID), member(PARTNER_BTC, PARTNER_STX, 2500)]]])
+    );
+    verifyPayoutTxidMock.mockResolvedValue({ ok: false, code: "EVENTS_TRUNCATED", message: "too long" });
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { alreadyRecorded: boolean; message: string; eventsIncomplete?: boolean; retryAfterSeconds?: number };
+    expect(json.alreadyRecorded).toBe(true);
+    expect(json.eventsIncomplete).toBe(true);
+    expect(json.retryAfterSeconds).toBeUndefined();
+    expect(json.message).not.toMatch(/Retry POST|still owed/);
+    expect(json.message).toMatch(/report the txid/);
+  });
+
+  it("a concurrent call on a partly read tx does not call the unread members owed", async () => {
+    const bounty = makeBounty();
+    const blockTimeIso = new Date(Date.parse(bounty.acceptedAt!) + 3_600_000).toISOString();
+    getBountyMock.mockResolvedValue(bounty);
+    listMembersMock
+      .mockResolvedValueOnce(new Map([[SUBMISSION_ID, TEAM]]))
+      .mockResolvedValue(new Map([[SUBMISSION_ID, [member(WINNER_BTC, WINNER_STX, 2500, TXID), TEAM[1]]]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: true,
+      canonicalTxid: TXID,
+      blockTimeIso,
+      matched: [{ btcAddress: WINNER_BTC, stxAddress: WINNER_STX, eventIndex: 0, amount: 2500 }],
+      underpaid: [],
+      eventsIncomplete: "retryable",
+    });
+    recordMemberPaymentsMock.mockResolvedValue({ recordedMembers: [], bountyPaid: false });
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { alreadyRecorded: boolean; message: string; eventsIncomplete?: boolean };
+    expect(json.alreadyRecorded).toBe(true);
+    expect(json.eventsIncomplete).toBe(true);
     expect(json.message).not.toMatch(/still owed/);
   });
 

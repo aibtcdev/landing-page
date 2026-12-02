@@ -1063,7 +1063,22 @@ describe("verifyPayoutTxid records proven team payouts when a later page fails",
       recipients: [lead, partner],
       fetchFn: pagedFetch(tx, 100, "fail"),
     });
-    expect(r).toMatchObject({ ok: true, eventsIncomplete: true });
+    expect(r).toMatchObject({ ok: true, eventsIncomplete: "retryable" });
+  });
+
+  it("flags a truncated read as final, since retrying reads the same events", async () => {
+    const long = longRouted(600, {
+      0: ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500),
+      1: memoPrint(1, SBTC_CONTRACT_MAINNET),
+    });
+    const r = await verifyPayoutTxid({
+      txid: "0xabc",
+      bounty: makeBounty(),
+      recipients: [lead, partner],
+      fetchFn: pagedFetch(long, 100),
+    });
+    expect(r).toMatchObject({ ok: true, eventsIncomplete: "final" });
+    if (r.ok) expect(r.retryAfterSeconds).toBeUndefined();
   });
 
   it("does not flag a result whose events were read in full", async () => {

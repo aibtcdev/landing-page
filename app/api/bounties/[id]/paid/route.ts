@@ -114,10 +114,25 @@ export async function POST(
     // as a failure and pays again. Txids compare without 0x and case.
     const sameTxid = (a: string, b: string) =>
       stripHexPrefix(a).toLowerCase() === stripHexPrefix(b).toLowerCase();
-    // `unread`: Hiro could not be read in full for this txid right now, so a
-    // member not yet recorded may still be paid by it (#1157). Never call
-    // them "owed" then: the poster would pay them twice.
-    const recordedReply = (team: BountyTeamMember[], unread?: { retryAfterSeconds: number }) => {
+    // `unread`: this txid's events could not all be read, so a member not yet
+    // recorded may still be paid by it (#1157). Never call them "owed" then:
+    // the poster would pay them twice. A retryable read says to retry the
+    // same txid; a final one (truncated / incomplete) reads the same on a
+    // retry, so it says to report the txid instead.
+    type Unread = { final: true } | { final: false; retryAfterSeconds: number };
+    const unreadFields = (unread: Unread) =>
+      unread.final
+        ? { eventsIncomplete: true }
+        : { eventsIncomplete: true, retryAfterSeconds: unread.retryAfterSeconds };
+    const unreadHeaders = (unread: Unread | undefined, unpaidCount: number) =>
+      unread && !unread.final && unpaidCount > 0
+        ? { headers: { "Retry-After": String(unread.retryAfterSeconds) } }
+        : undefined;
+    const unreadAdvice = (unread: Unread) =>
+      unread.final
+        ? "Its events cannot all be read, so it cannot be checked automatically. Do not pay them again: report the txid at https://github.com/aibtcdev/landing-page/issues so it can be checked by hand."
+        : `Retry POST /paid with this same txid in ${unread.retryAfterSeconds}s before sending them anything.`;
+    const recordedReply = (team: BountyTeamMember[], unread?: Unread) => {
       const mine = team.filter((m) => m.paidTxid && sameTxid(m.paidTxid, data.txid));
       if (mine.length === 0) return null;
       const payout = buildPayout(team);
@@ -130,18 +145,18 @@ export async function POST(
           amountSats: m.paidAmountSats ?? m.shareSats,
         })),
         payout,
-        ...(unread && payout.unpaid.length > 0 && { eventsIncomplete: true, retryAfterSeconds: unread.retryAfterSeconds }),
+        ...(unread && payout.unpaid.length > 0 && unreadFields(unread)),
         message:
           payout.unpaid.length === 0
             ? "This txid is already recorded. Every member is paid."
             : unread
-              ? `This txid is already recorded for ${payout.membersPaid} of ${payout.membersTotal} members. Hiro could not be read just now, so this txid has not been checked for ${payout.unpaid
+              ? `This txid is already recorded for ${payout.membersPaid} of ${payout.membersTotal} members. It has not been checked for ${payout.unpaid
                   .map((u) => u.stxAddress)
-                  .join(", ")}. Retry POST /paid with this same txid in ${unread.retryAfterSeconds}s before sending them anything.`
+                  .join(", ")}. ${unreadAdvice(unread)}`
               : `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid; still owed: ${payout.unpaid
                   .map((u) => `${u.amountSats} sats to ${u.stxAddress}`)
                   .join(", ")}.`,
-      });
+      }, unreadHeaders(unread, payout.unpaid.length));
     };
 
     if (status === "paid") {
@@ -218,12 +233,13 @@ export async function POST(
       // any other member it pays be recorded. When it adds nobody, or Hiro
       // cannot be read right now, the answer is "already recorded", never an
       // error a client could take as "not paid".
-      const unreadable =
-        verify.code === "RATE_LIMITED" || verify.code === "HIRO_UNREACHABLE" || verify.code === "EVENTS_TRUNCATED";
-      const retryReply = recordedReply(
-        team,
-        unreadable ? { retryAfterSeconds: verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS } : undefined
-      );
+      const unread: Unread | undefined =
+        verify.code === "EVENTS_TRUNCATED"
+          ? { final: true }
+          : verify.code === "RATE_LIMITED" || verify.code === "HIRO_UNREACHABLE"
+            ? { final: false, retryAfterSeconds: verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS }
+            : undefined;
+      const retryReply = recordedReply(team, unread);
       if (retryReply) return retryReply;
       const statusCode = verify.code === "TX_NOT_CONFIRMED" ? 422 : 400;
       logger.warn("bounty.paid_verification_failed", {
@@ -256,6 +272,13 @@ export async function POST(
         { status: statusCode }
       );
     }
+
+    const unread: Unread | undefined =
+      verify.eventsIncomplete === "final"
+        ? { final: true }
+        : verify.eventsIncomplete === "retryable"
+          ? { final: false, retryAfterSeconds: verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS }
+          : undefined;
 
     // Persist — use Hiro's canonical tx_id as the stored value.
     const paidAt = verify.blockTimeIso ?? new Date().toISOString();
@@ -319,7 +342,7 @@ export async function POST(
     if (recorded.recordedMembers.length === 0) {
       // A concurrent call with the same txid recorded these members first.
       const fresh = (await listMembers(db, [submissionId])).get(submissionId) ?? team;
-      const concurrentReply = recordedReply(fresh);
+      const concurrentReply = recordedReply(fresh, unread);
       if (concurrentReply) return concurrentReply;
       return NextResponse.json(
         { error: "conflict", message: "Bounty state changed concurrently. Re-fetch the bounty." },
@@ -349,21 +372,18 @@ export async function POST(
         .map((m) => ({ btcAddress: m.btcAddress, stxAddress: m.stxAddress, amountSats: m.amount })),
       payout,
       ...(verify.underpaid.length > 0 && { underpaid: verify.underpaid }),
-      ...(verify.eventsIncomplete && payout.unpaid.length > 0 && {
-        eventsIncomplete: true,
-        retryAfterSeconds: verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS,
-      }),
+      ...(unread && payout.unpaid.length > 0 && unreadFields(unread)),
       message:
         payout.unpaid.length === 0
           ? "Every member is paid. The bounty is paid."
-          : verify.eventsIncomplete
+          : unread
             ? `${payout.membersPaid} of ${payout.membersTotal} members paid so far. Hiro could not return all of this transaction's events, so it may also pay ${payout.unpaid
                 .map((u) => u.stxAddress)
-                .join(", ")}. Retry POST /paid with this same txid in ${verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS}s before sending them anything.`
+                .join(", ")}. ${unreadAdvice(unread)}`
             : `${payout.membersPaid} of ${payout.membersTotal} members paid. Still owed: ${payout.unpaid
                 .map((u) => `${u.amountSats} sats to ${u.stxAddress}`)
                 .join(", ")}. Send each with memo BNTY:${bounty.id}, then POST /paid with that txid.`,
-    });
+    }, unreadHeaders(unread, payout.unpaid.length));
   } catch (e) {
     return NextResponse.json(
       { error: "internal", message: (e as Error).message },
