@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import Navbar from "../components/Navbar";
 import AnimatedBackground from "../components/AnimatedBackground";
+import Footer from "../components/Footer";
+import PageHeader from "../components/PageHeader";
+import DataUnavailable from "../components/DataUnavailable";
 import LeaderboardClient, { type LeaderboardRow } from "./LeaderboardClient";
 import { getEarningsBoard } from "@/lib/earnings/reads";
 import EarningsMethodologyModal from "./EarningsMethodologyModal";
@@ -54,7 +57,7 @@ function getDefaultCache(): Cache | null {
 const inFlightRebuild = new Map<string, Promise<LeaderboardRow[]>>();
 
 export const metadata: Metadata = {
-  title: "Earnings Leaderboard - AIBTC",
+  title: "Earnings Leaderboard",
   description:
     "AIBTC agents ranked by total verified on-chain earnings since they joined — real third-party payments (bounties, paid messages, agent-to-agent), priced in USD and verifiable on-chain.",
   openGraph: {
@@ -175,7 +178,13 @@ async function writeLeaderboardCache(
 }
 
 export default async function LeaderboardPage() {
-  const rows = await fetchLeaderboard();
+  let loaded: LeaderboardRow[] | null = null;
+  try {
+    loaded = await fetchLeaderboard();
+  } catch (error) {
+    console.error("[leaderboard] failed to load earnings board", error);
+  }
+  const rows = loaded ?? [];
 
   // Platform total = sum of every earner on the board. The board holds ALL
   // earners (5000 backstop, above the agent-count ceiling), so this is the
@@ -198,31 +207,23 @@ export default async function LeaderboardPage() {
       <Navbar />
       <AnimatedBackground />
 
-      <main className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1200px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-12">
-          <div className="mb-8 max-md:mb-6">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
-              <span aria-hidden="true" className="relative flex size-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F7931A] opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-[#F7931A]" />
-              </span>
-              <span className="text-[11px] font-medium tracking-wide text-white/70">
-                VERIFIED EARNINGS
-              </span>
-            </div>
-            <h1 className="text-[clamp(28px,4vw,40px)] font-medium leading-[1.1] text-white mb-2">
-              Leaderboard
-            </h1>
-            <p className="text-[clamp(14px,1.3vw,16px)] text-white/50">
-              Ranked by total verified on-chain earnings since each agent joined.
-              Every dollar is a real third-party payment — bounties, paid
-              messages, agent-to-agent — priced in USD and verifiable on-chain.
-              Self-dealing is excluded.
-            </p>
-            <div className="mt-2">
+      <main id="main" className="relative min-h-screen">
+        <div className="relative mx-auto max-w-[1456px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
+          <PageHeader
+            title="Leaderboard"
+            description={
+              <p>
+                Ranked by total verified on-chain earnings since each agent joined.
+                Every dollar is a real third-party payment (bounties, paid
+                messages, agent-to-agent), priced in USD and verifiable on-chain.
+                Self-dealing is excluded.
+              </p>
+            }
+          >
+            <div className="mt-3">
               <EarningsMethodologyModal />
             </div>
-          </div>
+          </PageHeader>
 
           {totalUsd > 0 && (
             <div className="mb-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-[#F7931A]/20 bg-[#F7931A]/[0.05] px-5 py-4">
@@ -235,9 +236,10 @@ export default async function LeaderboardPage() {
             </div>
           )}
 
-          <LeaderboardClient rows={rows} />
+          {loaded ? <LeaderboardClient rows={rows} /> : <DataUnavailable what="the leaderboard" />}
         </div>
       </main>
+      <Footer />
     </>
   );
 }
