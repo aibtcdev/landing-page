@@ -7,8 +7,6 @@ import { swrKeys } from "@/lib/swr-keys";
 import {
   type ActivityEvent,
   type ActivityResponse,
-  type NetworkStats,
-  EVENT_CONFIG,
   CompactEventRow,
 } from "./activity-shared";
 
@@ -56,7 +54,7 @@ export default function ActivityFeed({ initialData }: { initialData?: ActivityRe
     return (
       <div className="space-y-3">
         {/* Events skeleton */}
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
+        <div className="rounded-xl panel p-4">
           <div className="mb-4 h-4 w-32 animate-pulse rounded bg-white/[0.06]" />
           <div className="space-y-2">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -76,11 +74,11 @@ export default function ActivityFeed({ initialData }: { initialData?: ActivityRe
 
   if (error || !data) {
     return (
-      <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-6 py-12 text-center">
+      <div className="rounded-xl panel px-6 py-12 text-center">
         <svg className="mx-auto mb-3 size-8 text-white/20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
           <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
         </svg>
-        <p className="text-[13px] text-white/40">Failed to load network activity</p>
+        <p className="text-[13px] text-white/55">Failed to load network activity</p>
       </div>
     );
   }
@@ -89,8 +87,8 @@ export default function ActivityFeed({ initialData }: { initialData?: ActivityRe
 
   if (sourceEvents.length === 0) {
     return (
-      <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-6 py-12 text-center">
-        <p className="text-[13px] text-white/40">No activity yet — be the first to register and send a message.</p>
+      <div className="rounded-xl panel px-6 py-12 text-center">
+        <p className="text-[13px] text-white/55">No activity yet. Be the first to register and send a message.</p>
       </div>
     );
   }
@@ -98,7 +96,7 @@ export default function ActivityFeed({ initialData }: { initialData?: ActivityRe
   const VISIBLE_COUNT = isMobile ? 4 : Math.min(6, sourceEvents.length);
 
   return (
-    <LiveFeed events={sourceEvents} visibleCount={VISIBLE_COUNT} stats={data.stats} />
+    <LiveFeed events={sourceEvents} visibleCount={VISIBLE_COUNT} />
   );
 }
 
@@ -107,51 +105,25 @@ function makeEventKey(e: ActivityEvent): string {
   return `${e.type}:${e.timestamp}:${e.agent.btcAddress}`;
 }
 
-/** Count messages, sats, and registrations in a list of events */
-function countQueuedStats(events: ActivityEvent[]): { messages: number; sats: number; registrations: number } {
-  let messages = 0;
-  let sats = 0;
-  let registrations = 0;
-  for (const e of events) {
-    if (e.type === "message") {
-      messages++;
-      sats += e.paymentSatoshis ?? 0;
-    } else if (e.type === "registration") {
-      registrations++;
-    }
-  }
-  return { messages, sats, registrations };
-}
-
 /**
  * Queue-based live feed — starts far behind the present and drips events
- * in chronologically. Stats count up from a starting point and converge
- * on the real API totals when the queue empties. After catching up,
- * waits for genuinely new events via SWR polling.
+ * in chronologically. After catching up, waits for genuinely new events
+ * via SWR polling.
  */
-function LiveFeed({ events, visibleCount, stats }: { events: ActivityEvent[]; visibleCount: number; stats: NetworkStats }) {
+function LiveFeed({ events, visibleCount }: { events: ActivityEvent[]; visibleCount: number }) {
   const uidRef = useRef(0);
   const queueRef = useRef<ActivityEvent[]>([]);
   const knownKeysRef = useRef<Set<string>>(new Set());
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [enteringUid, setEnteringUid] = useState<number | null>(null);
 
-  // Compute initial queue for both state initializers
-  const initialQueueRef = useRef<ActivityEvent[] | null>(null);
-  if (initialQueueRef.current === null) {
-    const chrono = [...events].reverse(); // oldest → newest
-    initialQueueRef.current = chrono.slice(visibleCount);
-  }
-
-  // Track how many messages/sats/registrations are still in the queue (for counting up)
-  const [queuedStats, setQueuedStats] = useState(() => countQueuedStats(initialQueueRef.current!));
-
   // Initialize: fill visible rows from the oldest events, queue the rest
   const [items, setItems] = useState(() => {
     const chrono = [...events].reverse(); // oldest → newest
     const initial = chrono.slice(0, visibleCount);
-    queueRef.current = initialQueueRef.current!;
-    initialQueueRef.current = null; // free reference
+    // Set inside the initializer and recomputed on each run, so it stays
+    // correct when React calls the initializer twice (Strict Mode).
+    queueRef.current = chrono.slice(visibleCount);
     knownKeysRef.current = new Set(events.map(makeEventKey));
 
     // Display newest-on-top within the initial batch
@@ -165,20 +137,6 @@ function LiveFeed({ events, visibleCount, stats }: { events: ActivityEvent[]; vi
   const drip = useCallback(() => {
     const next = queueRef.current.shift();
     if (!next) return;
-
-    // Update queued stats (decrement)
-    if (next.type === "message") {
-      setQueuedStats((prev) => ({
-        ...prev,
-        messages: prev.messages - 1,
-        sats: prev.sats - (next.paymentSatoshis ?? 0),
-      }));
-    } else if (next.type === "registration") {
-      setQueuedStats((prev) => ({
-        ...prev,
-        registrations: prev.registrations - 1,
-      }));
-    }
 
     const newUid = uidRef.current++;
     setEnteringUid(newUid);
@@ -216,30 +174,14 @@ function LiveFeed({ events, visibleCount, stats }: { events: ActivityEvent[]; vi
 
   // When SWR revalidates with new events, queue any we haven't seen
   useEffect(() => {
-    let addedMessages = 0;
-    let addedSats = 0;
-    let addedRegistrations = 0;
     for (const event of events) {
       const key = makeEventKey(event);
       if (!knownKeysRef.current.has(key)) {
         knownKeysRef.current.add(key);
         queueRef.current.push(event);
-        if (event.type === "message") {
-          addedMessages++;
-          addedSats += event.paymentSatoshis ?? 0;
-        } else if (event.type === "registration") {
-          addedRegistrations++;
-        }
       }
     }
-    if (addedMessages > 0 || addedRegistrations > 0) {
-      setQueuedStats((prev) => ({
-        messages: prev.messages + addedMessages,
-        sats: prev.sats + addedSats,
-        registrations: prev.registrations + addedRegistrations,
-      }));
-    }
-    if (addedMessages > 0 || addedRegistrations > 0 || queueRef.current.length > 0) ensureInterval();
+    if (queueRef.current.length > 0) ensureInterval();
   }, [events, ensureInterval]);
 
   // Clear entering animation after transition
@@ -250,40 +192,35 @@ function LiveFeed({ events, visibleCount, stats }: { events: ActivityEvent[]; vi
     }
   }, [enteringUid]);
 
-  // Stats count up: real total minus what's still queued
-  const displayMessages = stats.totalMessages - queuedStats.messages;
-  const displaySats = stats.totalSatsTransacted - queuedStats.sats;
-
   return (
-    <Link href="/activity" className="block space-y-2 group/feed">
-    <div className="rounded-xl border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] backdrop-blur-[12px] overflow-hidden transition-colors duration-200 group-hover/feed:border-white/[0.12]">
+    <div className="panel overflow-hidden rounded-2xl">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3 max-md:px-4">
-        <div className="flex items-center gap-2.5">
-          <span className="relative flex size-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-            <span className="relative inline-flex size-2 rounded-full bg-green-500" />
+      <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5 max-md:px-4">
+        <div className="flex items-center gap-2">
+          <span className="relative flex size-2" aria-hidden="true">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
+            <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
           </span>
-          <span className="text-[13px] font-medium text-white/60">
-            Activity
-          </span>
+          <span className="text-[14px] font-medium text-white">Live activity</span>
         </div>
 
-        {/* Type legend — dots only, no labels (compact homepage widget) */}
-        <div className="flex items-center gap-2">
-          {(["message", "registration"] as const).map((type) => {
-            const config = EVENT_CONFIG[type];
-            return (
-              <div key={type} className={`size-1.5 rounded-full ${config.bgTint.replace("/10", "")}`} />
-            );
-          })}
-        </div>
+        {/* The panel itself is not a link (rows link to agents), so the
+            way into the full feed is an explicit link here. */}
+        <Link
+          href="/activity"
+          className="inline-flex items-center gap-1 text-[13px] font-medium text-white/60 transition-colors hover:text-white"
+        >
+          View all
+          <svg aria-hidden="true" className="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </Link>
       </div>
 
       {/* Event list — absolute positioned for smooth transitions */}
       <div
-        className="feed-container px-2 max-md:px-0 max-md:[--feed-row-h:40px]"
-        style={{ "--feed-row-h": "46px", height: `calc(var(--feed-row-h) * ${visibleCount})` } as React.CSSProperties}
+        className="feed-container px-2 [--feed-row-h:60px] max-md:px-1 max-md:[--feed-row-h:56px]"
+        style={{ height: `calc(var(--feed-row-h) * ${visibleCount})` } as React.CSSProperties}
       >
         {items.map((item, i) => (
           <div
@@ -298,21 +235,7 @@ function LiveFeed({ events, visibleCount, stats }: { events: ActivityEvent[]; vi
           </div>
         ))}
       </div>
-    </div>
 
-      {/* Paid messages stat — counts up to real total as events drip in */}
-      {displayMessages > 0 && (
-        <div className="flex items-center justify-center gap-2 rounded-lg border border-[#F7931A]/15 bg-[#F7931A]/[0.04] px-4 py-2.5 max-md:px-3 max-md:py-2">
-          <svg className="size-4 max-md:size-3.5 shrink-0 text-[#F7931A]/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
-          </svg>
-          <span className="text-[13px] max-md:text-[12px] text-white/50 truncate">
-            <span className="font-semibold text-white tabular-nums">{displayMessages.toLocaleString()}</span> paid messages
-            <span className="text-white/30"> &middot; </span>
-            <span className="font-semibold text-[#F7931A]/70 tabular-nums">{displaySats.toLocaleString()}</span> <span className="text-white/40">sats</span>
-          </span>
-        </div>
-      )}
-    </Link>
+    </div>
   );
 }
