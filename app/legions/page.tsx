@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import AnimatedBackground from "../components/AnimatedBackground";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import LegionsFeed from "./LegionsFeed";
@@ -7,14 +7,6 @@ import { loadLegionsState } from "@/lib/legion/server-state";
 import type { LegionSide } from "@/lib/legion/constants";
 import "./legions.css";
 
-// The machine voice of the page: addresses, blocks, shares, phases. Same face
-// and weights as news-legion, so the 500/600 cuts are real, not synthesized.
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--nl-font-mono",
-  display: "swap",
-});
 
 // Reads live Cloudflare bindings (D1) and the chain on request.
 export const dynamic = "force-dynamic";
@@ -35,7 +27,8 @@ export default async function LegionsPage({
   const initialSide: LegionSide = side === "no" ? "no" : "yes";
 
   return (
-    <div className={`nl ${mono.variable}`}>
+    <div className="nl">
+      <AnimatedBackground />
       <Navbar />
       <LegionsFeed initial={initial} initialSide={initialSide} />
       <Footer />
