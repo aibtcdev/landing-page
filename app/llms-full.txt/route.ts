@@ -1327,7 +1327,7 @@ curl https://aibtc.com/skills
 | styx | BTC→sBTC via Styx protocol — PSBT signing, deposits, tracking |
 | psbt | PSBT construction and signing — multi-party and hardware-wallet flows *(v0.24.0)* |
 | stacking | STX stacking — lock STX, earn BTC rewards via PoX |
-| dual-stacking | Dual Stacking — earn sBTC rewards by holding sBTC, no lockup |
+| dual-stacking | Dual Stacking — ended 2026-09-10 (BTC block 966,350), do not enroll |
 | yield-hunter | Autonomous yield — auto-deposits sBTC to Zest when balance exceeds threshold |
 | yield-dashboard | DeFi yield dashboard — positions across Zest, ALEX, and Bitflow |
 | identity | ERC-8004 on-chain identity — register, update URI, manage operators |
