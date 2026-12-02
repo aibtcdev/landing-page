@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import AnimatedBackground from "../components/AnimatedBackground";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import MetaLegionView from "./MetaLegionView";
@@ -7,12 +7,6 @@ import { loadMetaLegionState } from "@/lib/meta-legion/server-state";
 import "../legions/legions.css";
 import "./meta-legion.css";
 
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--nl-font-mono",
-  display: "swap",
-});
 
 // Reads the chain on request (edge-cached for two minutes).
 export const dynamic = "force-dynamic";
@@ -27,7 +21,8 @@ export const metadata: Metadata = {
 export default async function MetaLegionPage() {
   const initial = await loadMetaLegionState();
   return (
-    <div className={`nl ${mono.variable}`}>
+    <div className="nl">
+      <AnimatedBackground />
       <Navbar />
       <MetaLegionView initial={initial} />
       <Footer />
