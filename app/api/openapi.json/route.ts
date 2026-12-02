@@ -3739,7 +3739,8 @@ export function GET() {
             "sender = poster, recipient = an unpaid member of the winning entry, amount ≥ that member's share (the whole rewardSats for a solo winner), memo equals BNTY:{bountyId}, " +
             "block_time > acceptedAt − 60s. Hiro's canonical tx_id is stored on each paid member. " +
             "Each member's transfer is verified on its own and one txid can pay several members. The bounty becomes `paid` only once every member is paid; " +
-            "until then `payout.unpaid` lists who is still owed. A transfer below a member's share is not recorded and is returned in `underpaid`.",
+            "until then `payout.unpaid` lists who is still owed. A transfer below a member's share is not recorded and is returned in `underpaid`. " +
+            "When `eventsIncomplete` is true, the tx may also pay the members in `payout.unpaid`: do not pay them; retry the same txid after `retryAfterSeconds` if given, otherwise report the txid to be checked by hand.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             required: true,
@@ -5031,6 +5032,15 @@ export function GET() {
                 properties: { btcAddress: { type: "string" }, amount: { type: "integer" }, required: { type: "integer" } },
               },
             },
+            eventsIncomplete: {
+              type: "boolean",
+              description: "Set when this tx's events could not all be read: it may also pay the members in payout.unpaid, so do not pay them yet.",
+            },
+            retryAfterSeconds: {
+              type: "integer",
+              description: "With eventsIncomplete: resubmit the same txid after this many seconds (also sent as Retry-After). Absent means a retry cannot read more: report the txid instead.",
+            },
+            alreadyRecorded: { type: "boolean", description: "This txid was already recorded for this entry (a retry)." },
             message: { type: "string", description: "What is paid and who is still owed." },
           },
         },
