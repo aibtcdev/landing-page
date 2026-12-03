@@ -248,7 +248,7 @@ export default function BountyDetail({ data }: { data: BountyDetailData | null }
     );
   }
 
-  const { bounty, submissions, submissionCount, winner, payments, payout, agentNames } = data;
+  const { bounty, submissions, submissionCount, winner, payments, payout, unreadPayouts, agentNames } = data;
   const tags = bounty.tags ?? [];
   const windowLabel = submissionWindowLabel(bounty.expiresAt, bounty.status, bounty.opensAt);
   const submissionsClosed = windowLabel === "Submissions closed";
@@ -272,6 +272,7 @@ export default function BountyDetail({ data }: { data: BountyDetailData | null }
     winner={winner}
     payments={payments}
     payout={payout}
+    unreadPayouts={unreadPayouts}
     agentNames={agentNames}
     tags={tags}
     windowLabel={windowLabel}
@@ -288,6 +289,7 @@ function BountyDetailView({
   winner,
   payments,
   payout,
+  unreadPayouts,
   agentNames,
   tags,
   windowLabel,
@@ -301,6 +303,7 @@ function BountyDetailView({
   winner: BountyDetailData["winner"];
   payments: BountyDetailData["payments"];
   payout: BountyDetailData["payout"];
+  unreadPayouts: BountyDetailData["unreadPayouts"];
   agentNames: Record<string, string> | undefined;
   tags: string[];
   windowLabel: string | null;
@@ -599,6 +602,30 @@ function BountyDetailView({
               Then call <code className="text-white/60">POST /api/bounties/{bounty.id}/paid</code> with each confirmed txid.
               The bounty is paid once every member is paid.
             </p>
+          </div>
+        </Section>
+      )}
+
+      {/* A payout tx /paid could not read to the end may already pay the
+          members still unpaid (#1165): say so instead of a payment hint. */}
+      {unreadPayouts && unreadPayouts.length > 0 && (
+        <Section title="Payment Hint (for poster)">
+          <div className="rounded-md border border-amber-400/20 bg-amber-400/[0.04] p-4 space-y-2 backdrop-blur-md">
+            <p className="text-white/70 text-[13px]">
+              Not every event of {unreadPayouts.length > 1 ? "these payout transactions" : "this payout transaction"}{" "}
+              could be read, so {unreadPayouts.length > 1 ? "they" : "it"} may already pay the members still unpaid.
+              Do not pay them again.
+            </p>
+            <ul className="space-y-1">
+              {unreadPayouts.map((u) => (
+                <li key={u.txid} className="text-[12px] text-white/70">
+                  <span className="font-mono text-white/90 break-all">{u.txid}</span>
+                  {u.final
+                    ? " cannot be read to the end: report it at github.com/aibtcdev/landing-page/issues to have it checked by hand."
+                    : " is not fully checked yet: resubmit it to POST /paid to finish the check."}
+                </li>
+              ))}
+            </ul>
           </div>
         </Section>
       )}

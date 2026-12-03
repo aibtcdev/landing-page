@@ -4,7 +4,14 @@
  */
 
 import { DETAIL_SUBMISSIONS_PAGE, SBTC_CONTRACT_MAINNET } from "./constants";
-import { buildPayout, getSubmission, listSubmissionsForBounty, withTeams } from "./d1-helpers";
+import {
+  buildPayout,
+  getSubmission,
+  listSubmissionsForBounty,
+  listUnreadPayouts,
+  withTeams,
+  type UnreadPayout,
+} from "./d1-helpers";
 import { buildExpectedMemo } from "./txid-verify";
 import {
   bountyStatus,
@@ -25,10 +32,19 @@ export interface BountyDetailParts {
   winner?: BountyWinner;
   /** Payout progress of the winning submission, once one is accepted. */
   payout?: BountyPayout;
-  /** One transfer per unpaid member while status is winner-announced. */
+  /**
+   * One transfer per unpaid member while status is winner-announced. Empty
+   * while `unreadPayouts` is set: those members may already be paid.
+   */
   payments?: BountyPaymentHint[];
   /** Solo winner only: the single transfer, kept for older clients. */
   payment?: BountyPaymentHint;
+  /**
+   * Payout txids /paid could not read to the end (#1165). Any of them may also
+   * pay the members in `payout.unpaid`, so they are left out of `payments`
+   * until a later /paid of the same txid reads it all.
+   */
+  unreadPayouts?: UnreadPayout[];
 }
 
 /**
@@ -111,8 +127,17 @@ export async function loadBountyDetail(
   parts.payout = buildPayout(team);
 
   if (status === "winner-announced") {
-    parts.payments = buildPaymentHints(bounty.id, parts.payout.unpaid);
-    if (team.length === 1 && parts.payments.length === 1) parts.payment = parts.payments[0];
+    // A partly read payout tx may also pay the members still unpaid (every
+    // one of them was a recipient it was checked for), so none of them is
+    // listed as owed while its marker is set: the poster would pay twice.
+    const unread = parts.payout.unpaid.length > 0 ? await listUnreadPayouts(db, winnerSub.id) : [];
+    if (unread.length > 0) {
+      parts.unreadPayouts = unread;
+      parts.payments = [];
+    } else {
+      parts.payments = buildPaymentHints(bounty.id, parts.payout.unpaid);
+      if (team.length === 1 && parts.payments.length === 1) parts.payment = parts.payments[0];
+    }
   }
   return parts;
 }

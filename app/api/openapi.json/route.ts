@@ -3740,7 +3740,8 @@ export function GET() {
             "block_time > acceptedAt − 60s. Hiro's canonical tx_id is stored on each paid member. " +
             "Each member's transfer is verified on its own and one txid can pay several members. The bounty becomes `paid` only once every member is paid; " +
             "until then `payout.unpaid` lists who is still owed. A transfer below a member's share is not recorded and is returned in `underpaid`. " +
-            "When `eventsIncomplete` is true, the tx may also pay the members in `payout.unpaid`: do not pay them; retry the same txid after `retryAfterSeconds` if given, otherwise report the txid to be checked by hand.",
+            "When `eventsIncomplete` is true, the tx may also pay the members in `payout.unpaid`: do not pay them; retry the same txid after `retryAfterSeconds` if given, otherwise report the txid to be checked by hand. " +
+            "Until a later call reads that txid to the end, GET /api/bounties/{id} lists it in `unreadPayouts` and leaves those members out of `payments`.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             required: true,
@@ -5133,10 +5134,20 @@ export function GET() {
             payout: { $ref: "#/components/schemas/BountyPayout" },
             payments: {
               type: "array",
-              description: "While status='winner-announced': one sBTC transfer per unpaid member of the winning entry.",
+              description:
+                "While status='winner-announced': one sBTC transfer per unpaid member of the winning entry. Empty while `unreadPayouts` is set: those members may already be paid.",
               items: { $ref: "#/components/schemas/BountyPaymentHint" },
             },
             payment: { $ref: "#/components/schemas/BountyPaymentHint", description: "Solo winner only, kept for older clients. Use `payments`." },
+            unreadPayouts: {
+              type: "array",
+              description:
+                "Set while a POST /paid of one of these txids returned eventsIncomplete: the tx may also pay the members in payout.unpaid, so do not pay them. Resubmit the txid to POST /paid; a read that gets to the end clears it. `final` means it can never be read to the end: report the txid instead.",
+              items: {
+                type: "object",
+                properties: { txid: { type: "string" }, final: { type: "boolean" } },
+              },
+            },
           },
         },
         BountySubmissionsPageResponse: {

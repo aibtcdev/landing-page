@@ -18,6 +18,10 @@
  * One txid can pay several members (a contract call with one transfer each).
  * The bounty flips to `paid` only once no member is left unpaid; until then
  * the response's `payout.unpaid` lists who is still owed and how much.
+ *
+ * A txid whose events could not all be read is stored as unread for the
+ * winning entry, so the detail view stops listing the unpaid members in
+ * `payments` (#1165); a later read of the same txid to the end clears it.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -32,10 +36,12 @@ import {
   bountyStatus,
   buildPaidMessage,
   buildPayout,
+  clearPayoutUnread,
   getBounty,
   isWithinSignatureWindow,
   isPaidTransferConflict,
   listMembers,
+  markPayoutUnread,
   recordMemberPayments,
   validatePaid,
   verifyPayoutTxid,
@@ -192,6 +198,15 @@ export async function POST(
     }
 
     const submissionId = bounty.acceptedSubmissionId;
+    // Best effort: a marker left behind only keeps the detail view from
+    // listing the unpaid members, the safe side of a missed clear.
+    const clearUnread = async (txid: string) => {
+      try {
+        await clearPayoutUnread(db, { submissionId, txid });
+      } catch (e) {
+        logger.warn("bounty.paid_unread_clear_failed", { bountyId: bounty.id, txid, error: String(e) });
+      }
+    };
     const team = (await listMembers(db, [submissionId])).get(submissionId) ?? [];
     if (team.length === 0) {
       return NextResponse.json(
@@ -239,6 +254,11 @@ export async function POST(
           : verify.code === "RATE_LIMITED" || verify.code === "HIRO_UNREACHABLE"
             ? { final: false, retryAfterSeconds: verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS }
             : undefined;
+      // Any other answer comes from reading the tx (all of it, or what decides
+      // it): no unpaid member is paid by it, so the detail can list them again.
+      if (!unread && verify.code !== "TX_NOT_FOUND" && verify.code !== "TX_NOT_CONFIRMED") {
+        await clearUnread(data.txid);
+      }
       const retryReply = recordedReply(team, unread);
       if (retryReply) return retryReply;
       const statusCode = verify.code === "TX_NOT_CONFIRMED" ? 422 : 400;
@@ -305,6 +325,18 @@ export async function POST(
       );
     }
 
+    // Before recording: the moment the lead is recorded, the detail view
+    // would otherwise list the unread members as owed (#1165). If this write
+    // fails nothing is recorded, and the poster retries the same txid.
+    if (unread && verify.matched.length < unpaid.length) {
+      await markPayoutUnread(db, {
+        submissionId,
+        txid: verify.canonicalTxid,
+        final: unread.final,
+        markedAt: new Date().toISOString(),
+      });
+    }
+
     let recorded: { recordedMembers: string[]; bountyPaid: boolean };
     try {
       recorded = await recordMemberPayments(db, {
@@ -339,6 +371,9 @@ export async function POST(
         { status: 409 }
       );
     }
+    // After recording, so the unpaid members are never listed as owed while
+    // the ones this read found are not recorded yet.
+    if (!unread) await clearUnread(verify.canonicalTxid);
     if (recorded.recordedMembers.length === 0) {
       // A concurrent call with the same txid recorded these members first.
       const fresh = (await listMembers(db, [submissionId])).get(submissionId) ?? team;
