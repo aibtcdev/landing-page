@@ -66,6 +66,7 @@ export type {
   SubmitAttemptCounts,
   SubmitAttemptOutcome,
   PendingTeamConfirm,
+  UnreadPayout,
 } from "./d1-helpers";
 export {
   statusToSql,
@@ -89,6 +90,9 @@ export {
   isOneEntryConflict,
   isPaidTransferConflict,
   buildPayout,
+  markPayoutUnread,
+  clearPayoutUnread,
+  listUnreadPayouts,
   listPendingConfirms,
   submittedBountyIds,
   recordSubmitAttempt,

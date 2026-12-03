@@ -17,6 +17,7 @@ import type {
   BountyTeamMember,
 } from "./types";
 import { ACCEPT_GRACE_MS, PAY_GRACE_MS } from "./constants";
+import { stripHexPrefix } from "@/lib/validation/signature";
 
 // ---------------------------------------------------------------------------
 // Row shapes (snake_case as returned by D1) + mappers
@@ -943,6 +944,64 @@ export function buildPayout(team: BountyTeamMember[]): BountyPayout {
       amountSats: m.shareSats,
     })),
   };
+}
+
+// ── Partly read payouts (#1165) ───────────────────────────────────────────
+
+/**
+ * A payout txid of the winning entry whose events could not all be read: a
+ * member still unpaid may be paid by the unread events. `final`: a retry
+ * reads the same (truncated / incomplete), so it has to be checked by hand.
+ */
+export interface UnreadPayout {
+  txid: string;
+  final: boolean;
+}
+
+/** One spelling per txid (0x + lowercase hex), so a retry finds the marker. */
+const unreadTxidKey = (txid: string) => `0x${stripHexPrefix(txid).toLowerCase()}`;
+
+/** Store (or refresh) the marker for a txid /paid could not read to the end. */
+export async function markPayoutUnread(
+  db: D1Database,
+  params: { submissionId: string; txid: string; final: boolean; markedAt: string }
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO bounty_unread_payouts (submission_id, txid, final, marked_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (submission_id, txid) DO UPDATE SET
+         final = excluded.final,
+         marked_at = excluded.marked_at`
+    )
+    .bind(params.submissionId, unreadTxidKey(params.txid), params.final ? 1 : 0, params.markedAt)
+    .run();
+}
+
+/** Drop the marker once a read of that txid got to the end of its events. */
+export async function clearPayoutUnread(
+  db: D1Database,
+  params: { submissionId: string; txid: string }
+): Promise<void> {
+  await db
+    .prepare(`DELETE FROM bounty_unread_payouts WHERE submission_id = ? AND txid = ?`)
+    .bind(params.submissionId, unreadTxidKey(params.txid))
+    .run();
+}
+
+/** Txids of this submission that /paid could not read to the end, oldest first. */
+export async function listUnreadPayouts(
+  db: D1Database,
+  submissionId: string
+): Promise<UnreadPayout[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT txid, final FROM bounty_unread_payouts
+       WHERE submission_id = ? ORDER BY marked_at, txid`
+    )
+    .bind(submissionId)
+    .all<{ txid: string; final: number }>();
+  return (results ?? []).map((r) => ({ txid: r.txid, final: r.final === 1 }));
 }
 
 export interface PendingTeamConfirm {
