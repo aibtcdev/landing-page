@@ -43,8 +43,10 @@ vi.mock("@/lib/inbox/d1-reads", () => ({
 }));
 
 vi.mock("@/lib/inbox/d1-dual-write", () => ({
-  // P3: insertReplyToD1 returns D1WriteResult {changes}
-  insertReplyToD1: vi.fn().mockResolvedValue({ changes: 1 }),
+  // P3: insertReplyToD1 returns {changes} plus the recipient it resolved (ADDR_B)
+  insertReplyToD1: vi
+    .fn()
+    .mockResolvedValue({ changes: 1, toBtcAddress: "bc1qw0y4ant38zykzjqssgnujqmszruvhkwupvp6dn" }),
   updateMessageStateD1: vi.fn().mockResolvedValue(undefined),
   // #945 twin: replying to an unread message marks it read via this guarded
   // UPDATE; changes === 1 signals a real unread→read transition.
@@ -308,8 +310,45 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     expect(res.status).toBe(422);
     const body = await res.json();
     expect(body.error).toBe("reply_recipient_unregistered");
-    expect(body.message).toMatch(/no payer address was recorded/i);
+    expect(body.message).toMatch(/no sender or payer address was recorded/i);
     expect(body.message).not.toMatch(/registers/);
+  });
+
+  it("passes the parent's signed senderBtcAddress to insertReplyToD1 (#1166)", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({ ...INBOX_MESSAGE, senderBtcAddress: ADDR_B });
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const [, reply, senderBtcAddress] = (insertReplyToD1 as Mock).mock.calls[0];
+    expect(reply.toBtcAddress).toBe(INBOX_MESSAGE.fromAddress);
+    expect(senderBtcAddress).toBe(ADDR_B);
+  });
+
+  it("201 body reports the resolved BTC recipient, not the payer's raw STX address", async () => {
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { reply: { toBtcAddress: string } };
+    expect(body.reply.toBtcAddress).toBe(ADDR_B);
+    expect(body.reply.toBtcAddress).not.toBe(INBOX_MESSAGE.fromAddress);
+  });
+
+  it("no payer address but a signed sender: 422 points at registration, not 'nothing recorded' (#1166)", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({
+      ...INBOX_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: ADDR_B,
+    });
+    const err = new Error('Unable to resolve reply recipient BTC address from "unknown"');
+    err.name = "ReplyRecipientUnresolvableError";
+    (insertReplyToD1 as Mock).mockRejectedValueOnce(err);
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.message).toMatch(/unless the sender registers/);
   });
 
   it("a real D1 failure on reply insert still returns 503 + Retry-After: 5", async () => {

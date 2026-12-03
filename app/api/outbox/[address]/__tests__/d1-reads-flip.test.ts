@@ -46,8 +46,10 @@ vi.mock("@/lib/inbox", () => ({
 }));
 
 vi.mock("@/lib/inbox/d1-dual-write", () => ({
-  // P3: insertReplyToD1 returns D1WriteResult {changes}
-  insertReplyToD1: vi.fn().mockResolvedValue({ changes: 1 }),
+  // P3: insertReplyToD1 returns {changes} plus the recipient it resolved (ADDR_B)
+  insertReplyToD1: vi
+    .fn()
+    .mockResolvedValue({ changes: 1, toBtcAddress: "bc1qw0y4ant38zykzjqssgnujqmszruvhkwupvp6dn" }),
   updateMessageStateD1: vi.fn().mockResolvedValue(undefined),
 }));
 

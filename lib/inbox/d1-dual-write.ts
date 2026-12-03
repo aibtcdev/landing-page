@@ -128,6 +128,16 @@ export interface D1WriteResult {
   changes: number;
 }
 
+/** insertReplyToD1 result: the row-change count plus the recipient it resolved. */
+export interface ReplyWriteResult extends D1WriteResult {
+  /**
+   * The registered agent's BTC address this call resolved as the reply recipient
+   * (to_btc_address). When changes is 0 the row already existed and keeps the value
+   * from its first write.
+   */
+  toBtcAddress: string;
+}
+
 export async function insertInboundMessageToD1(
   db: D1Database,
   message: InboxMessage
@@ -249,7 +259,9 @@ export class ReplyRecipientUnresolvableError extends Error {
  *   reply_to_message_id <- reply.messageId (FK to parent inbound row)
  *   from_stx_address    <- NULL (reply: sender identified by BTC, not STX)
  *   from_btc_address    <- reply.fromAddress (replier's BTC address)
- *   to_btc_address      <- resolvedToBtcAddress (reply.toBtcAddress, BTC or STX, looked up in D1 agents)
+ *   to_btc_address      <- resolvedToBtcAddress (the parent's senderBtcAddress if it is a
+ *                          registered agent, else reply.toBtcAddress, BTC or STX; both
+ *                          looked up in D1 agents)
  *   to_stx_address      <- NULL (replies route by BTC)
  *   content             <- reply.reply
  *   payment_txid        <- NULL (replies are free)
@@ -270,9 +282,15 @@ export class ReplyRecipientUnresolvableError extends Error {
  */
 export async function insertReplyToD1(
   db: D1Database,
-  reply: OutboxReply
-): Promise<D1WriteResult> {
-  const resolvedToBtcAddress = await resolveReplyRecipientBtcAddress(db, reply.toBtcAddress);
+  reply: OutboxReply,
+  senderBtcAddress?: string
+): Promise<ReplyWriteResult> {
+  // The parent's signature-verified sender (senderBtcAddress) identifies the agent who
+  // wrote the message even when they paid from another wallet or no payer was recorded
+  // (fromAddress "unknown"), so try it first and fall back to the payer address (#1166).
+  const resolvedToBtcAddress =
+    (senderBtcAddress ? await resolveReplyRecipientBtcAddress(db, senderBtcAddress) : null) ??
+    (await resolveReplyRecipientBtcAddress(db, reply.toBtcAddress));
   if (!resolvedToBtcAddress) {
     throw new ReplyRecipientUnresolvableError(reply.toBtcAddress, reply.messageId);
   }
@@ -318,7 +336,7 @@ export async function insertReplyToD1(
       reply.repliedAt
     )
     .run();
-  return { changes: result.meta.changes };
+  return { changes: result.meta.changes, toBtcAddress: resolvedToBtcAddress };
 }
 
 /**

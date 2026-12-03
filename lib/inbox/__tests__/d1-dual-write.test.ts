@@ -389,6 +389,60 @@ describe("insertReplyToD1", () => {
     expect(insertStmt.run).toHaveBeenCalledOnce();
   });
 
+  describe("signed sender first (#1166)", () => {
+    /** The agent who signed the parent message, paying from another wallet. */
+    const SIGNER: AgentRow = {
+      btc_address: "bc1qsigner22222222222222222222222222222222222",
+      stx_address: "SP2SIGNER000000000000000000000000000000000",
+    };
+
+    it("replies to the signature-verified sender, not the wallet that paid", async () => {
+      const { db, insertStmt } = createReplyD1([SENDER, SIGNER]);
+
+      const result = await insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
+      expect(insertStmt.run).toHaveBeenCalledOnce();
+      // The caller reports the stored recipient, so it must be the one bound.
+      expect(result.toBtcAddress).toBe(SIGNER.btc_address);
+    });
+
+    it("replies to the signed sender when the payer was unregistered", async () => {
+      const { db, insertStmt } = createReplyD1([SIGNER]); // payer has no agents row
+
+      await insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
+    });
+
+    it("replies to the signed sender when no payer address was recorded (fromAddress \"unknown\")", async () => {
+      const { db, insertStmt } = createReplyD1([SIGNER]);
+      const reply: OutboxReply = { ...OUTBOX_REPLY, toBtcAddress: "unknown" };
+
+      await insertReplyToD1(db, reply, SIGNER.btc_address);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
+    });
+
+    it("falls back to the payer when the signed sender has no agents row", async () => {
+      const { db, insertStmt } = createReplyD1([SENDER]);
+
+      await insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(STX_SENDER_BTC);
+    });
+
+    it("still refuses with ReplyRecipientUnresolvableError when neither resolves", async () => {
+      const { db, insertStmt } = createReplyD1([]);
+
+      await expect(insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address)).rejects.toMatchObject({
+        name: "ReplyRecipientUnresolvableError",
+        recipient: OUTBOX_REPLY.toBtcAddress,
+      });
+      expect(insertStmt.run).not.toHaveBeenCalled();
+    });
+  });
+
   it("works when toBtcAddress is already a registered BTC address", async () => {
     const { db, insertStmt } = createReplyD1([SENDER]);
 

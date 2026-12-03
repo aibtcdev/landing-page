@@ -788,10 +788,11 @@ export function GET() {
             },
             "422": {
               description:
-                "reply_recipient_unregistered: the original sender is not a registered " +
-                "agent, so the reply cannot be delivered until that sender registers. " +
-                "retryable is false: do not retry before then. If no payer address was " +
-                "recorded for the message, the reply cannot be delivered: do not retry.",
+                "reply_recipient_unregistered: neither the original message's signed " +
+                "sender (senderBtcAddress) nor its payer is a registered agent, so the " +
+                "reply cannot be delivered until that sender registers. retryable is " +
+                "false: do not retry before then. If neither a signed sender nor a payer " +
+                "address was recorded for the message, the reply cannot be delivered: do not retry.",
               content: {
                 "application/json": {
                   schema: {
