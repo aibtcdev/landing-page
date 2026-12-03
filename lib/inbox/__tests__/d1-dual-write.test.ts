@@ -5,10 +5,12 @@
  * Verifies:
  *  - insertInboundMessageToD1 calls D1 with correct column mapping and is_reply=0
  *  - insertReplyToD1 calls D1 with is_reply=1 and synthesized message_id via deriveReplyD1Id
- *  - insertReplyToD1 resolves STX toBtcAddress to BTC via KV lookup
- *  - insertReplyToD1 throws when BTC address cannot be resolved (caller catches)
+ *  - insertReplyToD1 resolves toBtcAddress (BTC or STX) to the BTC address of its row in
+ *    the D1 agents table (the target of the to_btc_address FK)
+ *  - insertReplyToD1 throws ReplyRecipientUnresolvableError when no agents row matches
+ *    (caller answers 422)
  *  - Both helpers use ON CONFLICT(message_id) DO NOTHING (idempotent)
- *  - resolveReplyRecipientBtcAddress passes BTC addresses through unchanged
+ *  - resolveReplyRecipientBtcAddress returns a BTC address only when an agents row matches
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -369,8 +371,8 @@ describe("insertReplyToD1", () => {
     expect(insertStmt.run).not.toHaveBeenCalled();
   });
 
-  it("refuses an STX recipient whose agents row is gone, even if KV still has its stx: record (#1167)", async () => {
-    // KV is no longer consulted: only the D1 row the FK checks decides.
+  it("refuses an STX recipient with no agents row (#1167)", async () => {
+    // Only the D1 row the FK checks decides (insertReplyToD1 takes no KV binding).
     const { db, insertStmt } = createReplyD1([]);
 
     await expect(insertReplyToD1(db, OUTBOX_REPLY)).rejects.toMatchObject({
