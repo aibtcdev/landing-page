@@ -17,7 +17,7 @@
  *   senderBtcAddress?, senderSignature?, replyTo?, paymentStatus?, paymentId?, receiptId?
  *
  * OutboxReply fields: messageId (parent), fromAddress (replier BTC), toBtcAddress
- *   (sender STX — may need resolution to BTC via kv stx: key), reply, signature, repliedAt
+ *   (sender STX — may need resolution to BTC via the D1 agents table), reply, signature, repliedAt
  *
  * Note on OutboxReply.toBtcAddress: the field name is "toBtcAddress" but the value
  * can be a Stacks address (SP...). Always call resolveReplyRecipientBtcAddress before
@@ -28,8 +28,6 @@
 
 import type { InboxMessage, OutboxReply } from "./types";
 import { deriveReplyD1Id } from "./d1-pk";
-import { isStxAddress } from "@/lib/validation/address";
-import type { AgentRecord } from "@/lib/types";
 
 /**
  * Detect the SQLite UNIQUE-constraint violation on the inbox_messages
@@ -58,34 +56,39 @@ export function isPaymentTxidUniqueViolation(err: unknown): boolean {
 }
 
 /**
- * Resolve the reply recipient's BTC address.
+ * Resolve the reply recipient's BTC address from the D1 `agents` table.
  *
  * OutboxReply.toBtcAddress can be a Stacks address (pre-resolution) because the
  * outbox route stores message.fromAddress (which is a STX address for inbound messages)
- * directly into the toBtcAddress field. If the value is already a BTC address, return it
- * directly. If it's a Stacks address, look up the agent record from KV.
+ * directly into the toBtcAddress field. The candidate is matched against both
+ * `agents.btc_address` and `agents.stx_address`, and the row's `btc_address` is returned.
  *
- * Returns null if there is no registered agent to resolve (an unknown sender, or an STX
- * address with no stx: record). insertReplyToD1 then throws ReplyRecipientUnresolvableError.
+ * The lookup reads D1 rather than KV on purpose: `inbox_messages.to_btc_address` is a
+ * foreign key to `agents(btc_address)`, so D1 is the only source that says whether the
+ * INSERT can succeed. Reading KV here let three cases through to a FOREIGN KEY failure
+ * (answered as a retryable 503) that no retry could fix (#1167): a recipient that is not
+ * an STX address and not a registered agent (e.g. a `bc1...` or testnet `ST...` value),
+ * and a KV `stx:` record whose D1 row is gone. It also answered a non-retryable 422 to a
+ * sender who had just registered but whose KV record had not reached this colo yet.
+ *
+ * Returns null if there is no registered agent to resolve (an unknown sender, or an
+ * address with no `agents` row). insertReplyToD1 then throws ReplyRecipientUnresolvableError.
  */
 export async function resolveReplyRecipientBtcAddress(
-  kv: KVNamespace,
+  db: D1Database,
   candidateAddress: string
 ): Promise<string | null> {
   // The inbox route stores "unknown" when a message has no payer STX address
   // (e.g. txid recovery). There is no agent to reply to.
   if (!candidateAddress || candidateAddress === "unknown") return null;
-  if (!isStxAddress(candidateAddress)) return candidateAddress;
 
-  const stxRecordRaw = await kv.get(`stx:${candidateAddress}`);
-  if (!stxRecordRaw) return null;
-
-  try {
-    const parsed = JSON.parse(stxRecordRaw) as Partial<AgentRecord>;
-    return typeof parsed.btcAddress === "string" ? parsed.btcAddress : null;
-  } catch {
-    return null;
-  }
+  const row = await db
+    .prepare(
+      `SELECT btc_address FROM agents WHERE btc_address = ?1 OR stx_address = ?1 LIMIT 1`
+    )
+    .bind(candidateAddress)
+    .first<{ btc_address: string }>();
+  return typeof row?.btc_address === "string" ? row.btc_address : null;
 }
 
 /**
@@ -221,7 +224,7 @@ export async function updateMessageStateD1(
 
 /**
  * Thrown by insertReplyToD1 when the reply recipient (the original sender) has no
- * registered BTC address. inbox_messages.to_btc_address is NOT NULL with a foreign key
+ * row in the D1 agents table. inbox_messages.to_btc_address is NOT NULL with a foreign key
  * to agents(btc_address), so a reply to an unregistered sender cannot be stored until
  * that sender registers: retrying sooner cannot help, and it is not a D1 outage. Callers match on `name` (not
  * instanceof) so the check survives module mocking in tests.
@@ -246,7 +249,7 @@ export class ReplyRecipientUnresolvableError extends Error {
  *   reply_to_message_id <- reply.messageId (FK to parent inbound row)
  *   from_stx_address    <- NULL (reply: sender identified by BTC, not STX)
  *   from_btc_address    <- reply.fromAddress (replier's BTC address)
- *   to_btc_address      <- resolvedToBtcAddress (resolved from reply.toBtcAddress — may be STX)
+ *   to_btc_address      <- resolvedToBtcAddress (reply.toBtcAddress, BTC or STX, looked up in D1 agents)
  *   to_stx_address      <- NULL (replies route by BTC)
  *   content             <- reply.reply
  *   payment_txid        <- NULL (replies are free)
@@ -267,10 +270,9 @@ export class ReplyRecipientUnresolvableError extends Error {
  */
 export async function insertReplyToD1(
   db: D1Database,
-  kv: KVNamespace,
   reply: OutboxReply
 ): Promise<D1WriteResult> {
-  const resolvedToBtcAddress = await resolveReplyRecipientBtcAddress(kv, reply.toBtcAddress);
+  const resolvedToBtcAddress = await resolveReplyRecipientBtcAddress(db, reply.toBtcAddress);
   if (!resolvedToBtcAddress) {
     throw new ReplyRecipientUnresolvableError(reply.toBtcAddress, reply.messageId);
   }

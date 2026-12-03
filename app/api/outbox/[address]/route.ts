@@ -451,7 +451,11 @@ export async function POST(
   // 503 + Retry-After: 5 so the sender retries rather than losing the reply. A
   // recipient that is not a registered agent returns 422 (retrying cannot help).
   // Note: insertReplyToD1 resolves outboxReply.toBtcAddress (may be STX) to BTC
-  // via KV lookup before inserting.
+  // via the D1 agents table (the target of the to_btc_address FK) before inserting.
+  // That lookup also runs on the partial-write recovery path (isRecovery). It cannot
+  // refuse a recovery whose first attempt succeeded: no code path deletes D1 `agents`
+  // rows (admin delete-agent clears KV only), and the FK keeps a stored reply's
+  // recipient row in place.
   //
   // updateMessageStateD1 sets replied_at (and read_at if unread) on the parent
   // message row. Failure here is logged-and-swallowed: the reply row already
@@ -460,7 +464,7 @@ export async function POST(
   // for the parent state update.
   let replyInsertResult: { changes: number };
   try {
-    replyInsertResult = await insertReplyToD1(db, kv, outboxReply);
+    replyInsertResult = await insertReplyToD1(db, outboxReply);
   } catch (err) {
     // The original sender is not a registered agent, so it has no BTC address to
     // deliver a reply to (to_btc_address is NOT NULL + FK to agents). Retrying cannot

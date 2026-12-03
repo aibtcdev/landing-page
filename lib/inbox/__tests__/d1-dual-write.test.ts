@@ -5,10 +5,12 @@
  * Verifies:
  *  - insertInboundMessageToD1 calls D1 with correct column mapping and is_reply=0
  *  - insertReplyToD1 calls D1 with is_reply=1 and synthesized message_id via deriveReplyD1Id
- *  - insertReplyToD1 resolves STX toBtcAddress to BTC via KV lookup
- *  - insertReplyToD1 throws when BTC address cannot be resolved (caller catches)
+ *  - insertReplyToD1 resolves toBtcAddress (BTC or STX) to the BTC address of its row in
+ *    the D1 agents table (the target of the to_btc_address FK)
+ *  - insertReplyToD1 throws ReplyRecipientUnresolvableError when no agents row matches
+ *    (caller answers 422)
  *  - Both helpers use ON CONFLICT(message_id) DO NOTHING (idempotent)
- *  - resolveReplyRecipientBtcAddress passes BTC addresses through unchanged
+ *  - resolveReplyRecipientBtcAddress returns a BTC address only when an agents row matches
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -47,16 +49,37 @@ function createMockD1(runResult?: { meta: { changes: number } }): D1Database {
   } as unknown as D1Database;
 }
 
-// ---- KV mock ----------------------------------------------------------------
+// ---- D1 mock with an agents table (reply recipient lookup) -------------------
 
-function createMockKV(data: Record<string, string> = {}): KVNamespace {
-  return {
-    get: vi.fn(async (key: string) => data[key] ?? null),
-    put: vi.fn(),
-    delete: vi.fn(),
-    list: vi.fn(),
-    getWithMetadata: vi.fn(),
-  } as unknown as KVNamespace;
+interface AgentRow {
+  btc_address: string;
+  stx_address: string;
+}
+
+/**
+ * D1 mock for insertReplyToD1: the `SELECT ... FROM agents` lookup answers from
+ * `agents` (matching btc_address or stx_address, like the SQL), and every other
+ * statement is the INSERT.
+ */
+function createReplyD1(agents: AgentRow[] = []) {
+  const lookupStmt = createPreparedStatement();
+  let lookupArg: unknown;
+  lookupStmt.bind.mockImplementation((arg: unknown) => {
+    lookupArg = arg;
+    return lookupStmt;
+  });
+  lookupStmt.first.mockImplementation(async () => {
+    const row = agents.find((a) => a.btc_address === lookupArg || a.stx_address === lookupArg);
+    return row ? { btc_address: row.btc_address } : null;
+  });
+  const insertStmt = createPreparedStatement();
+  const db = {
+    prepare: vi.fn((sql: string) => (sql.includes("FROM agents") ? lookupStmt : insertStmt)),
+    batch: vi.fn(),
+    dump: vi.fn(),
+    exec: vi.fn(),
+  } as unknown as D1Database;
+  return { db, lookupStmt, insertStmt };
 }
 
 // ---- Fixtures ---------------------------------------------------------------
@@ -87,42 +110,63 @@ const STX_SENDER_BTC = "bc1qoriginal1111111111111111111111111111111";
 // ── resolveReplyRecipientBtcAddress ──────────────────────────────────────────
 
 describe("resolveReplyRecipientBtcAddress", () => {
-  it("returns BTC address unchanged when already BTC-shaped (bc1q...)", async () => {
-    const kv = createMockKV();
-    const btcAddr = "bc1qp66jvxe765wgwpzqk8kcrmgh2mucyxg540mtzv";
-    const result = await resolveReplyRecipientBtcAddress(kv, btcAddr);
-    expect(result).toBe(btcAddr);
-    expect(kv.get).not.toHaveBeenCalled();
-  });
+  const SENDER: AgentRow = {
+    btc_address: STX_SENDER_BTC,
+    stx_address: "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE",
+  };
 
-  it("resolves STX address to BTC address via KV lookup", async () => {
-    const stxAddr = "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE";
-    const kv = createMockKV({
-      [`stx:${stxAddr}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
-    const result = await resolveReplyRecipientBtcAddress(kv, stxAddr);
+  it("resolves an STX address to the agent's BTC address via D1 agents", async () => {
+    const { db, lookupStmt } = createReplyD1([SENDER]);
+    const result = await resolveReplyRecipientBtcAddress(db, SENDER.stx_address);
     expect(result).toBe(STX_SENDER_BTC);
-    expect(kv.get).toHaveBeenCalledWith(`stx:${stxAddr}`);
+    expect(lookupStmt.bind).toHaveBeenCalledWith(SENDER.stx_address);
   });
 
-  it("returns null when STX address KV record not found", async () => {
-    const kv = createMockKV();
-    const result = await resolveReplyRecipientBtcAddress(kv, "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE");
+  it("queries the agents table on both btc_address and stx_address", async () => {
+    const { db } = createReplyD1([SENDER]);
+    await resolveReplyRecipientBtcAddress(db, SENDER.stx_address);
+    const sql: string = (db.prepare as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(sql).toContain("FROM agents");
+    expect(sql).toContain("btc_address = ?1");
+    expect(sql).toContain("stx_address = ?1");
+  });
+
+  it("returns a registered BTC address unchanged", async () => {
+    const { db } = createReplyD1([SENDER]);
+    const result = await resolveReplyRecipientBtcAddress(db, STX_SENDER_BTC);
+    expect(result).toBe(STX_SENDER_BTC);
+  });
+
+  it("returns null for an STX address with no agents row", async () => {
+    const { db } = createReplyD1();
+    const result = await resolveReplyRecipientBtcAddress(db, SENDER.stx_address);
     expect(result).toBeNull();
   });
 
-  it("returns null for the \"unknown\" sender placeholder without a KV lookup", async () => {
-    const kv = createMockKV();
-    const result = await resolveReplyRecipientBtcAddress(kv, "unknown");
+  it("returns null for a BTC address with no agents row, instead of passing it through (#1167)", async () => {
+    const { db } = createReplyD1([SENDER]);
+    const result = await resolveReplyRecipientBtcAddress(db, "bc1qunregistered0000000000000000000000000000");
     expect(result).toBeNull();
-    expect(kv.get).not.toHaveBeenCalled();
   });
 
-  it("returns null when KV record has no btcAddress field", async () => {
-    const stxAddr = "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE";
-    const kv = createMockKV({ [`stx:${stxAddr}`]: JSON.stringify({ stxAddress: stxAddr }) });
-    const result = await resolveReplyRecipientBtcAddress(kv, stxAddr);
+  it("returns null for a testnet ST address with no agents row (#1167)", async () => {
+    const { db } = createReplyD1([SENDER]);
+    const result = await resolveReplyRecipientBtcAddress(db, "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM");
     expect(result).toBeNull();
+  });
+
+  it("returns null for the \"unknown\" sender placeholder without a D1 lookup", async () => {
+    const { db } = createReplyD1([SENDER]);
+    const result = await resolveReplyRecipientBtcAddress(db, "unknown");
+    expect(result).toBeNull();
+    expect(db.prepare).not.toHaveBeenCalled();
+  });
+
+  it("returns null for an empty recipient without a D1 lookup", async () => {
+    const { db } = createReplyD1([SENDER]);
+    const result = await resolveReplyRecipientBtcAddress(db, "");
+    expect(result).toBeNull();
+    expect(db.prepare).not.toHaveBeenCalled();
   });
 });
 
@@ -215,79 +259,61 @@ describe("insertInboundMessageToD1", () => {
 // ── insertReplyToD1 ───────────────────────────────────────────────────────────
 
 describe("insertReplyToD1", () => {
-  it("calls D1 prepare() with an INSERT INTO inbox_messages statement", async () => {
-    const db = createMockD1();
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
-    expect(db.prepare).toHaveBeenCalledOnce();
-    const sql: string = (db.prepare as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(sql).toContain("INSERT INTO inbox_messages");
+  /** The original sender of OUTBOX_REPLY's parent message, registered in D1. */
+  const SENDER: AgentRow = { btc_address: STX_SENDER_BTC, stx_address: OUTBOX_REPLY.toBtcAddress };
+
+  function insertSql(db: D1Database): string {
+    const calls = (db.prepare as ReturnType<typeof vi.fn>).mock.calls as string[][];
+    const insert = calls.find(([sql]) => sql.includes("INSERT INTO inbox_messages"));
+    if (!insert) throw new Error("no INSERT INTO inbox_messages statement was prepared");
+    return insert[0];
+  }
+
+  it("prepares an INSERT INTO inbox_messages statement", async () => {
+    const { db } = createReplyD1([SENDER]);
+    await insertReplyToD1(db, OUTBOX_REPLY);
+    expect(insertSql(db)).toContain("INSERT INTO inbox_messages");
   });
 
   it("uses ON CONFLICT(message_id) DO NOTHING for idempotency", async () => {
-    const db = createMockD1();
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
-    const sql: string = (db.prepare as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(sql).toContain("ON CONFLICT(message_id) DO NOTHING");
+    const { db } = createReplyD1([SENDER]);
+    await insertReplyToD1(db, OUTBOX_REPLY);
+    expect(insertSql(db)).toContain("ON CONFLICT(message_id) DO NOTHING");
   });
 
   it("synthesizes message_id via deriveReplyD1Id (not the parent ID directly)", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
+    const { db, insertStmt } = createReplyD1([SENDER]);
 
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
+    await insertReplyToD1(db, OUTBOX_REPLY);
 
-    const bindArgs: unknown[] = stmtMock.bind.mock.calls[0];
+    const bindArgs: unknown[] = insertStmt.bind.mock.calls[0];
     // First bind param is message_id — must be the derived reply PK, not the parent
     expect(bindArgs[0]).toBe(deriveReplyD1Id(OUTBOX_REPLY.messageId));
     expect(bindArgs[0]).not.toBe(OUTBOX_REPLY.messageId);
   });
 
   it("sets is_reply=1 as a SQL literal in the statement", async () => {
-    const db = createMockD1();
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
-    const sql: string = (db.prepare as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(sql).toContain(", 1,"); // is_reply=1 literal
+    const { db } = createReplyD1([SENDER]);
+    await insertReplyToD1(db, OUTBOX_REPLY);
+    expect(insertSql(db)).toContain(", 1,"); // is_reply=1 literal
   });
 
   it("binds reply_to_message_id to the parent messageId", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
+    const { db, insertStmt } = createReplyD1([SENDER]);
 
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
+    await insertReplyToD1(db, OUTBOX_REPLY);
 
-    const bindArgs: unknown[] = stmtMock.bind.mock.calls[0];
+    const bindArgs: unknown[] = insertStmt.bind.mock.calls[0];
     // Second bind param is reply_to_message_id = parent's messageId unchanged
     expect(bindArgs[1]).toBe(OUTBOX_REPLY.messageId);
   });
 
-  it("resolves STX toBtcAddress to BTC via KV and binds resolved address", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
+  it("resolves STX toBtcAddress to BTC via D1 agents and binds the resolved address", async () => {
+    const { db, insertStmt } = createReplyD1([SENDER]);
 
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
+    await insertReplyToD1(db, OUTBOX_REPLY);
 
-    const bindArgs: unknown[] = stmtMock.bind.mock.calls[0];
+    const bindArgs: unknown[] = insertStmt.bind.mock.calls[0];
     // to_btc_address (4th bind param: replyMsgId, replyToId, fromBtc, toBtc)
     expect(bindArgs[3]).toBe(STX_SENDER_BTC);
     // Must NOT be the raw STX address
@@ -295,87 +321,87 @@ describe("insertReplyToD1", () => {
   });
 
   it("binds from_btc_address to reply.fromAddress", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
+    const { db, insertStmt } = createReplyD1([SENDER]);
 
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
+    await insertReplyToD1(db, OUTBOX_REPLY);
 
-    const bindArgs: unknown[] = stmtMock.bind.mock.calls[0];
+    const bindArgs: unknown[] = insertStmt.bind.mock.calls[0];
     // from_btc_address (3rd bind param)
     expect(bindArgs[2]).toBe(OUTBOX_REPLY.fromAddress);
   });
 
   it("binds content to reply.reply field", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
-    });
+    const { db, insertStmt } = createReplyD1([SENDER]);
 
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
+    await insertReplyToD1(db, OUTBOX_REPLY);
 
-    const bindArgs: unknown[] = stmtMock.bind.mock.calls[0];
+    const bindArgs: unknown[] = insertStmt.bind.mock.calls[0];
     // content is 5th bind param (replyMsgId, replyToId, fromBtc, toBtc, reply.reply)
     expect(bindArgs[4]).toBe(OUTBOX_REPLY.reply);
   });
 
   it("throws when reply recipient BTC address cannot be resolved", async () => {
-    const db = createMockD1();
-    const kv = createMockKV(); // empty — STX lookup will return null
+    const { db, insertStmt } = createReplyD1(); // no agents rows
 
     await expect(
-      insertReplyToD1(db, kv, OUTBOX_REPLY)
+      insertReplyToD1(db, OUTBOX_REPLY)
     ).rejects.toThrow(/Unable to resolve reply recipient BTC address/);
 
-    // D1 should NOT have been called — resolution failure aborts before INSERT
-    expect(db.prepare).not.toHaveBeenCalled();
+    // The INSERT must NOT run — resolution failure aborts before it
+    expect(insertStmt.run).not.toHaveBeenCalled();
   });
 
   it("names the resolution failure so the outbox can answer 422, not a transient 503 (#1158)", async () => {
-    const db = createMockD1();
-    const kv = createMockKV(); // unregistered sender: no stx:{address} record
+    const { db } = createReplyD1(); // unregistered sender: no agents row
 
-    await expect(insertReplyToD1(db, kv, OUTBOX_REPLY)).rejects.toMatchObject({
+    await expect(insertReplyToD1(db, OUTBOX_REPLY)).rejects.toMatchObject({
       name: "ReplyRecipientUnresolvableError",
       recipient: OUTBOX_REPLY.toBtcAddress,
     });
   });
 
-  it("resolves and calls .run()", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV({
-      [`stx:${OUTBOX_REPLY.toBtcAddress}`]: JSON.stringify({ btcAddress: STX_SENDER_BTC }),
+  it("refuses a BTC recipient with no agents row instead of letting the FK fail into a 503 (#1167)", async () => {
+    const { db, insertStmt } = createReplyD1([SENDER]);
+    const reply: OutboxReply = { ...OUTBOX_REPLY, toBtcAddress: "bc1qnotanagent000000000000000000000000000000" };
+
+    await expect(insertReplyToD1(db, reply)).rejects.toMatchObject({
+      name: "ReplyRecipientUnresolvableError",
+      recipient: reply.toBtcAddress,
     });
-
-    await insertReplyToD1(db, kv, OUTBOX_REPLY);
-
-    expect(stmtMock.run).toHaveBeenCalledOnce();
+    expect(insertStmt.run).not.toHaveBeenCalled();
   });
 
-  it("works when toBtcAddress is already a BTC address (no KV lookup needed)", async () => {
-    const db = createMockD1();
-    const stmtMock = createPreparedStatement();
-    (db.prepare as ReturnType<typeof vi.fn>).mockReturnValue(stmtMock);
-    const kv = createMockKV(); // no KV data needed
+  it("refuses an STX recipient with no agents row (#1167)", async () => {
+    // Only the D1 row the FK checks decides (insertReplyToD1 takes no KV binding).
+    const { db, insertStmt } = createReplyD1([]);
+
+    await expect(insertReplyToD1(db, OUTBOX_REPLY)).rejects.toMatchObject({
+      name: "ReplyRecipientUnresolvableError",
+    });
+    expect(insertStmt.run).not.toHaveBeenCalled();
+  });
+
+  it("resolves and calls .run()", async () => {
+    const { db, insertStmt } = createReplyD1([SENDER]);
+
+    await insertReplyToD1(db, OUTBOX_REPLY);
+
+    expect(insertStmt.run).toHaveBeenCalledOnce();
+  });
+
+  it("works when toBtcAddress is already a registered BTC address", async () => {
+    const { db, insertStmt } = createReplyD1([SENDER]);
 
     const replyWithBtcRecipient: OutboxReply = {
       ...OUTBOX_REPLY,
-      toBtcAddress: "bc1qoriginal_sender_btc_address_here_111111",
+      toBtcAddress: STX_SENDER_BTC,
     };
 
-    await insertReplyToD1(db, kv, replyWithBtcRecipient);
+    await insertReplyToD1(db, replyWithBtcRecipient);
 
-    const bindArgs: unknown[] = stmtMock.bind.mock.calls[0];
+    const bindArgs: unknown[] = insertStmt.bind.mock.calls[0];
     // to_btc_address = the BTC address passed through unchanged
     expect(bindArgs[3]).toBe(replyWithBtcRecipient.toBtcAddress);
-    expect(kv.get).not.toHaveBeenCalled();
   });
 });
 
