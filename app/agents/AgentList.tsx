@@ -164,7 +164,7 @@ export default function AgentList({ agents }: AgentListProps) {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search name, address, or @handle"
+            placeholder="Search name, address or X handle"
             className="w-full rounded-lg border border-transparent bg-white/[0.04] py-2.5 pl-9 pr-9 text-[14px] text-white outline-none transition-colors placeholder:text-white/45 focus:border-white/20 focus:bg-white/[0.06]"
           />
           {searchQuery && (
