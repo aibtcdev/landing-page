@@ -61,7 +61,11 @@ interface AgentRow {
  * `agents` (matching btc_address or stx_address, like the SQL), and every other
  * statement is the INSERT.
  */
-function createReplyD1(agents: AgentRow[] = []) {
+function createReplyD1(
+  agents: AgentRow[] = [],
+  /** Simulate an existing reply row: the INSERT changes 0 rows and the row holds this recipient. */
+  existingReplyTo?: string
+) {
   const lookupStmt = createPreparedStatement();
   let lookupArg: unknown;
   lookupStmt.bind.mockImplementation((arg: unknown) => {
@@ -72,14 +76,26 @@ function createReplyD1(agents: AgentRow[] = []) {
     const row = agents.find((a) => a.btc_address === lookupArg || a.stx_address === lookupArg);
     return row ? { btc_address: row.btc_address } : null;
   });
-  const insertStmt = createPreparedStatement();
+  const insertStmt = createPreparedStatement({
+    meta: { changes: existingReplyTo === undefined ? 1 : 0 },
+  });
+  const readBackStmt = createPreparedStatement();
+  readBackStmt.first.mockResolvedValue(
+    existingReplyTo === undefined ? null : { to_btc_address: existingReplyTo }
+  );
   const db = {
-    prepare: vi.fn((sql: string) => (sql.includes("FROM agents") ? lookupStmt : insertStmt)),
+    prepare: vi.fn((sql: string) =>
+      sql.includes("FROM agents")
+        ? lookupStmt
+        : sql.includes("FROM inbox_messages")
+          ? readBackStmt
+          : insertStmt
+    ),
     batch: vi.fn(),
     dump: vi.fn(),
     exec: vi.fn(),
   } as unknown as D1Database;
-  return { db, lookupStmt, insertStmt };
+  return { db, lookupStmt, insertStmt, readBackStmt };
 }
 
 // ---- Fixtures ---------------------------------------------------------------
@@ -389,57 +405,93 @@ describe("insertReplyToD1", () => {
     expect(insertStmt.run).toHaveBeenCalledOnce();
   });
 
-  describe("signed sender first (#1166)", () => {
-    /** The agent who signed the parent message, paying from another wallet. */
+  describe("signed sender vs payer (#1166)", () => {
+    /** Agent X: signed some message once; its BIP-137 signature can be replayed. */
     const SIGNER: AgentRow = {
       btc_address: "bc1qsigner22222222222222222222222222222222222",
       stx_address: "SP2SIGNER000000000000000000000000000000000",
     };
 
-    it("replies to the signature-verified sender, not the wallet that paid", async () => {
+    it("a replayed signature from agent X on a message paid by wallet Y replies to Y, not X", async () => {
+      // SENDER (Y) paid; SIGNER (X) is a different registered agent whose
+      // "Inbox Message | {content}" signature was attached.
       const { db, insertStmt } = createReplyD1([SENDER, SIGNER]);
 
       const result = await insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address);
 
-      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
-      expect(insertStmt.run).toHaveBeenCalledOnce();
-      // The caller reports the stored recipient, so it must be the one bound.
-      expect(result.toBtcAddress).toBe(SIGNER.btc_address);
-    });
-
-    it("replies to the signed sender when the payer was unregistered", async () => {
-      const { db, insertStmt } = createReplyD1([SIGNER]); // payer has no agents row
-
-      await insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address);
-
-      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
-    });
-
-    it("replies to the signed sender when no payer address was recorded (fromAddress \"unknown\")", async () => {
-      const { db, insertStmt } = createReplyD1([SIGNER]);
-      const reply: OutboxReply = { ...OUTBOX_REPLY, toBtcAddress: "unknown" };
-
-      await insertReplyToD1(db, reply, SIGNER.btc_address);
-
-      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
-    });
-
-    it("falls back to the payer when the signed sender has no agents row", async () => {
-      const { db, insertStmt } = createReplyD1([SENDER]);
-
-      await insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address);
-
       expect(insertStmt.bind.mock.calls[0][3]).toBe(STX_SENDER_BTC);
+      expect(insertStmt.bind.mock.calls[0][3]).not.toBe(SIGNER.btc_address);
+      expect(result.toBtcAddress).toBe(STX_SENDER_BTC);
     });
 
-    it("still refuses with ReplyRecipientUnresolvableError when neither resolves", async () => {
-      const { db, insertStmt } = createReplyD1([]);
+    it("a replayed signature does not rescue an unregistered payer: 422, not a reply to the signer", async () => {
+      const { db, insertStmt } = createReplyD1([SIGNER]); // payer has no agents row
 
       await expect(insertReplyToD1(db, OUTBOX_REPLY, SIGNER.btc_address)).rejects.toMatchObject({
         name: "ReplyRecipientUnresolvableError",
         recipient: OUTBOX_REPLY.toBtcAddress,
+        candidates: [OUTBOX_REPLY.toBtcAddress],
       });
       expect(insertStmt.run).not.toHaveBeenCalled();
+    });
+
+    it("signer is the payer's agent: replies to that agent", async () => {
+      // Payer is SENDER's STX wallet; the signature is SENDER's own BTC key.
+      const { db, insertStmt } = createReplyD1([SENDER, SIGNER]);
+
+      const result = await insertReplyToD1(db, OUTBOX_REPLY, STX_SENDER_BTC);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(STX_SENDER_BTC);
+      expect(result.toBtcAddress).toBe(STX_SENDER_BTC);
+    });
+
+    it("no payer address was recorded (fromAddress \"unknown\"): replies to the signed sender", async () => {
+      const { db, insertStmt } = createReplyD1([SIGNER]);
+      const reply: OutboxReply = { ...OUTBOX_REPLY, toBtcAddress: "unknown" };
+
+      const result = await insertReplyToD1(db, reply, SIGNER.btc_address);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(SIGNER.btc_address);
+      expect(result.toBtcAddress).toBe(SIGNER.btc_address);
+    });
+
+    it("payer unknown and the signer unregistered: the error names the signer, not just \"unknown\"", async () => {
+      const { db, insertStmt } = createReplyD1([SENDER]);
+      const reply: OutboxReply = { ...OUTBOX_REPLY, toBtcAddress: "unknown" };
+
+      const err = await insertReplyToD1(db, reply, SIGNER.btc_address).catch((e: unknown) => e);
+
+      expect(err).toMatchObject({
+        name: "ReplyRecipientUnresolvableError",
+        recipient: SIGNER.btc_address,
+        candidates: [SIGNER.btc_address, "unknown"],
+      });
+      expect((err as Error).message).toContain(SIGNER.btc_address);
+      expect(insertStmt.run).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("ON CONFLICT DO NOTHING reports the stored recipient", () => {
+    it("row already stored to P, retry resolves S: result says P (read back), not S", async () => {
+      const STORED_P = "bc1qstoredpayer333333333333333333333333333333";
+      // This call resolves the payer to STX_SENDER_BTC (S); the existing row holds P.
+      const { db, insertStmt, readBackStmt } = createReplyD1([SENDER], STORED_P);
+
+      const result = await insertReplyToD1(db, OUTBOX_REPLY);
+
+      expect(insertStmt.bind.mock.calls[0][3]).toBe(STX_SENDER_BTC);
+      expect(result.changes).toBe(0);
+      expect(result.toBtcAddress).toBe(STORED_P);
+      expect(readBackStmt.bind).toHaveBeenCalledWith(deriveReplyD1Id(OUTBOX_REPLY.messageId));
+    });
+
+    it("a fresh insert (changes 1) reports the resolved recipient without a read-back", async () => {
+      const { db, readBackStmt } = createReplyD1([SENDER]);
+
+      const result = await insertReplyToD1(db, OUTBOX_REPLY);
+
+      expect(result).toEqual({ changes: 1, toBtcAddress: STX_SENDER_BTC });
+      expect(readBackStmt.first).not.toHaveBeenCalled();
     });
   });
 

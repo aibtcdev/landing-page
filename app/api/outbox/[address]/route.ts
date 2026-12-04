@@ -451,8 +451,10 @@ export async function POST(
   // 503 + Retry-After: 5 so the sender retries rather than losing the reply. A
   // recipient that is not a registered agent returns 422 (retrying cannot help).
   // Note: insertReplyToD1 resolves the recipient through the D1 agents table (the
-  // target of the to_btc_address FK) before inserting: the parent's signature-verified
-  // senderBtcAddress first, then outboxReply.toBtcAddress (the payer, may be STX) (#1166).
+  // target of the to_btc_address FK) before inserting: outboxReply.toBtcAddress (the
+  // payer, may be STX), or the parent's signed senderBtcAddress only when no payer was
+  // recorded ("unknown") (#1166). The sender signature is replayable, so it never
+  // overrides a known payer.
   // That lookup also runs on the partial-write recovery path (isRecovery). It cannot
   // refuse a recovery whose first attempt succeeded: no code path deletes D1 `agents`
   // rows (admin delete-agent clears KV only), and the FK keeps a stored reply's
@@ -471,9 +473,11 @@ export async function POST(
     // deliver a reply to (to_btc_address is NOT NULL + FK to agents). Retrying cannot
     // succeed until that sender registers: answer 4xx instead of the transient 503.
     if ((err as Error | undefined)?.name === "ReplyRecipientUnresolvableError") {
+      const unresolved = err as Error & { recipient?: string; candidates?: string[] };
       logger.warn("outbox.reply_recipient_unregistered", {
         messageId: outboxReply.messageId,
-        recipient: outboxReply.toBtcAddress,
+        recipient: unresolved.recipient ?? outboxReply.toBtcAddress,
+        candidates: unresolved.candidates ?? [outboxReply.toBtcAddress],
         ...(message.senderBtcAddress && { senderBtcAddress: message.senderBtcAddress }),
       });
       // Neither a signed sender nor a payer address was recorded ("unknown"):
@@ -573,8 +577,9 @@ export async function POST(
   logger.info("Reply stored", {
     messageId,
     fromAddress: outboxReply.fromAddress,
-    // The recipient actually stored (to_btc_address), not the raw payer value,
-    // which may be an STX address.
+    // The reply row's stored to_btc_address, not the raw payer value (may be STX).
+    // On a retry that hit ON CONFLICT DO NOTHING (changes 0), insertReplyToD1 reads
+    // it back from the existing row, so it is the first write's recipient.
     toBtcAddress: replyInsertResult.toBtcAddress,
     ...(isRecovery && { recovered: true }),
   });

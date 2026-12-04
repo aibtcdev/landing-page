@@ -128,12 +128,12 @@ export interface D1WriteResult {
   changes: number;
 }
 
-/** insertReplyToD1 result: the row-change count plus the recipient it resolved. */
+/** insertReplyToD1 result: the row-change count plus the stored recipient. */
 export interface ReplyWriteResult extends D1WriteResult {
   /**
-   * The registered agent's BTC address this call resolved as the reply recipient
-   * (to_btc_address). When changes is 0 the row already existed and keeps the value
-   * from its first write.
+   * The reply row's to_btc_address as stored. When changes is 0 the row already
+   * existed (ON CONFLICT DO NOTHING) and this is read back from it, so it is the
+   * value from the first write even if this call resolved a different recipient.
    */
   toBtcAddress: string;
 }
@@ -240,13 +240,22 @@ export async function updateMessageStateD1(
  * instanceof) so the check survives module mocking in tests.
  */
 export class ReplyRecipientUnresolvableError extends Error {
+  /** The candidate that decided routing: the signed sender when the payer is unknown, else the payer. */
   readonly recipient: string;
-  constructor(recipient: string, messageId: string) {
+  /**
+   * The recipient candidates considered, in order: the signed sender (only when no payer
+   * was recorded), then the payer value. Lets logs show the real candidate, not just "unknown".
+   */
+  readonly candidates: string[];
+  constructor(candidates: string[], messageId: string) {
     super(
-      `Unable to resolve reply recipient BTC address from "${recipient}" for messageId "${messageId}"`
+      `Unable to resolve reply recipient BTC address from ${candidates
+        .map((c) => `"${c}"`)
+        .join(" or ")} for messageId "${messageId}"`
     );
     this.name = "ReplyRecipientUnresolvableError";
-    this.recipient = recipient;
+    this.candidates = candidates;
+    this.recipient = candidates[0] ?? "";
   }
 }
 
@@ -259,9 +268,9 @@ export class ReplyRecipientUnresolvableError extends Error {
  *   reply_to_message_id <- reply.messageId (FK to parent inbound row)
  *   from_stx_address    <- NULL (reply: sender identified by BTC, not STX)
  *   from_btc_address    <- reply.fromAddress (replier's BTC address)
- *   to_btc_address      <- resolvedToBtcAddress (the parent's senderBtcAddress if it is a
- *                          registered agent, else reply.toBtcAddress, BTC or STX; both
- *                          looked up in D1 agents)
+ *   to_btc_address      <- resolvedToBtcAddress (reply.toBtcAddress, the payer, BTC or STX,
+ *                          looked up in D1 agents; the parent's signed senderBtcAddress
+ *                          only when no payer was recorded, "unknown")
  *   to_stx_address      <- NULL (replies route by BTC)
  *   content             <- reply.reply
  *   payment_txid        <- NULL (replies are free)
@@ -285,14 +294,21 @@ export async function insertReplyToD1(
   reply: OutboxReply,
   senderBtcAddress?: string
 ): Promise<ReplyWriteResult> {
-  // The parent's signature-verified sender (senderBtcAddress) identifies the agent who
-  // wrote the message even when they paid from another wallet or no payer was recorded
-  // (fromAddress "unknown"), so try it first and fall back to the payer address (#1166).
-  const resolvedToBtcAddress =
-    (senderBtcAddress ? await resolveReplyRecipientBtcAddress(db, senderBtcAddress) : null) ??
-    (await resolveReplyRecipientBtcAddress(db, reply.toBtcAddress));
+  // The reply goes to the payer's agent. The parent's signed sender (senderBtcAddress)
+  // is used only when no payer was recorded (fromAddress "unknown", e.g. txid recovery,
+  // #1166). The sender signature covers only "Inbox Message | {content}" (no recipient,
+  // payer or time), so it can be replayed onto a message someone else paid for: letting
+  // it override a known payer would hand the reply to whoever's signature was attached.
+  // A signer who is the payer's agent resolves to the same agents row as the payer, so
+  // routing by the payer already replies to them.
+  const payerUnknown = !reply.toBtcAddress || reply.toBtcAddress === "unknown";
+  const candidates =
+    payerUnknown && senderBtcAddress
+      ? [senderBtcAddress, reply.toBtcAddress]
+      : [reply.toBtcAddress];
+  const resolvedToBtcAddress = await resolveReplyRecipientBtcAddress(db, candidates[0]);
   if (!resolvedToBtcAddress) {
-    throw new ReplyRecipientUnresolvableError(reply.toBtcAddress, reply.messageId);
+    throw new ReplyRecipientUnresolvableError(candidates, reply.messageId);
   }
 
   const replyMessageId = deriveReplyD1Id(reply.messageId);
@@ -336,6 +352,20 @@ export async function insertReplyToD1(
       reply.repliedAt
     )
     .run();
+  if (result.meta.changes === 0) {
+    // ON CONFLICT DO NOTHING: the reply row already existed (a partial-write recovery
+    // or a concurrent retry) and keeps its first to_btc_address, which may differ from
+    // what was resolved now. Report the stored value, not the re-resolved one.
+    const stored = await db
+      .prepare(`SELECT to_btc_address FROM inbox_messages WHERE message_id = ? AND is_reply = 1`)
+      .bind(replyMessageId)
+      .first<{ to_btc_address: string }>();
+    return {
+      changes: 0,
+      toBtcAddress:
+        typeof stored?.to_btc_address === "string" ? stored.to_btc_address : resolvedToBtcAddress,
+    };
+  }
   return { changes: result.meta.changes, toBtcAddress: resolvedToBtcAddress };
 }
 

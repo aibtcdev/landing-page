@@ -442,6 +442,23 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     expect(secondMsg).toBe(MSG_ID);
   });
 
+  it("recovery that hits ON CONFLICT DO NOTHING: 201 reports the stored recipient insertReplyToD1 read back", async () => {
+    const STORED_P = "bc1qstoredpayer333333333333333333333333333333";
+    (getReplyForMessageFromD1 as Mock).mockResolvedValue({ ...EXISTING_REPLY, toBtcAddress: STORED_P });
+    (getInboxMessageFromD1 as Mock)
+      .mockResolvedValueOnce({ ...INBOX_MESSAGE, senderBtcAddress: ADDR_B })
+      .mockResolvedValueOnce({ ...INBOX_MESSAGE, repliedAt: null });
+    // The row already existed: changes 0, and the helper returns its stored to_btc_address.
+    (insertReplyToD1 as Mock).mockResolvedValueOnce({ changes: 0, toBtcAddress: STORED_P });
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { recovered: boolean; reply: { toBtcAddress: string } };
+    expect(body.recovered).toBe(true);
+    expect(body.reply.toBtcAddress).toBe(STORED_P);
+  });
+
   it("DB binding absent → 503 (D1 is now auth gate for POST outbox)", async () => {
     (getCloudflareContext as Mock).mockReturnValue({
       env: {
