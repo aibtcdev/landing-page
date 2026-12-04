@@ -547,7 +547,7 @@ export default function SkillsDirectory({ initialData }: { initialData: SkillsDa
                   key={skill.name}
                   id={slug}
                   onClick={() => openDrawer(skill.name)}
-                  className="group relative flex flex-col overflow-hidden rounded-xl panel p-4 text-left backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F7931A]/25 hover:from-[#F7931A]/[0.05] hover:shadow-lg hover:shadow-[#F7931A]/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/40"
+                  className="group relative flex flex-col overflow-hidden rounded-xl panel p-4 text-left backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F7931A]/25 hover:bg-[#F7931A]/[0.05] hover:shadow-lg hover:shadow-[#F7931A]/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/40"
                 >
                   {/* top accent line on hover */}
                   <span className="absolute inset-x-0 top-0 h-px scale-x-0 bg-gradient-to-r from-transparent via-[#F7931A]/60 to-transparent transition-transform duration-300 group-hover:scale-x-100" />

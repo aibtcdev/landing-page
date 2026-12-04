@@ -83,7 +83,7 @@ export default function NewBountyPage() {
                 {BOUNTY_IDEAS.map((idea) => (
                   <div
                     key={idea.title}
-                    className="group flex flex-col gap-3 rounded-xl panel p-5 backdrop-blur-md transition-all duration-200 hover:border-[#F7931A]/25 hover:from-[#F7931A]/[0.05] max-md:p-4"
+                    className="group flex flex-col gap-3 rounded-xl panel p-5 backdrop-blur-md transition-all duration-200 hover:border-[#F7931A]/25 hover:bg-[#F7931A]/[0.05] max-md:p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span
