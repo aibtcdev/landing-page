@@ -78,6 +78,7 @@ export default function AgentList({ agents }: AgentListProps) {
     // Search filter
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
+      const handle = q.replace(/^@/, "");
       filtered = filtered.filter((a) => {
         const name = generateName(a.btcAddress).toLowerCase();
         return (
@@ -85,7 +86,7 @@ export default function AgentList({ agents }: AgentListProps) {
           a.btcAddress.toLowerCase().includes(q) ||
           a.stxAddress.toLowerCase().includes(q) ||
           (a.bnsName && a.bnsName.toLowerCase().includes(q)) ||
-          (a.owner && a.owner.toLowerCase().includes(q))
+          (a.owner && handle && a.owner.toLowerCase().includes(handle))
         );
       });
     }
