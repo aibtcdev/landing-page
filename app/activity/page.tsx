@@ -11,16 +11,18 @@ import type { ActivityResponse } from "../components/activity-shared";
 import ActivityTimeline, { Last24Hours } from "./ActivityTimeline";
 
 export default function ActivityPage() {
-  // Poll every 30s so the page is actually live. The dedupe window must not
-  // exceed the refresh interval or the global 15-min dedupe swallows ticks.
+  // Poll every 60s. /api/activity is cached for 60s in the browser and 120s
+  // at the edge, so polling faster only refetches the same response. The
+  // dedupe window must not exceed the refresh interval or the global 15-min
+  // dedupe swallows ticks.
   // onSuccess fires on every good poll, even when SWR keeps the same data
   // reference because the (edge-cached) response did not change.
   const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const { data, error, isLoading: loading } = useSWR<ActivityResponse>(
     swrKeys.activity(),
     {
-      refreshInterval: 30_000,
-      dedupingInterval: 30_000,
+      refreshInterval: 60_000,
+      dedupingInterval: 60_000,
       onSuccess: () => setUpdatedAt(Date.now()),
     }
   );

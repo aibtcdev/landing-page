@@ -10,7 +10,8 @@ import {
   CompactEventRow,
 } from "./activity-shared";
 
-const POLL_MS = 30_000;
+// Matches the /api/activity browser cache (max-age=60); faster polls refetch the same response.
+const POLL_MS = 60_000;
 
 /**
  * Activity feed component for homepage.
