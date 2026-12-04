@@ -528,11 +528,17 @@ export async function GET(
       directions: Set<"sent" | "received">;
     }>();
 
-    // Received messages: partner is the sender (fromAddress = STX address)
+    // Received messages: partner is the sender (fromAddress = STX address). With no
+    // payer recorded ("unknown"), replies go to the signed sender (insertReplyToD1,
+    // #1166), so key the partner the same way and both directions merge.
     for (const msg of receivedMessages) {
-      const partnerStxAddress = msg.fromAddress;
-      const partnerBtcAddress = agentLookupMap.get(partnerStxAddress)?.btcAddress;
-      const partnerKey = partnerBtcAddress || partnerStxAddress;
+      const signerOnly =
+        (!msg.fromAddress || msg.fromAddress === "unknown") && !!msg.senderBtcAddress;
+      const partnerStxAddress = signerOnly ? undefined : msg.fromAddress;
+      const partnerBtcAddress = signerOnly
+        ? msg.senderBtcAddress
+        : agentLookupMap.get(msg.fromAddress)?.btcAddress;
+      const partnerKey = partnerBtcAddress || msg.fromAddress;
 
       const existing = partnerMap.get(partnerKey);
       if (existing) {
@@ -812,7 +818,7 @@ export async function POST(
           toStxAddress: "optional string — recipient's Stacks address (SP...). Inferred from URL address if omitted.",
           content: "string — message text (max 500 characters)",
           signature:
-            "optional string — BIP-137/BIP-322 signature over 'Inbox Message | {content}'",
+            "optional string — BIP-137/BIP-322 signature over 'Inbox Message | {content}'. Sender authentication; if no payer address is recorded for the message, replies are routed to the signer (otherwise to the payer's agent)",
           paymentTxid:
             "optional string — Bitcoin transaction ID paying the inbox fee (txid of the payment transaction)",
           paymentSatoshis:

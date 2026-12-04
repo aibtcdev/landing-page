@@ -534,6 +534,35 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     expect(receivedPartner.stxAddress).toBe(REPLY_TARGET_AGENT.stxAddress);
   });
 
+  it("no payer recorded: the received message keys by its signed sender, so the reply merges into one partner (#1166)", async () => {
+    // Replies to a payer-unknown message go to the signed sender (insertReplyToD1),
+    // so the received side must use the same key or the thread splits in two.
+    const receivedFromSignerOnly = {
+      ...RECEIVED_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: REPLY_TARGET_ADDR,
+      authenticated: true,
+    };
+    (listInboxMessagesFromD1 as Mock).mockResolvedValue([receivedFromSignerOnly]);
+    (listOutboxRepliesFromD1 as Mock).mockResolvedValue([{ ...SENT_REPLY, toBtcAddress: REPLY_TARGET_ADDR }]);
+
+    const res = await GET(
+      buildGetRequest(AGENT_ADDR, "?include=partners"),
+      buildContext(AGENT_ADDR)
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      inbox: { partners: Array<{ btcAddress: string; direction: string; messageCount: number }> };
+    };
+    expect(body.inbox.partners).toHaveLength(1);
+    expect(body.inbox.partners[0]).toMatchObject({
+      btcAddress: REPLY_TARGET_ADDR,
+      direction: "both",
+      messageCount: 2,
+    });
+  });
+
   it("partners only from received when no sent replies (received-only path still works)", async () => {
     (listInboxMessagesFromD1 as Mock).mockResolvedValue([RECEIVED_MESSAGE]);
     (listOutboxRepliesFromD1 as Mock).mockResolvedValue([]); // no sent replies — sentCount=0

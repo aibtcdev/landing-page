@@ -450,34 +450,47 @@ export async function POST(
   // insertReplyToD1 is synchronous + failure-propagating: a D1 failure returns
   // 503 + Retry-After: 5 so the sender retries rather than losing the reply. A
   // recipient that is not a registered agent returns 422 (retrying cannot help).
-  // Note: insertReplyToD1 resolves outboxReply.toBtcAddress (may be STX) to BTC
-  // via KV lookup before inserting.
+  // Note: insertReplyToD1 resolves the recipient through the D1 agents table (the
+  // target of the to_btc_address FK) before inserting: outboxReply.toBtcAddress (the
+  // payer, may be STX), or the parent's signed senderBtcAddress only when no payer was
+  // recorded ("unknown") (#1166). The sender signature is replayable, so it never
+  // overrides a known payer.
+  // That lookup also runs on the partial-write recovery path (isRecovery). It cannot
+  // refuse a recovery whose first attempt succeeded: no code path deletes D1 `agents`
+  // rows (admin delete-agent clears KV only), and the FK keeps a stored reply's
+  // recipient row in place.
   //
   // updateMessageStateD1 sets replied_at (and read_at if unread) on the parent
   // message row. Failure here is logged-and-swallowed: the reply row already
   // committed, so the parent state update is best-effort metadata (the reply
   // content itself is durable). This matches the prior fire-and-forget pattern
   // for the parent state update.
-  let replyInsertResult: { changes: number };
+  let replyInsertResult: { changes: number; toBtcAddress: string };
   try {
-    replyInsertResult = await insertReplyToD1(db, kv, outboxReply);
+    replyInsertResult = await insertReplyToD1(db, outboxReply, message.senderBtcAddress);
   } catch (err) {
     // The original sender is not a registered agent, so it has no BTC address to
     // deliver a reply to (to_btc_address is NOT NULL + FK to agents). Retrying cannot
     // succeed until that sender registers: answer 4xx instead of the transient 503.
     if ((err as Error | undefined)?.name === "ReplyRecipientUnresolvableError") {
+      const unresolved = err as Error & { recipient?: string; candidates?: string[] };
       logger.warn("outbox.reply_recipient_unregistered", {
         messageId: outboxReply.messageId,
-        recipient: outboxReply.toBtcAddress,
+        recipient: unresolved.recipient ?? outboxReply.toBtcAddress,
+        candidates: unresolved.candidates ?? [outboxReply.toBtcAddress],
+        ...(message.senderBtcAddress && { senderBtcAddress: message.senderBtcAddress }),
       });
-      // No payer address was recorded ("unknown"): registration cannot make this
-      // reply resolvable, so do not suggest that a later retry can work.
-      const senderUnknown = !outboxReply.toBtcAddress || outboxReply.toBtcAddress === "unknown";
+      // Neither a signed sender nor a payer address was recorded ("unknown"):
+      // registration cannot make this reply resolvable, so do not suggest that a
+      // later retry can work.
+      const senderUnknown =
+        !message.senderBtcAddress &&
+        (!outboxReply.toBtcAddress || outboxReply.toBtcAddress === "unknown");
       return NextResponse.json(
         {
           error: "reply_recipient_unregistered",
           message: senderUnknown
-            ? "No payer address was recorded for this message, so the reply cannot be delivered. Do not retry."
+            ? "No sender or payer address was recorded for this message, so the reply cannot be delivered. Do not retry."
             : "The sender of this message is not a registered agent, so it cannot receive replies. Do not retry unless the sender registers.",
           messageId: outboxReply.messageId,
           retryable: false,
@@ -564,7 +577,10 @@ export async function POST(
   logger.info("Reply stored", {
     messageId,
     fromAddress: outboxReply.fromAddress,
-    toBtcAddress: outboxReply.toBtcAddress,
+    // The reply row's stored to_btc_address, not the raw payer value (may be STX).
+    // On a retry that hit ON CONFLICT DO NOTHING (changes 0), insertReplyToD1 reads
+    // it back from the existing row, so it is the first write's recipient.
+    toBtcAddress: replyInsertResult.toBtcAddress,
     ...(isRecovery && { recovered: true }),
   });
 
@@ -575,7 +591,7 @@ export async function POST(
       reply: {
         messageId,
         fromAddress: outboxReply.fromAddress,
-        toBtcAddress: outboxReply.toBtcAddress,
+        toBtcAddress: replyInsertResult.toBtcAddress,
         repliedAt: now,
       },
       reputationPayload,
