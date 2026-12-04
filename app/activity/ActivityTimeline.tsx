@@ -209,24 +209,31 @@ export function Last24Hours({ events }: { events: ActivityEvent[] }) {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
+  // The feed is the newest N events, not a full day. It covers the whole 24h
+  // only when its oldest event is older than that; on a busy day it does not,
+  // so the panel counts the whole feed and says so instead.
   const totals = useMemo(() => {
     const cutoff = now - DAY_MS;
+    const oldest = events[events.length - 1];
+    const coversDay = oldest != null && new Date(oldest.timestamp).getTime() < cutoff;
     let messages = 0;
     let sats = 0;
     let agents = 0;
     for (const e of events) {
-      if (new Date(e.timestamp).getTime() < cutoff) continue;
+      if (coversDay && new Date(e.timestamp).getTime() < cutoff) continue;
       if (e.type === "message") {
         messages += 1;
         sats += e.paymentSatoshis ?? 0;
       } else agents += 1;
     }
-    return { messages, sats, agents };
+    return { messages, sats, agents, coversDay };
   }, [events, now]);
 
   return (
     <section aria-labelledby="last-24h" className="panel w-[320px] rounded-2xl p-5 max-lg:w-full">
-      <h2 id="last-24h" className="text-[15px] font-medium text-white">Last 24 hours</h2>
+      <h2 id="last-24h" className="text-[15px] font-medium text-white">
+        {totals.coversDay ? "Last 24 hours" : `Latest ${events.length} events`}
+      </h2>
       <dl className="mt-4 grid grid-cols-3 gap-3">
         {[
           { label: "new agents", value: totals.agents, color: "text-[#7DA2FF]" },
@@ -248,9 +255,12 @@ export function Last24Hours({ events }: { events: ActivityEvent[] }) {
 export default function ActivityTimeline({
   data,
   updatedAt,
+  refreshFailed = false,
 }: {
   data: ActivityResponse;
   updatedAt: number;
+  /** The latest poll failed; the data shown is from the last good one. */
+  refreshFailed?: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [now, setNow] = useState(() => Date.now());
@@ -326,7 +336,11 @@ export default function ActivityTimeline({
             <p className="text-[13px] text-white/55" aria-live="polite">
               {latest ? <>Last event {formatRelativeTime(latest.timestamp)}</> : "No events yet"}
               <span className="mx-2 text-white/20" aria-hidden="true">/</span>
-              Updated {secondsAgo < 10 ? "just now" : `${secondsAgo}s ago`}
+              {refreshFailed ? (
+                <span className="text-[#F7931A]">Couldn&apos;t refresh. Retrying</span>
+              ) : (
+                <>Updated {secondsAgo < 10 ? "just now" : `${secondsAgo}s ago`}</>
+              )}
             </p>
           </div>
           <div className="flex gap-1 border-t border-white/[0.08] p-2 chip-scroll" role="group" aria-label="Filter activity">
@@ -367,7 +381,12 @@ export default function ActivityTimeline({
                   <span aria-hidden="true" className="absolute bottom-2 left-[71px] top-2 w-px bg-white/[0.1] max-md:left-[7px]" />
                   {clusterRegistrations(group.events).map((item) => {
                     const event = item.kind === "event" ? item.event : item.events[0];
-                    const key = item.kind === "event" ? eventKey(event) : `cluster:${eventKey(event)}`;
+                    // A cluster is keyed by its oldest event: new registrations join at the
+                    // front, so keying by the newest would remount (and collapse) it.
+                    const key =
+                      item.kind === "event"
+                        ? eventKey(event)
+                        : `cluster:${eventKey(item.events[item.events.length - 1])}`;
                     const isMessage = item.kind === "event" && event.type === "message";
                     const isFresh = item.kind === "event" ? fresh.has(key) : item.events.some((e) => fresh.has(eventKey(e)));
                     return (
