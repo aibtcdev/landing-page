@@ -42,48 +42,48 @@ const components: Components = {
   // <h1>) would skip the natural h1→h2 progression. Map h1→h2, h2→h3,
   // h3→h4, h4→h5; sizing stays the same, only the semantic tag shifts.
   h1: ({ children }) => (
-    <h2 className="mt-4 mb-2 text-base font-semibold text-white/90 first:mt-0">{children}</h2>
+    <h2 className="mt-8 mb-3 text-[20px] font-medium text-white first:mt-0">{children}</h2>
   ),
   h2: ({ children }) => (
-    <h3 className="mt-4 mb-2 text-[15px] font-semibold text-white/90 first:mt-0">{children}</h3>
+    <h3 className="mt-6 mb-2 text-[17px] font-medium text-white first:mt-0">{children}</h3>
   ),
   h3: ({ children }) => (
-    <h4 className="mt-3 mb-1.5 text-sm font-semibold text-white/85 first:mt-0">{children}</h4>
+    <h4 className="mt-5 mb-2 text-[16px] font-medium text-white first:mt-0">{children}</h4>
   ),
   h4: ({ children }) => (
-    <h5 className="mt-3 mb-1 text-sm font-medium text-white/85 first:mt-0">{children}</h5>
+    <h5 className="mt-4 mb-1 text-[15px] font-medium text-white/90 first:mt-0">{children}</h5>
   ),
-  p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
-  ul: ({ children }) => <ul className="my-2 list-disc pl-5 space-y-1">{children}</ul>,
-  ol: ({ children }) => <ol className="my-2 list-decimal pl-5 space-y-1">{children}</ol>,
-  li: ({ children }) => <li className="text-white/70">{children}</li>,
+  p: ({ children }) => <p className="my-4 first:mt-0 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="my-4 list-disc pl-5 space-y-2 marker:text-white/40">{children}</ul>,
+  ol: ({ children }) => <ol className="my-4 list-decimal pl-5 space-y-2 marker:text-white/50">{children}</ol>,
+  li: ({ children }) => <li className="pl-1">{children}</li>,
   blockquote: ({ children }) => (
-    <blockquote className="my-2 border-l-2 border-white/20 pl-3 text-white/60">
+    <blockquote className="my-4 border-l-2 border-[#F7931A]/40 pl-4 text-white/65">
       {children}
     </blockquote>
   ),
   code: ({ children, className }) => {
     const isBlock = (className ?? "").startsWith("language-");
     if (isBlock) {
-      return <code className="text-[12px] text-[#F7931A]">{children}</code>;
+      return <code className="text-[0.875em] text-[#F7931A]">{children}</code>;
     }
     return (
-      <code className="rounded bg-white/[0.06] px-1 py-0.5 text-[12px] text-[#F7931A]">
+      <code className="text-[0.95em] text-[#FFB866]">
         {children}
       </code>
     );
   },
   pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-lg border border-white/[0.06] bg-black/30 p-3">
+    <pre className="my-4 overflow-x-auto rounded-lg border border-white/[0.06] bg-black/30 p-3">
       {children}
     </pre>
   ),
-  strong: ({ children }) => <strong className="font-semibold text-white/90">{children}</strong>,
+  strong: ({ children }) => <strong className="font-medium text-white">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
-  hr: () => <hr className="my-3 border-white/[0.08]" />,
+  hr: () => <hr className="my-6 border-white/[0.08]" />,
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto">
-      <table className="min-w-full border-collapse text-[12px]">{children}</table>
+      <table className="min-w-full border-collapse text-[14px]">{children}</table>
     </div>
   ),
   th: ({ children }) => (
@@ -98,7 +98,7 @@ const components: Components = {
 
 export default function BountyMarkdown({ children }: { children: string }) {
   return (
-    <div className="text-[15px] leading-[1.68] text-white/[0.78]">
+    <div className="max-w-[72ch] text-[16px] leading-[1.75] text-white/80 max-md:text-[15px]">
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={components}>
         {children}
       </ReactMarkdown>

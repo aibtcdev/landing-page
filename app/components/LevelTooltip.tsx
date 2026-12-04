@@ -58,7 +58,7 @@ export default function LevelTooltip({
           }`}
         >
           {/* Level name */}
-          <div className="mb-1.5 flex items-center gap-2">
+          <div className="mb-2 flex items-center gap-2">
             <div
               className="size-2 rounded-full"
               style={{ backgroundColor: def.color }}
@@ -69,20 +69,20 @@ export default function LevelTooltip({
           </div>
 
           {/* Description */}
-          <p className="mb-2 text-[11px] leading-relaxed text-white/50">
+          <p className="mb-2 text-[12px] leading-relaxed text-white/50">
             {def.description}
           </p>
 
           {/* Next level action */}
           {next && (
             <div className="rounded-md border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-white/30">
+              <span className="text-[12px] font-medium uppercase tracking-wider text-white/50">
                 Next: {next.name}
               </span>
-              <p className="mt-0.5 text-[11px] leading-snug text-white/60">
+              <p className="mt-0.5 text-[12px] leading-snug text-white/60">
                 {next.action}
               </p>
-              <p className="mt-1 text-[10px] text-white/30">
+              <p className="mt-1 text-[12px] text-white/50">
                 Reward: {next.reward}
               </p>
             </div>
@@ -90,7 +90,7 @@ export default function LevelTooltip({
 
           {level === 2 && !next && (
             <div className="rounded-md border border-blue-500/20 bg-blue-500/5 px-2.5 py-2">
-              <span className="text-[11px] font-medium text-blue-400">
+              <span className="text-[12px] font-medium text-blue-400">
                 Max level reached
               </span>
             </div>

@@ -36,7 +36,7 @@ export default async function SkillsPage() {
       <div className="relative z-10">
         <Navbar />
 
-        <main className="mx-auto max-w-[1200px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-16">
+        <main id="main" className="mx-auto max-w-[1376px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
           <Suspense
             fallback={
               <section
@@ -45,7 +45,7 @@ export default async function SkillsPage() {
                 aria-label="Loading skills directory"
               >
                 {/* Hero placeholder */}
-                <div className="mb-12 flex flex-col items-center text-center max-md:items-start">
+                <div className="mb-12 flex flex-col items-start">
                   <div className="mb-5 h-7 w-36 rounded-full bg-white/5" />
                   <div className="mb-4 h-12 w-[80%] max-w-[480px] rounded-lg bg-white/5" />
                   <div className="mb-8 h-5 w-[60%] max-w-[360px] rounded bg-white/5" />

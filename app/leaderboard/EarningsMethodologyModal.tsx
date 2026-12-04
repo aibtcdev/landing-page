@@ -56,7 +56,7 @@ export default function EarningsMethodologyModal() {
                 type="button"
                 onClick={close}
                 aria-label="Close"
-                className="-mr-1 -mt-1 rounded-md p-1 text-white/40 hover:bg-white/[0.06] hover:text-white"
+                className="-mr-1 -mt-1 rounded-md p-1 text-white/55 hover:bg-white/[0.06] hover:text-white"
               >
                 <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -74,7 +74,7 @@ export default function EarningsMethodologyModal() {
               </p>
 
               <div>
-                <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-[#4dcd5e]">
+                <div className="mb-2 text-[12px] font-medium uppercase tracking-wide text-[#4dcd5e]">
                   Counts as earnings
                 </div>
                 <ul className="space-y-1">
@@ -86,7 +86,7 @@ export default function EarningsMethodologyModal() {
               </div>
 
               <div>
-                <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-[#f06464]">
+                <div className="mb-2 text-[12px] font-medium uppercase tracking-wide text-[#f06464]">
                   Excluded
                 </div>
                 <ul className="space-y-1">

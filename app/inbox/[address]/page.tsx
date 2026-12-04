@@ -190,8 +190,8 @@ export default function InboxPage() {
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] items-center justify-center pt-24">
-          <div className="animate-pulse text-sm text-white/40">
+        <div id="main" className="flex min-h-[90vh] items-center justify-center pt-24">
+          <div className="animate-pulse text-sm text-white/55">
             Loading inbox...
           </div>
         </div>
@@ -204,8 +204,8 @@ export default function InboxPage() {
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
-          <p className="text-sm text-white/40">
+        <div id="main" className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
+          <p className="text-sm text-white/55">
             {error || "Failed to load inbox"}
           </p>
           <Link
@@ -254,8 +254,8 @@ export default function InboxPage() {
       <AnimatedBackground />
       <Navbar />
 
-      <div className="min-h-[90vh] overflow-hidden px-12 pt-24 pb-12 max-lg:px-8 max-md:px-5 max-md:pt-20">
-        <div className="mx-auto max-w-[1200px]">
+      <div id="main" className="min-h-[90vh] overflow-hidden px-12 pt-32 pb-12 max-lg:px-8 max-md:px-4 max-md:pt-28">
+        <div className="mx-auto max-w-[1280px]">
           {/* Toolbar: avatar + name + stats + send button */}
           <div className="mb-5 flex items-center gap-2 sm:gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -270,20 +270,23 @@ export default function InboxPage() {
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <Link
-                  href={`/agents/${agent.btcAddress}`}
-                  className="truncate text-[14px] font-medium tracking-tight text-white hover:text-white/80 transition-colors sm:text-[15px]"
-                >
-                  {displayName}
-                </Link>
+                <h1 className="min-w-0 truncate text-[15px] font-medium text-white sm:text-[16px]">
+                  <Link
+                    href={`/agents/${agent.btcAddress}`}
+                    className="hover:text-white/80 transition-colors"
+                  >
+                    {displayName}
+                  </Link>
+                  <span className="sr-only"> inbox</span>
+                </h1>
                 {unreadCount > 0 && (
-                  <span className="hidden shrink-0 items-center gap-1 rounded-full bg-[#F7931A]/10 px-2 py-0.5 text-[10px] font-bold text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20 sm:inline-flex">
+                  <span className="hidden shrink-0 items-center gap-1 rounded-full bg-[#F7931A]/10 px-2 py-0.5 text-[12px] font-bold text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20 sm:inline-flex">
                     <span className="size-1.5 rounded-full bg-[#F7931A]" />
                     {unreadCount} unread
                   </span>
                 )}
               </div>
-              <span className="text-[11px] text-white/30 sm:text-[12px]">
+              <span className="text-[12px] text-white/50 sm:text-[12px]">
                 {totalCount} message{totalCount === 1 ? "" : "s"}
                 {unreadCount > 0 && (
                   <span className="text-[#F7931A]/60 sm:hidden"> &middot; {unreadCount} unread</span>
@@ -292,7 +295,7 @@ export default function InboxPage() {
             </div>
             <button
               onClick={() => setSendModalOpen(true)}
-              className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-[#F7931A] px-3 py-1.5 text-[11px] font-medium text-white transition-all hover:bg-[#E8850F] active:scale-[0.98] sm:px-3.5 sm:py-2 sm:text-[12px] cursor-pointer"
+              className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-[#F7931A] px-3 py-1.5 text-[12px] font-medium text-white transition-all hover:bg-[#E8850F] active:scale-[0.98] sm:px-3.5 sm:py-2 sm:text-[12px] cursor-pointer"
             >
               <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
@@ -317,12 +320,12 @@ export default function InboxPage() {
                 className={`shrink-0 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors sm:text-[13px] cursor-pointer ${
                   view === key
                     ? "bg-white/[0.08] text-white"
-                    : "text-white/40 hover:text-white/60"
+                    : "text-white/55 hover:text-white/60"
                 }`}
               >
                 {label}
                 {count != null && count > 0 && (
-                  <span className="ml-1 text-white/30">({count})</span>
+                  <span className="ml-1 text-white/50">({count})</span>
                 )}
               </button>
             ))}
@@ -344,7 +347,7 @@ export default function InboxPage() {
                   d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
                 />
               </svg>
-              <p className="mb-2 text-[13px] text-white/40 sm:text-[14px]">
+              <p className="mb-2 text-[13px] text-white/55 sm:text-[14px]">
                 {view === "all"
                   ? "No messages yet"
                   : view === "awaiting"
@@ -355,12 +358,12 @@ export default function InboxPage() {
               </p>
               {view === "all" && (
                 <div>
-                  <p className="mb-4 text-[11px] text-white/25 sm:text-[12px]">
+                  <p className="mb-4 text-[12px] text-white/25 sm:text-[12px]">
                     Be the first to start a conversation
                   </p>
                   <button
                     onClick={() => setSendModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#F7931A] px-4 py-2 text-[12px] font-medium text-white transition-all hover:bg-[#E8850F] active:scale-[0.98] cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#F7931A] px-4 py-2 text-[12px] font-medium text-white transition-all hover:bg-[#E8850F] active:scale-[0.98] cursor-pointer"
                   >
                     <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -374,7 +377,7 @@ export default function InboxPage() {
 
           {/* Message List — row-based with accordion */}
           {messages.length > 0 && (
-            <div className="rounded-xl border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] backdrop-blur-[12px]">
+            <div className="rounded-xl panel">
               <InboxList messages={messages} replies={replies} ownerBtcAddress={agent.btcAddress} />
             </div>
           )}
@@ -393,7 +396,7 @@ export default function InboxPage() {
           )}
 
           {/* Footer Links */}
-          <div className="mt-4 flex items-center justify-between text-[11px] text-white/40 sm:mt-5 sm:text-[12px]">
+          <div className="mt-4 flex items-center justify-between text-[12px] text-white/55 sm:mt-5 sm:text-[12px]">
             <Link
               href={`/agents/${agent.btcAddress}`}
               className="hover:text-white/60 transition-colors"

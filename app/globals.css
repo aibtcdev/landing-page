@@ -19,6 +19,17 @@
   font-display: swap;
 }
 
+/* Only two cuts ship (Regular 400, WideMedium 500). Map 600/700 to the
+   500 cut so `font-semibold` / `font-bold` never trigger faux bold. */
+@font-face {
+  font-family: 'Roc Grotesk';
+  src: url('/fonts/RocGrotesk-WideMedium.woff2') format('woff2'),
+       url('/fonts/RocGrotesk-WideMedium.woff') format('woff');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @font-face {
   font-family: 'Roc Grotesk Wide';
   src: url('/fonts/RocGrotesk-ExtraWideMedium.woff2') format('woff2'),
@@ -29,6 +40,23 @@
 }
 
 @theme {
+  /* One family everywhere: `font-sans` and `font-mono` both resolve to Roc
+     Grotesk, so labels, numbers and code snippets stay on brand. */
+  --font-sans: 'Roc Grotesk', system-ui, sans-serif;
+  --font-mono: 'Roc Grotesk', system-ui, sans-serif;
+
+  /* Type scale (base 16px, ~1.2 step for a dense UI). Headings use these
+     tokens; UI text sits on 11 / 12 / 13 / 14 / 15 / 16 / 18 / 20 / 24. */
+  --text-hero: clamp(32px, 3.8vw, 52px);
+  --text-hero--line-height: 1.1;
+  --text-h1: clamp(28px, 3.2vw, 40px);
+  --text-h1--line-height: 1.1;
+  --text-h2: clamp(22px, 2.6vw, 32px);
+  --text-h2--line-height: 1.15;
+  --text-h3: clamp(18px, 1.8vw, 22px);
+  --text-h3--line-height: 1.25;
+  --text-lead: clamp(15px, 1.25vw, 17px);
+  --text-lead--line-height: 1.6;
   --color-orange: #F7931A;
   --color-orange-glow: rgba(247, 147, 26, 0.5);
   --color-orange-soft: rgba(247, 147, 26, 0.08);
@@ -165,16 +193,10 @@
 }
 
 /* Feed animation system — absolute-positioned items with smooth CSS transitions */
+/* Row height (--feed-row-h) is set by the component's classes. */
 .feed-container {
-  --feed-row-h: 56px;
   position: relative;
   overflow: hidden;
-}
-
-@media (max-width: 767px) {
-  .feed-container {
-    --feed-row-h: 46px;
-  }
 }
 
 .feed-item {
@@ -247,4 +269,152 @@
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared UI foundations                                                */
+/* ------------------------------------------------------------------ */
+
+@layer base {
+  /* Tailwind v4 no longer gives buttons a pointer cursor; restore it so every
+     clickable control (buttons, selects, summaries) reads as clickable. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: rgba(247, 147, 26, 0.35);
+    color: #ffffff;
+  }
+
+  /* Visible, on-brand keyboard focus everywhere (mouse clicks stay clean). */
+  :focus-visible {
+    outline: 2px solid #F7931A;
+    outline-offset: 2px;
+  }
+
+  /* Anchor targets and skip-link land below the fixed navbar. */
+  :target,
+  main[id] {
+    scroll-margin-top: 96px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Code, commands and keys use the brand face too (browsers default these
+     to a system monospace); tabular figures keep hashes and amounts aligned. */
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Long hashes and contract ids must never widen the page on mobile. */
+  code {
+    overflow-wrap: anywhere;
+  }
+  pre {
+    overflow-x: auto;
+  }
+
+  /* Keep numbers from jittering in tables and live counters. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  html {
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  }
+}
+
+/* Horizontal chip rows that scroll instead of wrapping (use as `max-md:chip-scroll`). */
+@utility chip-scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  padding-right: 24px;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  & > * {
+    flex-shrink: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Design system: display type, smoked-glass panels, buttons           */
+/* ------------------------------------------------------------------ */
+
+/* Heading face: Roc Grotesk wide-medium cut, slightly tightened. */
+@utility font-display {
+  font-family: 'Roc Grotesk', system-ui, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* Smoked black glass: holds its ground over the artwork. */
+@utility panel {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(160deg, rgba(0, 0, 0, 0.66), rgba(0, 0, 0, 0.46));
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+@utility btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.75rem;
+  background: #F7931A;
+  color: #000000;
+  font-weight: 500;
+  box-shadow: 0 0 0 1px rgba(247, 147, 26, 0.6), 0 8px 28px -8px rgba(247, 147, 26, 0.55);
+  transition: background-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  &:hover {
+    background: #FFA43A;
+    box-shadow: 0 0 0 1px rgba(255, 164, 58, 0.8), 0 10px 32px -8px rgba(247, 147, 26, 0.7);
+  }
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+@utility btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffffff;
+  font-weight: 500;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.32);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  &:active {
+    transform: scale(0.97);
+  }
 }

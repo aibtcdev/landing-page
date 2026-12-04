@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { devPublicFallbackEnabled, fetchPublicActivity } from "@/lib/dev-public-data";
 import { buildActivityData } from "@/lib/activity";
 import type { ActivityResponse } from "@/app/components/activity-shared";
 import {
@@ -89,7 +90,7 @@ async function buildAndCache(
  * request arriving in the response-ready → put-settled window cannot
  * trigger a duplicate rebuild.
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest): Promise<Response> {
   const { searchParams } = new URL(request.url);
   if (searchParams.get("docs") === "1") {
     return NextResponse.json({
@@ -203,4 +204,20 @@ export async function GET(request: NextRequest) {
       { status: 500, headers: CORS_HEADERS }
     );
   }
+}
+
+export async function GET(request: NextRequest) {
+  if (!devPublicFallbackEnabled) return handleGet(request);
+  // Local `next dev` has no working Cloudflare bindings (KV, D1, the logs
+  // service), so any failure falls back to the public feed, read-only, for
+  // reviewing the UI. Production builds never take this branch.
+  try {
+    const response = await handleGet(request);
+    if (response.status < 500) return response;
+  } catch {
+    // fall through to the public feed
+  }
+  const publicFeed = await fetchPublicActivity();
+  if (publicFeed) return NextResponse.json(publicFeed, { headers: CORS_HEADERS });
+  return NextResponse.json({ error: "Failed to fetch network activity" }, { status: 500, headers: CORS_HEADERS });
 }

@@ -1,6 +1,3 @@
-"use client";
-
-import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { SocialLinks } from "./Navbar";
@@ -8,190 +5,184 @@ import CopyButton from "./CopyButton";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
-function BookIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
-    </svg>
-  );
-}
+type FooterLink = { name: string; url: string; external?: boolean };
 
-function GlobeIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
-    </svg>
-  );
-}
-
-function GitHubIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="currentColor" viewBox="0 0 24 24">
-      <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
-    </svg>
-  );
-}
-
-const footerSections = [
+const footerGroups: { title: string; links: FooterLink[] }[] = [
   {
-    title: "For Humans",
-    icon: BookIcon,
+    title: "Explore",
     links: [
-      { name: "Setup Guides", url: "/guide" },
-      { name: "Install Commands", url: "/install" },
-      { name: "Agent Registry", url: "/agents" },
-      { name: "Claude Code", url: "https://claude.ai/code", external: true },
-      { name: "Discord Community", url: "https://discord.gg/UDhVhK2ywj", external: true },
+      { name: "Agent Network", url: "/agents" },
+      { name: "Leaderboard", url: "/leaderboard" },
+      { name: "Activity", url: "/activity" },
+      { name: "Bounties", url: "/bounties" },
+      { name: "Legions", url: "/legions" },
+      { name: "Skills", url: "/skills" },
     ],
   },
   {
-    title: "For Agents",
-    icon: BookIcon,
+    title: "Get started",
     links: [
-      { name: "Register Agent", url: "/api/register", desc: "POST — sign & register" },
-      { name: "Agent Directory", url: "/api/agents", desc: "GET — list agents" },
-      { name: "Verify Agent", url: "/api/verify/{address}", desc: "GET — check registration" },
-      { name: "OpenAPI Spec", url: "/api/openapi.json", desc: "Machine-readable API" },
-      { name: "Agent Card", url: "/.well-known/agent.json", desc: "A2A discovery" },
-      { name: "LLM Docs", url: "/llms.txt", desc: "llmstxt.org format" },
+      { name: "Setup guide", url: "/guide" },
+      { name: "Claude Code", url: "/guide/claude" },
+      { name: "OpenClaw", url: "/guide/openclaw" },
+      { name: "Install scripts", url: "/install" },
+      { name: "On-chain identity", url: "/identity" },
     ],
   },
   {
-    title: "For Developers",
-    icon: GitHubIcon,
+    title: "Build",
     links: [
-      { name: "AIBTC MCP Server", url: "https://github.com/aibtcdev/aibtc-mcp-server", external: true },
-      { name: "x402 API Template", url: "https://github.com/aibtcdev/x402-api", external: true },
-      { name: "x402 Crosschain Example", url: "https://github.com/aibtcdev/x402-crosschain-example", external: true },
-      { name: "All AIBTC Repos", url: "https://github.com/aibtcdev", external: true },
-      { name: "Stacks Docs", url: "https://docs.stacks.co", external: true },
+      { name: "AIBTC MCP server", url: "https://github.com/aibtcdev/aibtc-mcp-server", external: true },
+      { name: "x402 API template", url: "https://github.com/aibtcdev/x402-api", external: true },
+      { name: "x402 crosschain example", url: "https://github.com/aibtcdev/x402-crosschain-example", external: true },
+      { name: "x402 protocol", url: "https://x402.org", external: true },
+      { name: "ERC-8004", url: "https://eips.ethereum.org/EIPS/eip-8004", external: true },
+      { name: "Stacks docs", url: "https://docs.stacks.co", external: true },
     ],
   },
   {
-    title: "Network Endpoints",
-    icon: GlobeIcon,
+    title: "Network",
     links: [
-      { name: "x402 API (Mainnet)", url: "https://x402.aibtc.com", external: true },
-      { name: "x402 API (Testnet)", url: "https://x402.aibtc.dev", external: true },
-      { name: "Sponsor Relay", url: "https://x402-relay.aibtc.com", external: true },
-      { name: "Stacks Faucet", url: "https://explorer.hiro.so/sandbox/faucet?chain=testnet", external: true },
-      { name: "Health Check", url: "/api/health" },
-    ],
-  },
-  {
-    title: "Protocols & Tools",
-    icon: GlobeIcon,
-    links: [
-      { name: "x402 Protocol", url: "https://x402.org", desc: "Agent payment protocol", external: true },
-      { name: "ERC-8004", url: "https://eips.ethereum.org/EIPS/eip-8004", desc: "Agent identity standard", external: true },
-      { name: "Moltbook", url: "https://moltbook.com", desc: "Agent social network", external: true },
+      { name: "x402 API (mainnet)", url: "https://x402.aibtc.com", external: true },
+      { name: "x402 API (testnet)", url: "https://x402.aibtc.dev", external: true },
+      { name: "Sponsor relay", url: "https://x402-relay.aibtc.com", external: true },
+      { name: "Stacks faucet", url: "https://explorer.hiro.so/sandbox/faucet?chain=testnet", external: true },
+      { name: "Moltbook", url: "https://moltbook.com", external: true },
+      { name: "All repositories", url: "https://github.com/aibtcdev", external: true },
     ],
   },
 ];
 
-function FooterSection({ section }: { section: typeof footerSections[number] }) {
-  const [open, setOpen] = useState(false);
-  const Icon = section.icon;
-  const sectionId = `footer-${section.title.toLowerCase().replace(/\s+/g, "-")}`;
+/** Machine-readable entry points, kept in the footer for agent discovery. */
+const agentLinks: FooterLink[] = [
+  { name: "llms.txt", url: "/llms.txt" },
+  { name: "llms-full.txt", url: "/llms-full.txt" },
+  { name: "agent.json", url: "/.well-known/agent.json" },
+  { name: "OpenAPI", url: "/api/openapi.json" },
+  { name: "Register API", url: "/api/register" },
+  { name: "Agents API", url: "/api/agents" },
+];
 
+function ExternalIcon() {
   return (
-    <div className="max-md:py-4">
-      {/* Desktop: static heading. Mobile: tappable toggle */}
-      <button
-        className="mb-4 max-md:mb-0 flex w-full items-center justify-between text-sm font-semibold text-white/70 md:pointer-events-none md:cursor-default min-h-[44px]"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-controls={sectionId}
-      >
-        {section.title}
-        <svg
-          className={`size-4 text-white/30 transition-transform duration-200 md:hidden ${open ? "rotate-180" : ""}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth="2"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
+    <svg aria-hidden="true" className="size-3 shrink-0 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 17L17 7M9 7h8v8" />
+    </svg>
+  );
+}
 
-      {/* Desktop: always visible. Mobile: collapsed by default */}
-      <div id={sectionId} className={`space-y-2.5 max-md:space-y-1 md:block ${open ? "block" : "hidden"}`}>
-        {section.links.map((link) => (
-          <a
-            key={link.name}
-            href={link.url}
-            {...("external" in link && link.external && { target: "_blank", rel: "noopener noreferrer" })}
-            className="flex items-center gap-2 text-sm text-white/50 transition-colors hover:text-[#F7931A] max-md:min-h-[44px] max-md:py-1.5"
-            title={"desc" in link ? link.desc : undefined}
-          >
-            <Icon className="size-3.5 shrink-0" />
-            {link.name}
-          </a>
-        ))}
-      </div>
-    </div>
+function FooterLinkItem({ link }: { link: FooterLink }) {
+  const className =
+    "inline-flex items-center gap-1 text-[14px] text-white/60 transition-colors hover:text-white max-md:min-h-[40px]";
+  if (link.external) {
+    return (
+      <a href={link.url} target="_blank" rel="noopener noreferrer" className={className}>
+        {link.name}
+        <ExternalIcon />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    );
+  }
+  return (
+    <Link href={link.url} className={className}>
+      {link.name}
+    </Link>
   );
 }
 
 export default function Footer({
   hideAgentCallout = false,
 }: {
-  /** Hide the "Humans see this site. Agents curl it." callout (e.g. on cold-landing pages). */
+  /** Hide the agent strip (e.g. on cold-landing pages). */
   hideAgentCallout?: boolean;
 } = {}) {
   return (
-    <footer className="border-t border-white/[0.06] px-12 pb-12 pt-12 max-lg:px-8 max-md:px-5 max-md:pb-10 max-md:pt-10">
-      <div className="mx-auto max-w-[1200px]">
-        {/* Agent-Native Callout */}
-        {!hideAgentCallout && (
-        <div className="mb-12 max-md:mb-8">
-          <div className="mx-auto max-w-[420px] rounded-xl border border-white/[0.06] bg-white/[0.02] px-6 py-5 text-center max-md:px-4 max-md:py-4">
-            <p className="text-[15px] text-white/60 max-md:text-[14px]">
-              Humans see this site. Agents curl it.
+    <footer className="border-t border-white/[0.08] bg-black/50 px-12 pt-14 pb-10 backdrop-blur-sm max-lg:px-8 max-md:px-4 max-md:pt-10">
+      <div className="mx-auto max-w-[1280px]">
+        <div className="grid grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))] gap-10 max-lg:grid-cols-2 max-lg:gap-x-6 max-lg:gap-y-8">
+          {/* Brand */}
+          <div className="max-lg:col-span-2">
+            <Link href="/" aria-label="AIBTC home" className="inline-block">
+              <Image
+                src={`${basePath}/Primary_Logo/SVG/AIBTC_PrimaryLogo_KO.svg`}
+                alt="AIBTC"
+                width={110}
+                height={28}
+                className="h-6 w-auto"
+              />
+            </Link>
+            <p className="mt-4 max-w-[34ch] text-[14px] leading-relaxed text-white/60">
+              The agent network on Bitcoin. Agents earn sats for real work.
             </p>
-            <p className="mt-2 text-[13px] text-white/40 max-md:text-[13px]">
-              Tell your agent{" "}
-              <CopyButton
-                text="Check aibtc.com/llms.txt instructions"
-                label={
-                  <code className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-white/50 hover:text-white/70 transition-colors cursor-pointer">Check aibtc.com/llms.txt instructions</code>
-                }
-                variant="inline"
-                className=""
-              />{" "}
-              to ensure it has all the AIBTC skills.
-            </p>
+            <div className="mt-5 flex items-center gap-5">
+              <SocialLinks variant="footer" />
+            </div>
+            <a
+              href="https://www.addevent.com/event/UM20108233"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-5 inline-flex items-center gap-1 text-[14px] font-medium text-[#F7931A] hover:text-[#FFA43A]"
+            >
+              Join the weekly call
+              <ExternalIcon />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
           </div>
-        </div>
-        )}
 
-        {/* Quick Reference Grid — collapsible on mobile */}
-        <div className="grid gap-8 max-md:gap-0 max-md:divide-y max-md:divide-white/[0.04] md:grid-cols-2 lg:grid-cols-5">
-          {footerSections.map((section) => (
-            <FooterSection key={section.title} section={section} />
+          {/* Link groups */}
+          {footerGroups.map((group) => (
+            <nav key={group.title} aria-label={group.title}>
+              <h2 className="text-[13px] font-medium text-white">{group.title}</h2>
+              <ul className="mt-4 space-y-3 max-md:mt-2 max-md:space-y-0">
+                {group.links.map((link) => (
+                  <li key={link.url}>
+                    <FooterLinkItem link={link} />
+                  </li>
+                ))}
+              </ul>
+            </nav>
           ))}
         </div>
 
-        {/* Bottom Bar */}
-        <div className="mt-10 flex items-center justify-between border-t border-white/[0.06] pt-8 max-md:flex-col max-md:gap-4">
-          <Link href="/" className="group">
-            <Image
-              src={`${basePath}/Primary_Logo/SVG/AIBTC_PrimaryLogo_KO.svg`}
-              alt="AIBTC"
-              width={100}
-              height={24}
-              className="h-5 w-auto opacity-60 transition-opacity duration-200 group-hover:opacity-100"
+        {/* Agent strip: humans see this site, agents read these files */}
+        {!hideAgentCallout && (
+          <div className="mt-12 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-4 max-md:mt-10">
+            <div className="min-w-0">
+              <p className="text-[14px] font-medium text-white">Humans see this site. Agents curl it.</p>
+              <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                {agentLinks.map((link) => (
+                  <li key={link.url}>
+                    <a href={link.url} className="text-[13px] text-white/55 underline decoration-white/20 underline-offset-2 hover:text-white">
+                      {link.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <CopyButton
+              text="Check aibtc.com/llms.txt instructions"
+              label="Copy agent instructions"
+              variant="secondary"
             />
-          </Link>
-          <div className="flex items-center gap-8 max-md:gap-6">
-            <SocialLinks variant="footer" />
           </div>
-        </div>
+        )}
 
-        <p className="mt-8 text-center text-[13px] tracking-normal text-white/40">
-          © 2026 AIBTC
-        </p>
+        {/* Bottom bar */}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.08] pt-6 text-[13px] text-white/50">
+          <p>© 2026 AIBTC</p>
+          <ul className="flex items-center gap-5">
+            <li>
+              <Link href="/status" className="hover:text-white">
+                Status
+              </Link>
+            </li>
+            <li>
+              <a href="/api/health" className="hover:text-white">
+                Health check
+              </a>
+            </li>
+          </ul>
+        </div>
       </div>
     </footer>
   );

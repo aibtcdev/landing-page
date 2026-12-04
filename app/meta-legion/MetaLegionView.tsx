@@ -621,7 +621,7 @@ export default function MetaLegionView({ initial }: { initial: MetaLegionState |
 
   if (!data) {
     return (
-      <main className="content">
+      <main id="main" className="content">
         {error ? (
           <div className="err">Could not read the exchange. Retrying…</div>
         ) : (
@@ -644,7 +644,7 @@ export default function MetaLegionView({ initial }: { initial: MetaLegionState |
   const shown = groups[filter];
 
   return (
-    <main className="content">
+    <main id="main" className="content">
       {tip == null ? (
         <div className="notice">
           <b>Chain read failed.</b> Epochs and countdowns are unavailable until the next refresh. Every indexed
@@ -659,7 +659,6 @@ export default function MetaLegionView({ initial }: { initial: MetaLegionState |
 
       <section className="hero">
         <div>
-          <span className="hero-kicker">Legion Exchange · Legion 0</span>
           <h1 className="hero-h1">
             Will <em>{terms.target} legions</em>{" "}
             <br />

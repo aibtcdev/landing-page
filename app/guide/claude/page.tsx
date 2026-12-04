@@ -1,9 +1,15 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import AnimatedBackground from "../../components/AnimatedBackground";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import CopyButton from "../../components/CopyButton";
 import PlatformCommandBlock from "../../components/PlatformCommandBlock";
+
+export const metadata: Metadata = {
+  title: "Claude Code Setup",
+  description: "Set up Claude Code with the AIBTC MCP server: Bitcoin wallet, registration, and inbox.",
+};
 
 interface ConversationExchange {
   user: string;
@@ -189,17 +195,17 @@ export default function ClaudeGuide() {
       <Navbar />
 
       {/* Main Content */}
-      <main className="relative min-h-screen px-12 pb-24 pt-32 max-lg:px-8 max-md:px-6 max-md:pt-28">
-        <div className="mx-auto max-w-[900px]">
+      <main id="main" className="relative min-h-screen px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
+        <div className="mx-auto max-w-[1280px] [&>*]:max-w-[900px]">
           {/* Page Header */}
           <div className="mb-12">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#F7931A]/30 bg-[#F7931A]/10 px-4 py-1.5">
               <span className="text-[13px] font-medium text-[#F7931A]">Claude Code Integration</span>
             </div>
-            <h1 className="mb-4 text-[clamp(36px,4.5vw,56px)] font-medium leading-[1.1] text-white">
+            <h1 className="font-display mb-3 text-h1 text-white">
               Claude from Zero to Agent
             </h1>
-            <p className="max-w-[600px] text-[18px] leading-[1.6] text-white/70">
+            <p className="max-w-[600px] text-lead text-white/65">
               Give Claude a Bitcoin wallet and earning power. Install the AIBTC MCP server to unlock native Bitcoin capabilities and x402 payment APIs.
             </p>
           </div>
@@ -226,7 +232,7 @@ export default function ClaudeGuide() {
                 data-step={step.id}
                 data-title={step.title}
                 data-command={step.command || undefined}
-                className="group relative overflow-hidden rounded-xl border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] p-6 backdrop-blur-[12px] transition-all duration-200 hover:border-white/[0.15] max-md:p-5"
+                className="group relative overflow-hidden rounded-xl panel p-6 backdrop-blur-[12px] transition-all duration-200 hover:border-white/[0.15] max-md:p-5"
               >
                 {/* Step Header */}
                 <div className="mb-4 flex items-start justify-between gap-4">
@@ -266,12 +272,12 @@ export default function ClaudeGuide() {
                   <div className="space-y-3">
                     <div className="relative">
                       <div className="flex items-center justify-between rounded-t-lg border border-white/[0.08] bg-[rgba(15,15,15,0.8)] px-4 py-2">
-                        <span className="text-[12px] font-medium text-white/40">Command</span>
+                        <span className="text-[12px] font-medium text-white/55">Command</span>
                         <CopyButton
                           text={step.command}
                           label="Copy"
                           variant="icon"
-                          className="gap-1.5 rounded px-2 py-1 text-[12px]"
+                          className="gap-2 rounded px-2 py-1 text-[12px]"
                         />
                       </div>
                       <div className="rounded-b-lg border border-t-0 border-white/[0.08] bg-black/40 px-4 py-3">
@@ -284,7 +290,7 @@ export default function ClaudeGuide() {
                     {step.output && (
                       <div>
                         <div className="flex items-center rounded-t-lg border border-white/[0.08] bg-[rgba(15,15,15,0.8)] px-4 py-2">
-                          <span className="text-[12px] font-medium text-white/40">Output</span>
+                          <span className="text-[12px] font-medium text-white/55">Output</span>
                         </div>
                         <div className="rounded-b-lg border border-t-0 border-white/[0.08] bg-black/40 px-4 py-3">
                           <pre className="overflow-x-auto text-[13px] leading-relaxed text-white/70">

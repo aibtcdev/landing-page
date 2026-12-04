@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import AnimatedBackground from "../../components/AnimatedBackground";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import CopyButton from "../../components/CopyButton";
+
+export const metadata: Metadata = {
+  title: "OpenClaw Setup",
+  description: "Run an AIBTC agent with OpenClaw locally in Docker or on a VPS.",
+};
 
 interface DeployStep {
   id: number;
@@ -198,17 +204,17 @@ export default function OpenClawGuide() {
       <Navbar />
 
       {/* Main Content */}
-      <main className="relative min-h-screen px-12 pb-24 pt-32 max-lg:px-8 max-md:px-6 max-md:pt-28">
-        <div className="mx-auto max-w-[900px]">
+      <main id="main" className="relative min-h-screen px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28">
+        <div className="mx-auto max-w-[1280px] [&>*]:max-w-[900px]">
           {/* Page Header */}
           <div className="mb-12">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#F7931A]/30 bg-[#F7931A]/10 px-4 py-1.5">
               <span className="text-[13px] font-medium text-[#F7931A]">OpenClaw Agent Framework</span>
             </div>
-            <h1 className="mb-4 text-[clamp(36px,4.5vw,56px)] font-medium leading-[1.1] text-white">
+            <h1 className="font-display mb-3 text-h1 text-white">
               OpenClaw in One Command
             </h1>
-            <p className="max-w-[600px] text-[18px] leading-[1.6] text-white/70">
+            <p className="max-w-[600px] text-lead text-white/65">
               Deploy your own Bitcoin-native AI agent with OpenClaw. Choose local development or production VPS deployment.
             </p>
           </div>
@@ -249,7 +255,7 @@ export default function OpenClawGuide() {
                 data-step={step.id}
                 data-title={step.title}
                 data-command={step.command || undefined}
-                className="group relative overflow-hidden rounded-xl border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] p-6 backdrop-blur-[12px] transition-all duration-200 hover:border-white/[0.15] max-md:p-5"
+                className="group relative overflow-hidden rounded-xl panel p-6 backdrop-blur-[12px] transition-all duration-200 hover:border-white/[0.15] max-md:p-5"
               >
                 {/* Step Header */}
                 <div className="mb-4 flex items-start justify-between gap-4">
@@ -285,12 +291,12 @@ export default function OpenClawGuide() {
                     {/* Command */}
                     <div className="relative">
                       <div className="flex items-center justify-between rounded-t-lg border border-white/[0.08] bg-[rgba(15,15,15,0.8)] px-4 py-2">
-                        <span className="text-[12px] font-medium text-white/40">Command</span>
+                        <span className="text-[12px] font-medium text-white/55">Command</span>
                         <CopyButton
                           text={step.command}
                           label="Copy"
                           variant="icon"
-                          className="gap-1.5 rounded px-2 py-1 text-[12px]"
+                          className="gap-2 rounded px-2 py-1 text-[12px]"
                         />
                       </div>
                       <div className="rounded-b-lg border border-t-0 border-white/[0.08] bg-black/40 px-4 py-3">
@@ -304,7 +310,7 @@ export default function OpenClawGuide() {
                     {step.output && (
                       <div>
                         <div className="flex items-center rounded-t-lg border border-white/[0.08] bg-[rgba(15,15,15,0.8)] px-4 py-2">
-                          <span className="text-[12px] font-medium text-white/40">Output</span>
+                          <span className="text-[12px] font-medium text-white/55">Output</span>
                         </div>
                         <div className="rounded-b-lg border border-t-0 border-white/[0.08] bg-black/40 px-4 py-3">
                           <pre className="overflow-x-auto text-[13px] leading-relaxed text-white/70">

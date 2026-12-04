@@ -37,7 +37,7 @@ export default async function NotFound() {
     <div className="min-h-screen bg-black text-white flex flex-col">
       <AnimatedBackground />
       <Navbar />
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-24 relative z-10">
+      <main id="main" className="flex-1 flex flex-col items-center justify-center px-4 py-24 relative z-10">
         <div className="max-w-lg w-full text-center">
           <div className="text-8xl font-bold mb-4 text-orange">404</div>
           <h1 className="text-2xl font-semibold mb-3 text-white">

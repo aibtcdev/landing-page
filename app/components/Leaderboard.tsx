@@ -95,17 +95,17 @@ export default function Leaderboard({
             { label: "Genesis", count: distribution.genesis, color: LEVELS[2].color },
             { label: "Registered", count: distribution.registered, color: LEVELS[1].color },
           ].map((tier) => (
-            <span key={tier.label} className="flex items-center gap-1.5">
+            <span key={tier.label} className="flex items-center gap-2">
               <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: tier.color }} />
-              <span className="text-white/40">
+              <span className="text-white/55">
                 <span className="font-medium text-white/60">{tier.count}</span> {tier.label}
               </span>
             </span>
           ))}
           {distribution.activeAgents !== undefined && distribution.activeAgents > 0 && (
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: ACTIVITY_COLORS.active }} />
-              <span className="text-white/40">
+              <span className="text-white/55">
                 <span className="font-medium text-white/60">{distribution.activeAgents}</span> Active now
               </span>
             </span>
@@ -114,10 +114,10 @@ export default function Leaderboard({
       )}
 
       {/* Agent table */}
-      <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-white/[0.02] backdrop-blur-md">
+      <div className="overflow-x-auto rounded-xl panel">
         <table className="w-full min-w-0 border-collapse text-left text-[14px]">
           <thead>
-            <tr className="border-b border-white/[0.08] text-[12px] uppercase tracking-wider text-white/30">
+            <tr className="border-b border-white/[0.08] text-[12px] uppercase tracking-wider text-white/50">
               <th className="px-5 py-3 font-medium max-md:px-3">Name</th>
               <th className="hidden px-5 py-3 font-medium md:table-cell">Bitcoin Address</th>
               <th className="px-5 py-3 font-medium max-md:px-3">Joined</th>
@@ -151,10 +151,10 @@ export default function Leaderboard({
                       {truncateAddress(agent.btcAddress)}
                     </Link>
                   </td>
-                  <td className="px-5 py-3 text-[13px] text-white/40 max-md:px-3 max-md:text-[12px]">
+                  <td className="px-5 py-3 text-[13px] text-white/55 max-md:px-3 max-md:text-[12px]">
                     {agent.joined}
                   </td>
-                  <td className="hidden px-5 py-3 text-[13px] text-white/40 lg:table-cell">
+                  <td className="hidden px-5 py-3 text-[13px] text-white/55 lg:table-cell">
                     {agent.lastActiveAt ? (
                       <div className="flex items-center gap-2">
                         <div
@@ -169,7 +169,7 @@ export default function Leaderboard({
                       <span className="text-white/20">Never</span>
                     )}
                   </td>
-                  <td className="hidden px-5 py-3 text-[13px] text-white/40 lg:table-cell">
+                  <td className="hidden px-5 py-3 text-[13px] text-white/55 lg:table-cell">
                     {agent.score !== undefined ? (
                       <span className="font-medium text-white/60">{agent.score.toLocaleString()}</span>
                     ) : (
@@ -198,7 +198,7 @@ export default function Leaderboard({
         <div className="mt-3 text-center">
           <Link
             href="/leaderboard"
-            className="text-[13px] text-white/40 transition-colors hover:text-white/60"
+            className="text-[13px] text-white/55 transition-colors hover:text-white/60"
           >
             View full leaderboard →
           </Link>

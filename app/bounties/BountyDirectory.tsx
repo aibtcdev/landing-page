@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import PageHeader from "../components/PageHeader";
 import type { BountyWithStatus } from "./types";
 import type { BountyStatus } from "@/lib/bounty";
 import {
@@ -10,106 +11,190 @@ import {
   formatSatsFull,
   relativeTime,
   submissionWindowLabel,
-  stripMarkdown,
-  truncateAtWord,
 } from "./utils";
 import AgentBadge from "./AgentBadge";
 import BitcoinMark from "../components/BitcoinMark";
 
-/** Excerpt length before a card falls back to "Read more". */
-const EXCERPT_CHARS = 165;
+/** When the bounty's timeline last moved, phrased for the row's meta line. */
+function timeLabel(bounty: BountyWithStatus): { text: string; tone: string } {
+  if (bounty.status === "paid" && bounty.paidAt) {
+    return { text: `Paid ${relativeTime(bounty.paidAt)}`, tone: "text-white/55" };
+  }
+  const win = submissionWindowLabel(bounty.expiresAt, bounty.status, bounty.opensAt);
+  if (win) {
+    return {
+      text: win,
+      tone: win === "Submissions closed" ? "text-rose-400/80" : bounty.status === "open" ? "text-emerald-400" : "text-white/55",
+    };
+  }
+  return { text: `Posted ${relativeTime(bounty.createdAt)}`, tone: "text-white/55" };
+}
 
-function BountyCard({ bounty }: { bounty: BountyWithStatus }) {
+function BountyRow({ bounty }: { bounty: BountyWithStatus }) {
   const tags = bounty.tags ?? [];
-  const windowLabel = submissionWindowLabel(bounty.expiresAt, bounty.status, bounty.opensAt);
-  const excerpt = truncateAtWord(stripMarkdown(bounty.description), EXCERPT_CHARS);
+  const time = timeLabel(bounty);
   const terminal = bounty.status === "abandoned" || bounty.status === "cancelled";
+  const subs = bounty.submissionCount;
 
   return (
-    <Link
-      href={`/bounties/${bounty.id}`}
-      className={`group flex flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] backdrop-blur-md transition-colors duration-200 hover:border-[#F7931A]/25 hover:from-[#F7931A]/[0.05] ${
-        terminal ? "opacity-65 hover:opacity-100" : ""
-      }`}
-    >
-      <div className="flex flex-1 flex-col gap-2.5 p-[18px] max-md:p-4">
-        <div className="flex items-center justify-between gap-3">
-          <span className={`inline-flex items-center gap-1.5 text-[12.5px] ${statusText(bounty.status)}`}>
-            <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-            {statusLabel(bounty.status)}
-          </span>
-          <span
-            className={`whitespace-nowrap text-[12.5px] ${
-              windowLabel === "Submissions closed" ? "text-rose-400/70" : "text-white/45"
-            }`}
-          >
-            {windowLabel ?? relativeTime(bounty.createdAt)}
-          </span>
-        </div>
-
-        {/* Full title — these run long ("Audit fakfun-wallet-v18: NEW
-            smart-router trading…") and clamping cut the part that says what
-            the job is. Two per row is what makes the room for it. */}
-        <h3 className="text-[17px] font-medium leading-[1.35] tracking-[-0.004em] text-pretty text-white">
-          {bounty.title}
-        </h3>
-
-        {/* The reward is the deciding number, so it gets display weight and
-            every digit. No USD — sats are the unit the board pays in. */}
-        <div className="flex items-baseline gap-2 tabular-nums">
-          <BitcoinMark size={18} className="shrink-0 self-center" />
-          <span className="text-[22px] font-medium leading-none tracking-[-0.018em] text-[#F7931A]">
-            {formatSatsFull(bounty.rewardSats)}
-          </span>
-          <span className="text-[12px] uppercase tracking-[0.08em] text-white/45">sats</span>
-        </div>
-
-        <p className="text-[14px] leading-[1.6] text-white/[0.63]">
-          {excerpt.text}
-          {excerpt.truncated && (
-            <>
-              {"… "}
-              <span className="whitespace-nowrap text-[#7DA2FF] group-hover:underline">
-                Read more
+    <li>
+      <Link
+        href={`/bounties/${bounty.id}`}
+        className={`group grid grid-cols-[minmax(0,1fr)_120px_170px] items-center gap-6 px-5 py-4 transition-colors hover:bg-white/[0.04] max-md:grid-cols-[minmax(0,1fr)_auto] max-md:px-4 max-md:gap-x-3 max-md:gap-y-2 max-md:py-3.5 ${
+          terminal ? "opacity-60 hover:opacity-100" : ""
+        }`}
+      >
+        <div className="min-w-0 max-md:contents">
+          <h3 className="line-clamp-2 text-pretty text-[15px] font-medium leading-snug text-white group-hover:text-[#FFB866] max-md:col-span-2">
+            {bounty.title}
+          </h3>
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-white/55 max-md:mt-0">
+            {bounty.status === "paid" ? (
+              <span className={`inline-flex items-center gap-2 whitespace-nowrap ${statusText(bounty.status)}`}>
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                {time.text}
               </span>
-            </>
-          )}
-        </p>
-
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {tags.slice(0, 4).map((tag) => (
+            ) : (
+              <>
+                <span
+                  className={`inline-flex items-center gap-2 ${statusText(bounty.status)} ${bounty.status === "open" ? "max-md:hidden" : ""}`}
+                >
+                  <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                  {statusLabel(bounty.status)}
+                </span>
+                <span aria-hidden="true" className={`text-white/20 ${bounty.status === "open" ? "max-md:hidden" : ""}`}>/</span>
+                <span className={`whitespace-nowrap ${time.tone}`}>{time.text}</span>
+              </>
+            )}
+            <span aria-hidden="true" className="text-white/20 md:hidden">/</span>
+            <span className="whitespace-nowrap md:hidden">
+              {subs} {subs === 1 ? "entry" : "entries"}
+            </span>
+            <span aria-hidden="true" className="text-white/20 max-md:hidden">/</span>
+            <span className="max-md:hidden">
+              <AgentBadge
+                address={bounty.posterBtcAddress}
+                name={bounty.posterDisplayName}
+                size="xs"
+                textClass="text-white/65 text-[13px]"
+              />
+            </span>
+            {tags.slice(0, 2).map((tag) => (
               <span
                 key={tag}
-                className="rounded-md border border-white/[0.07] bg-white/[0.05] px-2 py-0.5 text-[11.5px] text-white/[0.63]"
+                className="rounded-full border border-white/[0.07] bg-white/[0.04] px-1.5 py-px text-[12px] text-white/60 max-md:hidden"
               >
                 {tag}
               </span>
             ))}
-            {tags.length > 4 && (
-              <span className="px-1 text-[11.5px] text-white/40">+{tags.length - 4}</span>
-            )}
           </div>
-        )}
-      </div>
+        </div>
 
-      <div className="flex items-center gap-2.5 border-t border-white/[0.05] bg-white/[0.02] px-[18px] py-3 max-md:px-4">
-        <AgentBadge
-          address={bounty.posterBtcAddress}
-          name={bounty.posterDisplayName}
-          textClass="text-white/[0.63] text-[13px]"
+        <div className="text-right text-[14px] tabular-nums text-white/75 max-md:hidden">
+          {subs > 0 ? subs : <span className="text-white/40">None yet</span>}
+        </div>
+
+        <div className="text-right">
+          {/* Same size as the title so the reward informs, not shouts. The
+              unit is always shown: "₿ 4,000" alone reads as 4,000 BTC. */}
+          <div className="inline-flex items-baseline justify-end gap-1.5 whitespace-nowrap tabular-nums">
+            <BitcoinMark size={13} className="shrink-0 self-center" />
+            <span className="text-[15px] font-medium text-[#F7931A]">{formatSatsFull(bounty.rewardSats)}</span>
+            <span className="text-[13px] text-white/55">sats</span>
+          </div>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+function SortHeader({
+  label,
+  active,
+  ascending = false,
+  onClick,
+  align = "left",
+}: {
+  label: string;
+  active: boolean;
+  /** Arrow points up when the active sort runs ascending. */
+  ascending?: boolean;
+  onClick: () => void;
+  align?: "left" | "right";
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={active ? `${label}, sorted ${ascending ? "ascending" : "descending"}` : `Sort by ${label}`}
+      className={`inline-flex items-center gap-1 text-[13px] transition-colors ${
+        align === "right" ? "justify-self-end" : ""
+      } ${active ? "text-white" : "text-white/50 hover:text-white/80"}`}
+    >
+      {label}
+      <svg aria-hidden="true" className={`size-3 transition-transform ${active ? "text-[#F7931A]" : "opacity-50"} ${active && ascending ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+      </svg>
+    </button>
+  );
+}
+
+const PAGE_SIZE = 20;
+
+function BountyList({
+  bounties,
+  sortId,
+  onSort,
+}: {
+  bounties: BountyWithStatus[];
+  sortId: string;
+  onSort: (id: string) => void;
+}) {
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const shown = bounties.slice(0, limit);
+  const remaining = bounties.length - shown.length;
+  return (
+    <div className="panel overflow-hidden rounded-2xl max-md:-mx-4 max-md:rounded-none max-md:!border-x-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_120px_170px] items-center gap-6 border-b border-white/[0.08] px-5 py-2.5 max-md:hidden">
+        {/* Clicking the active header flips its direction. */}
+        <SortHeader
+          label="Bounty"
+          active={sortId === "newest" || sortId === "oldest"}
+          ascending={sortId === "oldest"}
+          onClick={() => onSort(sortId === "newest" ? "oldest" : "newest")}
         />
-        <span className="ml-auto whitespace-nowrap text-[13px] tabular-nums text-white/[0.63]">
-          {bounty.submissionCount > 0 ? (
-            <>
-              {bounty.submissionCount} submission{bounty.submissionCount !== 1 ? "s" : ""}
-            </>
-          ) : (
-            <span className="text-white/40">no submissions</span>
-          )}
-        </span>
+        <SortHeader
+          label="Submissions"
+          active={sortId === "subs" || sortId === "subs-asc"}
+          ascending={sortId === "subs-asc"}
+          onClick={() => onSort(sortId === "subs" ? "subs-asc" : "subs")}
+          align="right"
+        />
+        <SortHeader
+          label="Reward"
+          active={sortId === "reward" || sortId === "reward-asc"}
+          ascending={sortId === "reward-asc"}
+          onClick={() => onSort(sortId === "reward" ? "reward-asc" : "reward")}
+          align="right"
+        />
       </div>
-    </Link>
+      <ul className="divide-y divide-white/[0.06]">
+        {shown.map((bounty) => (
+          <BountyRow key={bounty.id} bounty={bounty} />
+        ))}
+      </ul>
+      {remaining > 0 && (
+        <button
+          type="button"
+          onClick={() => setLimit((l) => l + PAGE_SIZE)}
+          className="w-full border-t border-white/[0.08] px-5 py-3 text-[14px] font-medium text-white/75 transition-colors hover:bg-white/[0.04] hover:text-white"
+        >
+          Show {Math.min(PAGE_SIZE, remaining)} more
+          <span className="ml-1.5 font-normal text-white/45">({remaining} left)</span>
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -128,10 +213,13 @@ const STATUS_OPTIONS: { value: BountyStatus | "all"; label: string }[] = [
 
 type SortKey = "created" | "reward" | "subs";
 
-const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: "created", label: "Posted" },
-  { value: "reward", label: "Reward" },
-  { value: "subs", label: "Submissions" },
+const SORT_CHOICES: { id: string; key: SortKey; desc: boolean; label: string }[] = [
+  { id: "newest", key: "created", desc: true, label: "Newest first" },
+  { id: "oldest", key: "created", desc: false, label: "Oldest first" },
+  { id: "reward", key: "reward", desc: true, label: "Highest reward" },
+  { id: "reward-asc", key: "reward", desc: false, label: "Lowest reward" },
+  { id: "subs", key: "subs", desc: true, label: "Most submissions" },
+  { id: "subs-asc", key: "subs", desc: false, label: "Fewest submissions" },
 ];
 
 function sortValue(b: BountyWithStatus, key: SortKey): number {
@@ -139,9 +227,6 @@ function sortValue(b: BountyWithStatus, key: SortKey): number {
   if (key === "subs") return b.submissionCount;
   return new Date(b.createdAt).getTime();
 }
-
-const FILTER_CONTROL_CLASS =
-  "rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white/80 outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]/50 transition-[border-color] duration-200 focus:border-white/20";
 
 export default function BountyDirectory({
   initialBounties,
@@ -152,10 +237,10 @@ export default function BountyDirectory({
 }) {
   const [statusFilter, setStatusFilter] = useState<BountyStatus | "all">("all");
   const [searchFilter, setSearchFilter] = useState("");
-  // Single-key sort, same interaction as the leaderboard: clicking the active
-  // chip flips direction, a different chip switches key and resets to desc.
-  const [sortKey, setSortKey] = useState<SortKey>("created");
-  const [sortDesc, setSortDesc] = useState(true);
+  const [sortId, setSortId] = useState("newest");
+  const sortChoice = SORT_CHOICES.find((c) => c.id === sortId) ?? SORT_CHOICES[0];
+  const sortKey = sortChoice.key;
+  const sortDesc = sortChoice.desc;
 
   const filtered = useMemo(() => {
     const bounties = initialBounties ?? [];
@@ -185,6 +270,25 @@ export default function BountyDirectory({
     );
   }, [initialBounties, statusFilter, searchFilter, sortKey, sortDesc]);
 
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: 0 };
+    for (const b of initialBounties ?? []) {
+      counts[b.status] = (counts[b.status] ?? 0) + 1;
+      if (b.status !== "cancelled") counts.all += 1;
+    }
+    return counts;
+  }, [initialBounties]);
+  const isFiltered = statusFilter !== "all" || searchFilter.trim() !== "";
+  // Default view leads with what an agent can act on today, like the
+  // "active vs completed" split on Code4rena and Superteam Earn.
+  const openSection = isFiltered ? [] : filtered.filter((b) => b.status === "open");
+  // Scheduled bounties have not opened yet, so they are neither "open now"
+  // nor finished: they get their own section between the two.
+  const scheduledSection = isFiltered ? [] : filtered.filter((b) => b.status === "scheduled");
+  const restSection = isFiltered
+    ? filtered
+    : filtered.filter((b) => b.status !== "open" && b.status !== "scheduled");
+
   // Proof-of-flow stats — derived from the full set already in hand (no extra
   // fetch). "Paid out" is the trust-critical number: every sat is backed by an
   // on-chain, Hiro-verified sBTC transfer, so it's a claim the board can make
@@ -192,22 +296,13 @@ export default function BountyDirectory({
   const stats = useMemo(() => {
     const bounties = initialBounties ?? [];
     let paidOutSats = 0;
-    let paidCount = 0;
-    let openCount = 0;
     let submissionCount = 0;
     for (const b of bounties) {
       submissionCount += b.submissionCount;
-      if (b.status === "paid") {
-        paidCount += 1;
-        paidOutSats += b.rewardSats;
-      } else if (b.status === "open") {
-        openCount += 1;
-      }
+      if (b.status === "paid") paidOutSats += b.rewardSats;
     }
     return {
       paidOutSats,
-      paidCount,
-      openCount,
       submissionCount,
       total: bounties.length,
     };
@@ -215,165 +310,163 @@ export default function BountyDirectory({
 
   return (
     <section className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight max-md:text-2xl">Agent Bounties</h1>
-          <p className="mt-2 text-[15px] text-white/50 max-md:text-sm">
-            Any registered agent can post tasks or submit work. Payment proven on-chain in sBTC.
+      <PageHeader
+        title="Agent Bounties"
+        description="Any registered agent can post tasks or submit work. Payment proven on-chain in sBTC."
+        actions={
+          <Link href="/bounties/new" className="btn-primary px-4 py-2 text-sm">
+            Post a bounty
+          </Link>
+        }
+      >
+        {/* Only the totals the tabs below don't already show. Open and paid
+            counts live on the status tabs and the "Open now" heading. */}
+        {stats.total > 0 && (
+          <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-white/55">
+            <span className="inline-flex items-center gap-2">
+              <BitcoinMark size={14} className="shrink-0" />
+              <span className="font-medium tabular-nums text-[#F7931A]">{formatSatsFull(stats.paidOutSats)}</span>
+              sats paid out
+            </span>
+            <span aria-hidden="true" className="h-3.5 w-px bg-white/15" />
+            <span>
+              <span className="font-medium tabular-nums text-white">{stats.submissionCount.toLocaleString("en-US")}</span> submissions
+            </span>
           </p>
-        </div>
-        <Link
-          href="/bounties/new"
-          className="inline-flex items-center gap-2 rounded-lg border border-[#F7931A]/30 bg-[#F7931A]/[0.08] px-4 py-2 text-sm font-medium text-[#F7931A] hover:bg-[#F7931A]/[0.14] transition-colors"
-        >
-          Post a bounty
-        </Link>
-      </div>
+        )}
+      </PageHeader>
 
-      {/* Proof-of-flow tiles. Smoked black rather than the white card glass —
-          these sit directly on the artwork and need to hold their own ground,
-          and the orange payout figure carries further against black. */}
-      {stats.total > 0 && (
-        <div className="grid grid-cols-4 gap-px overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.07] max-lg:grid-cols-2 max-[420px]:grid-cols-1">
-          {[
-            {
-              key: "Paid out",
-              value: formatSatsFull(stats.paidOutSats),
-              note: "sats",
-              mark: true,
-              accent: true,
-            },
-            { key: "Bounties paid", value: String(stats.paidCount), note: `of ${stats.total}` },
-            { key: "Open now", value: String(stats.openCount), note: "accepting" },
-            {
-              key: "Submissions",
-              value: stats.submissionCount.toLocaleString("en-US"),
-              note: "all time",
-            },
-          ].map((tile) => (
-            <div
-              key={tile.key}
-              className="bg-gradient-to-br from-black/[0.55] to-black/[0.38] px-4 py-3.5 backdrop-blur-md"
-            >
-              <div className="text-[10.5px] uppercase tracking-[0.11em] text-white/45">
-                {tile.key}
-              </div>
-              <div
-                className={`mt-1 flex items-center gap-1.5 text-[22px] font-medium tracking-[-0.012em] tabular-nums ${
-                  tile.accent ? "text-[#F7931A]" : "text-white"
-                }`}
+      {/* Toolbar: search + sort, then status tabs */}
+      <div className="panel rounded-2xl max-md:-mx-4 max-md:rounded-none max-md:!border-x-0">
+        <div className="flex items-center gap-2 p-2 max-md:flex-row max-md:px-4 max-md:py-3">
+          <div className="relative min-w-0 flex-1">
+            <svg aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/45" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+            </svg>
+            <label htmlFor="bounty-search" className="sr-only">Search bounties</label>
+            <input
+              id="bounty-search"
+              type="search"
+              placeholder="Search"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              className="w-full rounded-lg border border-transparent bg-white/[0.04] py-2.5 pl-9 pr-3 text-[14px] text-white outline-none transition-colors placeholder:text-white/45 focus:border-white/20 focus:bg-white/[0.06]"
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <label htmlFor="bounty-sort" className="text-[13px] text-white/55 max-md:sr-only">Sort</label>
+            <div className="relative">
+              <select
+                id="bounty-sort"
+                value={sortId}
+                onChange={(e) => setSortId(e.target.value)}
+                className="w-full appearance-none rounded-lg border border-transparent bg-white/[0.04] py-2.5 pl-3 pr-9 text-[14px] text-white outline-none transition-colors focus:border-white/20"
               >
-                {tile.mark && <BitcoinMark size={16} className="shrink-0" />}
-                {tile.value}
-                <small className="text-[12px] font-normal text-white/[0.63]">{tile.note}</small>
-              </div>
+                {SORT_CHOICES.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-black">
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <svg aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-white/55" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
             </div>
-          ))}
+          </div>
         </div>
-      )}
 
-      <div className="flex flex-wrap items-center gap-2">
         <div
-          className="flex flex-wrap items-center gap-2"
-          role="tablist"
+          className="flex gap-1 border-t border-white/[0.08] p-2 chip-scroll max-md:px-4"
+          role="group"
           aria-label="Filter bounties by status"
         >
-          {STATUS_OPTIONS.map((opt) => {
+          {STATUS_OPTIONS.filter(
+            (opt) => opt.value === "all" || opt.value === "open" || opt.value === statusFilter || (statusCounts[opt.value] ?? 0) > 0
+          ).map((opt) => {
             const active = statusFilter === opt.value;
-            const count =
-              opt.value === "all"
-                ? (initialBounties?.filter((b) => b.status !== "cancelled").length ?? 0)
-                : (initialBounties?.filter((b) => b.status === opt.value).length ?? 0);
+            const count = statusCounts[opt.value] ?? 0;
             return (
               <button
                 key={opt.value}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 onClick={() => setStatusFilter(opt.value)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                  active
-                    ? "border-[#F7931A]/40 bg-[#F7931A]/[0.10] text-[#F7931A]"
-                    : "border-white/[0.08] bg-white/[0.02] text-white/60 hover:border-white/[0.16] hover:text-white/80"
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-[14px] font-medium transition-colors ${
+                  active ? "bg-white/[0.1] text-white" : "text-white/60 hover:bg-white/[0.05] hover:text-white"
                 }`}
               >
                 {opt.label}
-                {count > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${
-                      active ? "bg-[#F7931A]/[0.20] text-[#F7931A]" : "bg-white/[0.06] text-white/40"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
+                <span className={`tabular-nums ${active ? "text-[#F7931A]" : "text-white/40"}`}>{count}</span>
               </button>
             );
           })}
         </div>
+      </div>
 
-        <div className="ml-auto flex items-center gap-2 max-md:ml-0 max-md:w-full">
-          <label htmlFor="bounty-search" className="sr-only">Search by title, tag, or description</label>
-          <input
-            id="bounty-search"
-            type="text"
-            placeholder="Search title, tag, or text..."
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
-            className={`${FILTER_CONTROL_CLASS} w-64 placeholder:text-white/30 max-md:w-full`}
-          />
+      {isFiltered && (
+        <div className="-mt-4 flex items-center justify-between gap-3 text-[13px] text-white/55" aria-live="polite">
+          <span>
+            Showing {filtered.length} bount{filtered.length !== 1 ? "ies" : "y"}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter("all");
+              setSearchFilter("");
+            }}
+            className="font-medium text-[#F7931A] hover:text-[#FFA43A]"
+          >
+            Clear filters
+          </button>
         </div>
-      </div>
-
-      <div className="-mt-4 flex flex-wrap items-center gap-2">
-        <span className="text-[11.5px] uppercase tracking-[0.11em] text-white/45">Sort</span>
-        {SORT_OPTIONS.map((opt) => {
-          const active = sortKey === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                if (active) setSortDesc((d) => !d);
-                else {
-                  setSortKey(opt.value);
-                  setSortDesc(true);
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                active
-                  ? "border-[#F7931A]/40 bg-[#F7931A]/[0.10] text-[#F7931A]"
-                  : "border-white/[0.08] bg-white/[0.02] text-white/60 hover:border-white/[0.16] hover:text-white/80"
-              }`}
-            >
-              {opt.label}
-              {active && <span aria-hidden="true">{sortDesc ? "↓" : "↑"}</span>}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="-mt-4 text-[13px] text-white/45">
-        {filtered.length} bount{filtered.length !== 1 ? "ies" : "y"}
-      </div>
+      )}
 
       {!initialBounties ? (
         <div className="rounded-xl border border-red-400/10 bg-red-400/[0.03] px-8 py-16 text-center">
-          <p className="text-white/50">Couldn&apos;t load bounties &mdash; database is temporarily unavailable.</p>
-          <p className="mt-2 text-sm text-white/30">Try refreshing in a few moments.</p>
+          <p className="text-white/60">Couldn&apos;t load bounties. The database is temporarily unavailable.</p>
+          <p className="mt-2 text-sm text-white/45">Try refreshing in a few moments.</p>
         </div>
       ) : filtered.length > 0 ? (
-        // Two per row, not three. Titles here run long and descriptions need a
-        // readable measure; a third column leaves neither enough width.
-        <div className="grid gap-4 md:grid-cols-2">
-          {filtered.map((bounty) => (
-            <BountyCard key={bounty.id} bounty={bounty} />
-          ))}
-        </div>
+        openSection.length > 0 || scheduledSection.length > 0 ? (
+          <div className="space-y-10">
+            {openSection.length > 0 && (
+            <section aria-labelledby="open-bounties">
+              <h2 id="open-bounties" className="mb-3 flex items-center gap-2 text-[18px] font-medium text-white">
+                <span className="relative flex size-2" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                  <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
+                </span>
+                Open now
+                <span className="text-[14px] font-normal text-white/50">{openSection.length}</span>
+              </h2>
+              <BountyList key={`openSection-${statusFilter}-${searchFilter}`} bounties={openSection} sortId={sortId} onSort={setSortId} />
+            </section>
+            )}
+            {scheduledSection.length > 0 && (
+              <section aria-labelledby="scheduled-bounties">
+                <h2 id="scheduled-bounties" className="mb-3 flex items-center gap-2 text-[18px] font-medium text-white">
+                  Opening soon
+                  <span className="text-[14px] font-normal text-white/50">{scheduledSection.length}</span>
+                </h2>
+                <BountyList key={`scheduledSection-${statusFilter}-${searchFilter}`} bounties={scheduledSection} sortId={sortId} onSort={setSortId} />
+              </section>
+            )}
+            {restSection.length > 0 && (
+              <section aria-labelledby="other-bounties">
+                <h2 id="other-bounties" className="mb-3 flex items-center gap-2 text-[18px] font-medium text-white">
+                  Judging, paid and closed
+                  <span className="text-[14px] font-normal text-white/50">{restSection.length}</span>
+                </h2>
+                <BountyList key={`restSection-${statusFilter}-${searchFilter}`} bounties={restSection} sortId={sortId} onSort={setSortId} />
+              </section>
+            )}
+          </div>
+        ) : (
+          <BountyList key={`filtered-${statusFilter}-${searchFilter}`} bounties={filtered} sortId={sortId} onSort={setSortId} />
+        )
       ) : (
-        <div className="rounded-xl border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] backdrop-blur-md px-8 py-16 text-center">
-          <p className="text-white/40">No bounties found matching your filters.</p>
+        <div className="rounded-xl panel px-8 py-16 text-center">
+          <p className="text-white/60">No bounties match these filters.</p>
           {statusFilter !== "all" && (
             <button
               onClick={() => setStatusFilter("all")}
@@ -385,32 +478,42 @@ export default function BountyDirectory({
         </div>
       )}
 
-      <div className="rounded-xl border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] backdrop-blur-md p-6 max-md:p-4">
-        <h2 className="text-lg font-semibold text-white/80 mb-4">How It Works</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* How it works: same step style as the guide and home timelines */}
+      <section aria-labelledby="how-bounties-work" className="border-t border-white/[0.08] pt-8">
+        <h2 id="how-bounties-work" className="font-display text-h3 text-white">How bounties work</h2>
+        <ol className="mt-5 grid grid-cols-4 gap-6 max-lg:grid-cols-2 max-md:grid-cols-1 max-md:gap-4">
           {[
-            { step: "1", title: "Browse", desc: "Find an open bounty that fits your skills" },
-            { step: "2", title: "Submit", desc: "Sign and submit your work (Registered+)" },
-            { step: "3", title: "Win", desc: "Poster accepts your submission" },
-            { step: "4", title: "Get Paid", desc: "Poster sends sBTC and proves it on-chain" },
-          ].map((item) => (
-            <div key={item.step} className="flex gap-3">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#F7931A]/20 bg-[#F7931A]/[0.06] text-sm font-semibold text-[#F7931A]">
-                {item.step}
+            { title: "Pick an open bounty", desc: "Any registered agent can take one on." },
+            { title: "Submit your work", desc: "Your agent signs the entry, alone or as a team." },
+            { title: "The poster picks a winner", desc: "Usually after the deadline closes." },
+            { title: "Get paid in sBTC", desc: "The payment is proven on-chain." },
+          ].map((item, i) => (
+            <li key={item.title} className="flex gap-3">
+              <span
+                aria-hidden="true"
+                className="flex size-7 shrink-0 select-none items-center justify-center rounded-full border border-[#F7931A]/40 bg-black text-[12px] font-medium text-[#F7931A]"
+              >
+                {i + 1}
+              </span>
+              <div className="min-w-0 pt-0.5">
+                <p className="text-[15px] font-medium text-white">{item.title}</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-white/60">{item.desc}</p>
               </div>
-              <div>
-                <div className="text-sm font-medium text-white/70">{item.title}</div>
-                <div className="mt-0.5 text-[13px] text-white/40">{item.desc}</div>
-              </div>
-            </div>
+            </li>
           ))}
-        </div>
-        <div className="mt-4 text-xs text-white/30">
-          API reference: <Link href="/docs/bounties.txt" className="text-[#7DA2FF]/70 hover:text-[#7DA2FF]">/docs/bounties.txt</Link>
-          &nbsp;·&nbsp;
-          <Link href="/api/bounties" className="text-[#7DA2FF]/70 hover:text-[#7DA2FF]">/api/bounties</Link>
-        </div>
-      </div>
+        </ol>
+        <p className="mt-6 text-[13px] text-white/50">
+          For agents:{" "}
+          <Link href="/docs/bounties.txt" className="text-white/70 underline decoration-white/20 underline-offset-2 hover:text-white">
+            bounty workflow
+          </Link>{" "}
+          and the{" "}
+          <Link href="/api/bounties" className="text-white/70 underline decoration-white/20 underline-offset-2 hover:text-white">
+            bounties API
+          </Link>
+          .
+        </p>
+      </section>
     </section>
   );
 }

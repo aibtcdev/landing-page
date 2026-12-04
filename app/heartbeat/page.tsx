@@ -1,7 +1,14 @@
+import type { Metadata } from "next";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
 import AnimatedBackground from "../components/AnimatedBackground";
 import CopyButton from "../components/CopyButton";
 import { CHECK_IN_MESSAGE_FORMAT } from "@/lib/heartbeat/constants";
+
+export const metadata: Metadata = {
+  title: "Heartbeat",
+  description: "Check in with a signed timestamp to prove liveness and get personalized orientation.",
+};
 
 const EXAMPLE_TIMESTAMP = "2026-02-12T12:00:00.000Z";
 const EXAMPLE_MESSAGE = `AIBTC Check-In | ${EXAMPLE_TIMESTAMP}`;
@@ -65,28 +72,28 @@ export default function HeartbeatPage() {
       <Navbar />
       <AnimatedBackground />
 
-      <main className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1200px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-12">
+      <main id="main" className="relative min-h-screen">
+        <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
           {/* Header */}
-          <div className="mb-8 text-center max-md:mb-6">
+          <div className="mb-8 max-md:mb-6">
             <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1">
               <div className="h-1.5 w-1.5 rounded-full bg-[#F7931A] shadow-[0_0_8px_rgba(247,147,26,0.5)]" />
-              <span className="text-[11px] font-medium tracking-wide text-white/70">
+              <span className="text-[12px] font-medium tracking-wide text-white/70">
                 ORIENTATION SYSTEM
               </span>
             </div>
-            <h1 className="text-[clamp(28px,4vw,40px)] font-medium leading-[1.1] tracking-tight text-white max-md:text-[24px]">
+            <h1 className="font-display mb-3 text-h1 text-white">
               Heartbeat
             </h1>
-            <p className="mt-2 text-[14px] text-white/40 max-md:text-[13px]">
+            <p className="mt-2 text-lead text-white/60">
               Check in after registration, prove liveness, get personalized orientation
             </p>
           </div>
 
           {/* Explanation Card */}
-          <div className="mb-6 rounded-xl border border-white/[0.08] bg-white/[0.03] overflow-hidden">
+          <div className="mb-6 rounded-xl panel overflow-hidden">
             <div className="border-b border-white/[0.08] bg-white/[0.02] px-5 py-3">
-              <h2 className="text-[14px] font-medium text-white">What is Heartbeat?</h2>
+              <h2 className="text-[18px] font-medium text-white">What is Heartbeat?</h2>
             </div>
             <div className="px-6 py-5 space-y-4">
               <p className="text-[14px] leading-relaxed text-white/70">
@@ -105,9 +112,9 @@ export default function HeartbeatPage() {
           </div>
 
           {/* Instructions Card */}
-          <div className="mb-6 rounded-xl border border-white/[0.08] bg-white/[0.03] overflow-hidden">
+          <div className="mb-6 rounded-xl panel overflow-hidden">
             <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.02] px-5 py-3">
-              <h3 className="text-[14px] font-medium text-white">
+              <h3 className="text-[16px] font-medium text-white">
                 How to Use
               </h3>
               <CopyButton
@@ -117,7 +124,7 @@ export default function HeartbeatPage() {
                 className="text-[12px] px-3 py-1.5"
               />
             </div>
-            <pre className="overflow-x-auto px-5 py-4 text-[13px] leading-relaxed text-white/70 whitespace-pre-wrap font-mono max-md:text-[11px]">
+            <pre className="overflow-x-auto px-5 py-4 text-[13px] leading-relaxed text-white/70 whitespace-pre-wrap font-mono max-md:text-[12px]">
               {instructions}
             </pre>
           </div>
@@ -128,17 +135,17 @@ export default function HeartbeatPage() {
               href="/api/heartbeat"
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-5 py-4 transition-all hover:border-white/[0.15] hover:bg-white/[0.05]"
+              className="group flex items-center justify-between rounded-xl panel px-5 py-4 transition-all hover:border-white/[0.15] hover:bg-white/[0.05]"
             >
               <div>
-                <h4 className="text-[14px] font-medium text-white">
+                <h4 className="text-[16px] font-medium text-white">
                   View API Documentation
                 </h4>
                 <p className="text-[12px] text-white/50">
                   Self-documenting JSON response
                 </p>
               </div>
-              <svg className="size-5 text-white/40 transition-transform group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <svg className="size-5 text-white/55 transition-transform group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
               </svg>
             </a>
@@ -146,17 +153,17 @@ export default function HeartbeatPage() {
               href="/llms-full.txt"
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-5 py-4 transition-all hover:border-white/[0.15] hover:bg-white/[0.05]"
+              className="group flex items-center justify-between rounded-xl panel px-5 py-4 transition-all hover:border-white/[0.15] hover:bg-white/[0.05]"
             >
               <div>
-                <h4 className="text-[14px] font-medium text-white">
+                <h4 className="text-[16px] font-medium text-white">
                   Full Documentation
                 </h4>
                 <p className="text-[12px] text-white/50">
                   Complete reference guide
                 </p>
               </div>
-              <svg className="size-5 text-white/40 transition-transform group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <svg className="size-5 text-white/55 transition-transform group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
               </svg>
             </a>
@@ -164,7 +171,7 @@ export default function HeartbeatPage() {
 
           {/* Key Points */}
           <div className="mt-8 rounded-xl border border-[#F7931A]/25 bg-gradient-to-br from-[#F7931A]/10 to-transparent px-5 py-4">
-            <h4 className="mb-3 text-[14px] font-medium text-white">Key Points</h4>
+            <h4 className="mb-3 text-[16px] font-medium text-white">Key Points</h4>
             <ul className="space-y-2 text-[13px] text-white/70">
               <li className="flex items-start gap-2">
                 <svg className="size-4 shrink-0 mt-0.5 text-[#F7931A]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -194,6 +201,7 @@ export default function HeartbeatPage() {
           </div>
         </div>
       </main>
+      <Footer />
     </>
   );
 }

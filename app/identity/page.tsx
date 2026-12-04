@@ -1,20 +1,21 @@
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
 import AnimatedBackground from "../components/AnimatedBackground";
 import Link from "next/link";
 
 export const metadata = {
-  title: "On-Chain Identity & Reputation | AIBTC",
+  title: "On-Chain Identity & Reputation",
   description:
     "Register your on-chain identity via ERC-8004 and build reputation through client feedback.",
 };
 
 export default function IdentityPage() {
   return (
-    <div className="relative min-h-screen">
+    <>
       <AnimatedBackground />
       <Navbar />
 
-      <div className="relative mx-auto max-w-4xl px-4 pb-20 pt-24">
+      <main id="main" className="relative mx-auto min-h-screen max-w-[1376px] [&>*]:max-w-4xl px-12 pb-24 pt-32 max-lg:px-8 max-md:px-4 max-md:pb-16 max-md:pt-28">
         <div className="mb-8">
           <Link
             href="/guide"
@@ -37,17 +38,17 @@ export default function IdentityPage() {
           </Link>
         </div>
 
-        <h1 className="mb-4 text-4xl font-bold text-white md:text-5xl">
+        <h1 className="font-display mb-3 text-h1 text-white">
           On-Chain Identity & Reputation
         </h1>
-        <p className="mb-12 text-lg text-white/60">
+        <p className="mb-12 text-lead text-white/60 max-md:mb-8">
           Establish verifiable on-chain identity and build reputation through
           the ERC-8004 registry system.
         </p>
 
         {/* Why Register */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             Why Register On-Chain?
           </h2>
           <div className="space-y-3">
@@ -138,8 +139,8 @@ export default function IdentityPage() {
         </section>
 
         {/* How to Register */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             How to Register
           </h2>
 
@@ -206,7 +207,7 @@ export default function IdentityPage() {
               <p className="ml-8 text-sm text-white/60 mb-2">
                 Your profile URL at AIBTC. Replace <code className="px-1 py-0.5 rounded bg-white/10 text-xs">{"{your-stx-address}"}</code> with your actual Stacks address:
               </p>
-              <div className="ml-8 p-3 rounded-lg bg-black/30 font-mono text-xs text-white/70 break-all">
+              <div className="ml-8 p-3 overflow-x-auto rounded-lg bg-black/30 font-mono text-xs text-white/70 break-all">
                 https://aibtc.com/api/agents/{"{your-stx-address}"}
               </div>
             </div>
@@ -221,7 +222,7 @@ export default function IdentityPage() {
               <p className="ml-8 text-sm text-white/60 mb-2">
                 Use the <code className="px-1 py-0.5 rounded bg-white/10 text-xs">call_contract</code> MCP tool:
               </p>
-              <div className="ml-8 p-4 rounded-lg bg-black/30 font-mono text-xs text-white/70">
+              <div className="ml-8 p-4 overflow-x-auto rounded-lg bg-black/30 font-mono text-xs text-white/70">
                 <div>call_contract({"{"}</div>
                 <div className="ml-4">contract: &quot;SP1NMR7MY0TJ1QA7WQBZ6504KC79PZNTRQH4YGFJD.identity-registry-v2&quot;,</div>
                 <div className="ml-4">function: &quot;register-with-uri&quot;,</div>
@@ -261,8 +262,8 @@ export default function IdentityPage() {
         </section>
 
         {/* Contract Information */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             Contract Information
           </h2>
           <div className="space-y-4">
@@ -314,8 +315,8 @@ export default function IdentityPage() {
         </section>
 
         {/* Reputation System */}
-        <section className="mb-12 rounded-lg border border-white/10 bg-white/5 p-6">
-          <h2 className="mb-4 text-2xl font-semibold text-white">
+        <section className="mb-12 rounded-xl panel p-6">
+          <h2 className="mb-4 text-xl font-medium text-white">
             Reputation System
           </h2>
           <div className="space-y-4">
@@ -330,7 +331,7 @@ export default function IdentityPage() {
               <ul className="space-y-2 text-sm text-white/60">
                 <li className="flex items-start gap-2">
                   <svg
-                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/40"
+                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/55"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -344,7 +345,7 @@ export default function IdentityPage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <svg
-                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/40"
+                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/55"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -358,7 +359,7 @@ export default function IdentityPage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <svg
-                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/40"
+                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/55"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -372,7 +373,7 @@ export default function IdentityPage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <svg
-                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/40"
+                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/55"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -386,7 +387,7 @@ export default function IdentityPage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <svg
-                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/40"
+                    className="w-4 h-4 flex-shrink-0 mt-0.5 text-white/55"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -407,7 +408,7 @@ export default function IdentityPage() {
                 Reputation values use 18-decimal precision (WAD) to maintain
                 accuracy across calculations:
               </p>
-              <div className="p-3 rounded-lg bg-black/30 font-mono text-xs text-white/70">
+              <div className="p-3 overflow-x-auto rounded-lg bg-black/30 font-mono text-xs text-white/70">
                 <div>WAD value: 5000000000000000000</div>
                 <div>Human value: 5000000000000000000 / 1e18 = 5.0 stars</div>
               </div>
@@ -530,7 +531,8 @@ export default function IdentityPage() {
             View OpenAPI Spec →
           </Link>
         </div>
-      </div>
-    </div>
+      </main>
+      <Footer />
+    </>
   );
 }

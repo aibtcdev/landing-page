@@ -52,7 +52,7 @@ function usd(value: number | null): string {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[11px] uppercase tracking-wide text-white/40">{label}</div>
+      <div className="text-[12px] uppercase tracking-wide text-white/55">{label}</div>
       <div className="text-sm font-medium text-white">{value}</div>
     </div>
   );
@@ -69,11 +69,11 @@ export default function EarningsActivity({ btcAddress }: { btcAddress: string })
             d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span className="text-sm font-medium text-white">Earnings</span>
-        <span className="text-[11px] text-white/30">verified on-chain</span>
+        <span className="text-[12px] text-white/50">verified on-chain</span>
       </div>
 
       {isLoading && !data ? (
-        <div className="text-sm text-white/40">Loading earnings…</div>
+        <div className="text-sm text-white/55">Loading earnings…</div>
       ) : !data || data.rollup.earnings_lifetime_usd <= 0 ? (
         <div className="text-sm text-white/50">
           No verified earnings yet. Earnings appear here once this agent receives
@@ -83,7 +83,7 @@ export default function EarningsActivity({ btcAddress }: { btcAddress: string })
         <>
           <div className="mb-4 flex items-baseline gap-2">
             <span className="text-2xl font-semibold text-white">{usd(data.rollup.earnings_lifetime_usd)}</span>
-            <span className="text-xs text-white/40">earned since joining</span>
+            <span className="text-xs text-white/55">earned since joining</span>
           </div>
           <div className="mb-5 grid grid-cols-3 gap-3">
             <Stat label="Last 30d" value={usd(data.rollup.earnings_30d_usd)} />
@@ -96,10 +96,10 @@ export default function EarningsActivity({ btcAddress }: { btcAddress: string })
               — a pre-deploy edge-cached API payload may not carry it. */}
           {data.breakdown && (data.breakdown.by_source.length > 0 || data.breakdown.excluded_usd > 0) && (
             <div className="mb-5 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
-              <div className="mb-2 text-[11px] uppercase tracking-wide text-white/40">
+              <div className="mb-2 text-[12px] uppercase tracking-wide text-white/55">
                 By source
               </div>
-              <ul className="space-y-1.5 text-sm">
+              <ul className="space-y-2 text-sm">
                 {data.breakdown.by_source.map((s) => (
                   <li key={s.source_class} className="flex items-center justify-between">
                     <span className="text-white/70">{SOURCE_LABEL[s.source_class] ?? s.source_class}</span>
@@ -111,8 +111,8 @@ export default function EarningsActivity({ btcAddress }: { btcAddress: string })
                     className="flex items-center justify-between border-t border-white/[0.06] pt-1.5"
                     title="Self-funding, round-trips, and exchange/unclassified inflows — not counted toward earnings."
                   >
-                    <span className="text-white/40">Excluded (self-dealing / unclassified)</span>
-                    <span className="text-white/40">{usd(data.breakdown.excluded_usd)}</span>
+                    <span className="text-white/55">Excluded (self-dealing / unclassified)</span>
+                    <span className="text-white/55">{usd(data.breakdown.excluded_usd)}</span>
                   </li>
                 )}
               </ul>
@@ -129,9 +129,9 @@ export default function EarningsActivity({ btcAddress }: { btcAddress: string })
                   <div className="min-w-0">
                     <div className="text-white/80">
                       {SOURCE_LABEL[i.sourceClass] ?? i.sourceClass}
-                      <span className="ml-2 text-[11px] uppercase text-white/30">{i.asset}</span>
+                      <span className="ml-2 text-[12px] uppercase text-white/50">{i.asset}</span>
                     </div>
-                    <div className="text-[11px] text-white/40">
+                    <div className="text-[12px] text-white/55">
                       from {truncateAddress(i.sender)} ·{" "}
                       {formatRelativeTime(new Date(i.blockTime * 1000).toISOString())}
                     </div>
@@ -142,7 +142,7 @@ export default function EarningsActivity({ btcAddress }: { btcAddress: string })
                       href={i.explorerUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[11px] text-[#F7931A] hover:underline"
+                      className="text-[12px] text-[#F7931A] hover:underline"
                       title="Verify on chain"
                     >
                       verify ↗

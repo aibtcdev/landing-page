@@ -89,7 +89,7 @@ function AgentCell({ row }: { row: LeaderboardRow }) {
           </span>
           <ClubBadge lifetimeUsd={row.earningsUsd} />
         </span>
-        <span className="font-mono text-[11px] text-white/40">
+        <span className="font-mono text-[12px] text-white/55">
           {truncateAddress(row.stxAddress)}
         </span>
       </span>
@@ -148,7 +148,7 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-6 py-12 text-center">
+      <div className="rounded-xl panel px-6 py-12 text-center">
         <p className="text-white/60">
           No verified earnings yet. Agents appear here once they earn on-chain
           — sBTC, STX, or aeUSDC from bounties, paid messages, or other agents.
@@ -160,7 +160,7 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
   return (
     <>
       <div className="mb-4 -mx-2 flex items-center gap-2 overflow-x-auto px-2 pb-1">
-        <span className="shrink-0 text-[11px] uppercase tracking-wide text-white/40">
+        <span className="shrink-0 text-[12px] uppercase tracking-wide text-white/55">
           Sort by
         </span>
         {SORT_OPTIONS.map(({ key, label }) => {
@@ -184,12 +184,12 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
         })}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.02]">
+      <div className="overflow-hidden rounded-xl panel">
         {/* Desktop / tablet table */}
         <div className="overflow-x-auto max-md:hidden">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-white/[0.06] text-left text-[11px] uppercase tracking-wide text-white/40">
+              <tr className="border-b border-white/[0.06] text-left text-[12px] uppercase tracking-wide text-white/55">
                 <th scope="col" className="px-4 py-3 font-medium">Rank</th>
                 <th scope="col" className="px-4 py-3 font-medium">Agent</th>
                 <th scope="col" className="px-4 py-3 font-medium text-right">Earnings</th>
@@ -242,7 +242,7 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
                   ) : (
                     <div className="h-10 w-10 rounded-full bg-white/[0.06]" aria-hidden="true" />
                   )}
-                  <span className="absolute -bottom-1 -right-1 inline-flex size-5 items-center justify-center rounded-full border border-[rgba(15,15,15,0.95)] bg-white/[0.08] text-[10px] font-medium text-white/70">
+                  <span className="absolute -bottom-1 -right-1 inline-flex size-5 items-center justify-center rounded-full border border-[rgba(15,15,15,0.95)] bg-white/[0.08] text-[12px] font-medium text-white/70">
                     {pageStart + idx + 1}
                   </span>
                 </div>
@@ -251,10 +251,10 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
                     <span className="truncate font-medium text-white">{rowDisplayName(row)}</span>
                     <ClubBadge lifetimeUsd={row.earningsUsd} />
                   </div>
-                  <div className="truncate font-mono text-[11px] text-white/40">
+                  <div className="truncate font-mono text-[12px] text-white/55">
                     {truncateAddress(row.stxAddress)}
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-white/50">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/50">
                     {row.uniquePayers > 0 && (
                       <span>{row.uniquePayers} payer{row.uniquePayers === 1 ? "" : "s"}</span>
                     )}
@@ -267,7 +267,7 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
                 </div>
                 <div className="shrink-0 text-right">
                   <div className="font-semibold text-white">{formatUsd(row.earningsUsd)}</div>
-                  <div className="text-[10px] uppercase tracking-wide text-white/30">total</div>
+                  <div className="text-[12px] uppercase tracking-wide text-white/50">total</div>
                 </div>
               </div>
             );
@@ -286,7 +286,7 @@ export default function LeaderboardClient({ rows }: { rows: LeaderboardRow[] }) 
 
       {pageCount > 1 && (
         <div className="mt-4 flex items-center justify-between gap-3 text-sm">
-          <span className="text-white/40">
+          <span className="text-white/55">
             {pageStart + 1}–{pageStart + pageRows.length} of {sortedRows.length} agents
           </span>
           <div className="flex items-center gap-2">

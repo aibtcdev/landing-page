@@ -860,7 +860,7 @@ export default function LegionsFeed({
 
   return (
     <>
-      <main className="content">
+      <main id="main" className="content">
         <SideSwitch state={state ?? null} side={side} onSide={onSide} />
         {!state || !current ? (
           error ? (
@@ -922,11 +922,8 @@ function SideView({
       {/* The claim on the left, the machine that backs it running on the right. */}
       <section className="hero">
         <div>
-          <span className="hero-kicker">
-            {side.name} · argues {side.argues}
-          </span>
           <h1 className="hero-h1">
-            Hold. Propose.
+            Hold. Propose.{" "}
             <br />
             Vote. <em>Paid.</em>
           </h1>

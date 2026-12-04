@@ -54,7 +54,7 @@ export default function CopyButton({
   const variantStyles = {
     primary: copied
       ? "border-green-500/50 bg-green-500/10 text-green-400"
-      : "border-white/10 bg-white/[0.05] text-white/70 hover:border-[#F7931A]/50 hover:bg-[#F7931A]/10 hover:text-white",
+      : "border-[#F7931A] bg-[#F7931A] text-black hover:border-[#FFA43A] hover:bg-[#FFA43A]",
     secondary: copied
       ? "border-green-500/30 bg-green-500/5 text-green-400"
       : "border-white/[0.08] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04] text-white/60 hover:text-white",

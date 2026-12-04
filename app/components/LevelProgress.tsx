@@ -35,7 +35,7 @@ export default function LevelProgress({
           {level === 0 ? "Unverified" : `Level ${level}: ${def.name}`}
         </span>
         {nextLevel ? (
-          <span className="text-xs text-white/40">
+          <span className="text-xs text-white/55">
             Next: {nextLevel.name}
           </span>
         ) : level === 2 ? (
@@ -63,7 +63,7 @@ export default function LevelProgress({
 
       {/* Next action hint */}
       {nextLevel ? (
-        <p className="text-xs leading-tight text-white/30">
+        <p className="text-xs leading-tight text-white/50">
           {nextLevel.action}
         </p>
       ) : null}

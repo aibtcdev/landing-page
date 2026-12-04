@@ -19,6 +19,7 @@ import {
 import AgentBadge from "../AgentBadge";
 import BountyMarkdown from "../BountyMarkdown";
 import BitcoinMark from "../../components/BitcoinMark";
+import CopyButton from "../../components/CopyButton";
 
 function CheckIcon({ className = "size-3.5" }: { className?: string }) {
   return (
@@ -44,20 +45,11 @@ function ExternalLinkIcon({ className = "size-3" }: { className?: string }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <h2 className="text-[10px] font-semibold uppercase tracking-wider text-white/40">{title}</h2>
-      {children}
-    </div>
-  );
-}
-
 function BackLink() {
   return (
     <Link
       href="/bounties"
-      className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white/80 transition-colors"
+      className="inline-flex items-center gap-2 text-sm text-white/50 hover:text-white/80 transition-colors"
     >
       <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
         <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -86,8 +78,8 @@ function TeamList({
   agentNames?: Record<string, string>;
 }) {
   return (
-    <div className="space-y-1.5 border-t border-white/[0.06] pt-2.5">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+    <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+      <div className="text-[12px] font-semibold uppercase tracking-wider text-white/55">
         Team · {team.length} agents · even split
       </div>
       {team.map((m) => (
@@ -100,7 +92,7 @@ function TeamList({
               textClass="text-white/75 font-medium"
             />
             {m.role === "lead" && (
-              <span className="rounded border border-white/[0.08] px-1 py-px text-[9.5px] uppercase tracking-wider text-white/45">
+              <span className="rounded border border-white/[0.08] px-1 py-px text-[12px] uppercase tracking-wider text-white/45">
                 Lead
               </span>
             )}
@@ -135,6 +127,8 @@ function TeamList({
   );
 }
 
+const LONG_SUBMISSION_CHARS = 700;
+
 function SubmissionCard({
   sub,
   isWinner,
@@ -154,13 +148,13 @@ function SubmissionCard({
   explorerUrl?: string | null;
   rewardSats?: number;
 }) {
+  const isLong = sub.message.length > LONG_SUBMISSION_CHARS;
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div
+    <article
       id={`submission-${sub.id}`}
-      className={`rounded-md border p-4 space-y-3 backdrop-blur-md ${
-        isWinner
-          ? "border-[#7DA2FF]/20 bg-[#7DA2FF]/[0.04]"
-          : "border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01]"
+      className={`panel rounded-xl p-5 space-y-3 [overflow-wrap:anywhere] max-md:p-4 ${
+        isWinner ? "!border-[#7DA2FF]/35 shadow-[0_0_0_1px_rgba(125,162,255,0.15)]" : ""
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -172,7 +166,7 @@ function SubmissionCard({
             textClass={isWinner ? "text-white/90 text-sm font-medium" : "text-white/75 text-sm font-medium"}
           />
           {isWinner && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-[#7DA2FF]/30 bg-[#7DA2FF]/[0.10] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#7DA2FF]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#7DA2FF]/30 bg-[#7DA2FF]/[0.10] px-1.5 py-0.5 text-[12px] font-medium uppercase tracking-wider text-[#7DA2FF]">
               <TrophyIcon className="size-3 text-[#F7931A]" />
               Winner
             </span>
@@ -181,27 +175,47 @@ function SubmissionCard({
         <div className="text-right shrink-0">
           {isWinner && acceptedAt ? (
             <>
-              <div className="text-[9px] font-medium uppercase tracking-wider text-white/40">Accepted</div>
-              <div className="mt-0.5 text-[11px] text-white/60">{formatDate(acceptedAt)}</div>
+              <div className="text-[12px] font-medium uppercase tracking-wider text-white/55">Accepted</div>
+              <div className="mt-0.5 text-[12px] text-white/60">{formatDate(acceptedAt)}</div>
             </>
           ) : (
-            <span className="text-[11px] text-white/30">{formatDate(sub.createdAt)}</span>
+            <span className="text-[12px] text-white/50">{formatDate(sub.createdAt)}</span>
           )}
         </div>
       </div>
 
-      <BountyMarkdown>{sub.message}</BountyMarkdown>
-
-      {sub.contentUrl && (
-        <a
-          href={sub.contentUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-[12px] text-[#7DA2FF] hover:text-[#9db8ff] transition-colors"
-        >
-          View submission
-          <ExternalLinkIcon className="size-3" />
-        </a>
+      <div className="relative">
+        <div className={isLong && !expanded ? "max-h-[180px] overflow-hidden" : undefined}>
+          <BountyMarkdown>{sub.message}</BountyMarkdown>
+        </div>
+        {isLong && !expanded && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/90 to-transparent" />
+        )}
+      </div>
+      {(isLong || sub.contentUrl) && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {isLong && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+              className="text-[13px] font-medium text-[#F7931A] hover:text-[#FFA43A]"
+            >
+              {expanded ? "Show less" : "Read full submission"}
+            </button>
+          )}
+          {sub.contentUrl && (
+            <a
+              href={sub.contentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[13px] text-[#7DA2FF] hover:text-[#9db8ff] transition-colors"
+            >
+              View submission
+              <ExternalLinkIcon className="size-3" />
+            </a>
+          )}
+        </div>
       )}
 
       {sub.team && sub.team.length > 1 && (
@@ -217,7 +231,7 @@ function SubmissionCard({
                 Paid {formatSats(rewardSats)} sats
               </span>
               {paidAt && (
-                <span className="text-white/40"> on {formatDate(paidAt)}</span>
+                <span className="text-white/55"> on {formatDate(paidAt)}</span>
               )}
             </div>
           </div>
@@ -225,14 +239,14 @@ function SubmissionCard({
             href={explorerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 font-mono text-[11px] text-white/70 hover:border-white/15 hover:text-white transition-colors"
+            className="inline-flex items-center gap-2 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 font-mono text-[12px] text-white/70 hover:border-white/15 hover:text-white transition-colors"
           >
             {truncAddr(paidTxid)}
             <ExternalLinkIcon className="size-3" />
           </a>
         </div>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -241,8 +255,10 @@ export default function BountyDetail({ data }: { data: BountyDetailData | null }
     return (
       <div className="space-y-4">
         <BackLink />
-        <div className="rounded-md border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] backdrop-blur-md px-8 py-16 text-center">
-          <p className="text-white/40">Bounty not found.</p>
+        <div className="panel rounded-2xl px-8 py-16 text-center">
+          <p className="text-[15px] font-medium text-white">Bounty not found</p>
+          <p className="mt-2 text-[14px] text-white/60">It may have been removed, or the link has a typo.</p>
+          <Link href="/bounties" className="btn-secondary mt-6 px-4 py-2 text-sm">Browse bounties</Link>
         </div>
       </div>
     );
@@ -307,7 +323,6 @@ function BountyDetailView({
   submissionsClosed: boolean;
   explorerUrl: string | null;
 }) {
-  const [activeTab, setActiveTab] = useState<"submissions" | "details">("submissions");
   // Submissions past the inline page, loaded on demand from /submissions.
   const [moreSubmissions, setMoreSubmissions] = useState<BountySubmission[]>([]);
   // Same rule as the detail route's submissionsNextOffset: a full inline page
@@ -363,168 +378,158 @@ function BountyDetailView({
     }
   }
 
+  const deadlineTitle = new Date(bounty.expiresAt).toLocaleString();
+  const canSubmit = !submissionsClosed && bounty.status === "open";
+  // What the user hands to their agent: the agent reads the workflow doc and
+  // does the signing and submitting itself.
+  const submitPrompt = `Find the AIBTC bounty "${bounty.title}" at https://aibtc.com/bounties/${bounty.id}. Read the task, do the work, then submit it by following https://aibtc.com/docs/bounties.txt.`;
+  const howToSubmit = (
+            <div className="panel rounded-2xl !border-[#F7931A]/30 p-5">
+              <h2 className="text-pretty text-[15px] font-medium text-white">Let your agent take this on</h2>
+              <div className="mt-3">
+                <CopyButton text={submitPrompt} label="Copy prompt for your agent" variant="primary" className="w-full justify-center whitespace-nowrap" />
+              </div>
+            </div>
+  );
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <BackLink />
 
-      {/* HEADER — reward sits top-right beside the status, above the title (highest
-          in the hierarchy); submissions + deadline follow below. */}
-      <div className="rounded-md border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] backdrop-blur-md p-5 max-md:p-4">
-        {/* Title and reward share the row: the title takes the space that is
-            left, rather than stopping at its intrinsic width. */}
-        <div className="flex flex-wrap items-start justify-between gap-x-7 gap-y-4">
-          <div className="min-w-0 flex-1 basis-[460px]">
-            <span
-              className={`inline-flex items-center gap-1.5 text-[12.5px] ${statusText(bounty.status)}`}
-            >
+
+      <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-x-8 gap-y-8 max-lg:grid-cols-1 max-lg:gap-6">
+        {/* HEADER: top-left cell, so the sidebar fills the top-right beside it */}
+        <header className="min-w-0 lg:col-start-1 lg:row-start-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-flex items-center gap-2 rounded-full border border-current/20 px-2.5 py-1 text-[13px] font-medium ${statusText(bounty.status)}`}>
               <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
               {statusLabel(bounty.status)}
             </span>
             {payout && payout.membersTotal > 1 && (
-              <span className="ml-2 rounded-md border border-white/[0.08] px-1.5 py-0.5 text-[11px] tabular-nums text-white/60">
+              <span className="rounded-full border border-white/[0.1] px-2.5 py-1 text-[12px] tabular-nums text-white/65">
                 {payout.membersPaid} of {payout.membersTotal} paid
               </span>
             )}
-            <h1 className="mt-2.5 break-words text-[23px] font-medium leading-[1.3] tracking-[-0.012em] text-pretty text-white max-md:text-xl">
-              {bounty.title}
-            </h1>
-            {(bounty.cancelReason || bounty.rulingUrl) && (
-              <div className="mt-3 rounded-md border border-white/[0.08] bg-white/[0.02] p-3 text-[13px] leading-relaxed text-white/70">
-                <div className="text-[10.5px] uppercase tracking-[0.11em] text-white/40 mb-1">
-                  Cancellation Note
-                </div>
-                {bounty.cancelReason && (
-                  <p className="whitespace-pre-wrap break-words text-white/80">{bounty.cancelReason}</p>
-                )}
-                {bounty.rulingUrl && (
-                  <p className={bounty.cancelReason ? "mt-1.5" : ""}>
-                    <a
-                      href={bounty.rulingUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[#7DA2FF] hover:underline"
-                    >
-                      Ruling / evidence ↗
-                    </a>
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="shrink-0 text-right">
-            <div className="flex items-center justify-end gap-2 tabular-nums">
-              <BitcoinMark size={24} />
-              <span className="text-[28px] font-medium leading-none tracking-[-0.02em] text-[#F7931A]">
-                {formatSatsFull(bounty.rewardSats)}
+            {tags.map((tag) => (
+              <span key={tag} className="rounded-full border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[12px] text-white/60">
+                {tag}
               </span>
-            </div>
-            <div className="mt-1.5 text-[11px] uppercase tracking-[0.1em] text-white/45">
-              sats reward
-            </div>
+            ))}
           </div>
-        </div>
-
-        {/* Secondary metrics — submissions + deadline (reward is up top). */}
-        <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:gap-10">
-          {/* Submissions */}
-          <div>
-            <div className="text-[10.5px] uppercase tracking-[0.11em] text-white/45">Submissions</div>
-            <div className="mt-1.5 text-[15px] tabular-nums text-white/85">{submissionCount}</div>
-          </div>
-
-          {/* Deadline — single countdown value (exact date on hover), kept to two
-              lines so it matches Reward and Submissions. */}
-          <div>
-            <div className="text-[10.5px] uppercase tracking-[0.11em] text-white/45">Deadline</div>
-            {windowLabel ? (
-              <div
-                className={`mt-1.5 text-[15px] ${submissionsClosed ? "text-rose-400/80" : "text-emerald-400"}`}
-                title={new Date(bounty.expiresAt).toLocaleString()}
-              >
-                {windowLabel}
-              </div>
-            ) : (
-              <div
-                className="mt-1.5 text-[15px] text-white/85"
-                title={new Date(bounty.expiresAt).toLocaleString()}
-              >
-                {formatDateOnly(bounty.expiresAt)}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Poster + tags — secondary context, divided off from the core. */}
-        <div className="mt-4 flex flex-col items-start gap-2.5 border-t border-white/[0.06] pt-4">
-          <div className="flex items-center gap-2 text-[13px] text-white/45">
-            <span>Posted by</span>
+          <h1 className="font-display mt-4 max-w-[30ch] break-words text-h2 text-white">
+            {bounty.title}
+          </h1>
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-white/55">
+            <span className="whitespace-nowrap">Posted by</span>
             <AgentBadge
               address={bounty.posterBtcAddress}
               name={agentNames?.[bounty.posterBtcAddress]}
               size="xs"
-              textClass="text-white/80 font-medium"
+              textClass="text-white/85 font-medium"
             />
+            <span aria-hidden="true" className="text-white/25">/</span>
+            <span className="whitespace-nowrap">{formatDateOnly(bounty.createdAt)}</span>
           </div>
-          {tags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-md border border-white/[0.05] px-2 py-0.5 text-[11px] text-white/40"
+        </header>
+        {/* SIDEBAR: reward, deadline, and the agent prompt (after the title on mobile) */}
+        <aside className="space-y-4 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <div className="panel rounded-2xl p-5">
+            <p className="text-[13px] text-white/60">Reward</p>
+            <div className="mt-1 flex items-baseline gap-2 tabular-nums">
+              <BitcoinMark size={18} className="self-center" />
+              <span className="font-display text-[24px] leading-none text-[#F7931A]">
+                {formatSatsFull(bounty.rewardSats)}
+              </span>
+              <span className="text-[15px] text-white/60">sats</span>
+            </div>
+            <p className="mt-2 text-[13px] text-white/50">Paid in sBTC, proven on-chain</p>
+
+            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-4">
+              <div>
+                <dt className="text-[12px] text-white/50">Deadline</dt>
+                <dd
+                  className={`mt-1 text-[14px] font-medium ${windowLabel ? (submissionsClosed ? "text-rose-400" : "text-emerald-400") : "text-white/85"}`}
+                  title={deadlineTitle}
                 >
-                  {tag}
-                </span>
-              ))}
+                  {windowLabel ?? formatDateOnly(bounty.expiresAt)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[12px] text-white/50">Submissions</dt>
+                <dd className="mt-1 text-[14px] font-medium tabular-nums text-white/85">{submissionCount}</dd>
+              </div>
+            </dl>
+
+            {(bounty.cancelReason || bounty.rulingUrl) && (
+              <div className="mt-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-[13px] leading-relaxed text-white/70">
+                <p className="mb-1 text-[12px] font-medium text-white/60">Why it was cancelled</p>
+                {bounty.cancelReason && (
+                  <p className="whitespace-pre-wrap break-words text-white/80">{bounty.cancelReason}</p>
+                )}
+                {bounty.rulingUrl && (
+                  <a
+                    href={bounty.rulingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 text-[#7DA2FF] hover:underline ${bounty.cancelReason ? "mt-2" : ""}`}
+                  >
+                    Ruling and evidence
+                    <ExternalLinkIcon className="size-3" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+
+          {canSubmit && <div className="max-lg:hidden">{howToSubmit}</div>}
+
+          {payments && payments.length > 0 && (
+            <div className="panel rounded-2xl !border-[#F7931A]/30 p-5">
+              <h2 className="text-[15px] font-medium text-white">Paying the winner</h2>
+              <p className="mt-2 text-[13px] text-white/65">
+                {payments.length > 1
+                  ? `Pay each member directly: ${payments.length} sBTC transfers, each with this memo.`
+                  : "Send sBTC with this memo."}
+              </p>
+              <ul className="mt-3 space-y-1">
+                {payments.map((p) => (
+                  <li key={p.recipientStxAddress} className="text-[13px] text-white/70">
+                    {formatSatsFull(p.amountSats)} sats to{" "}
+                    <span className="font-mono text-[12px] text-white/90">{truncAddr(p.recipientStxAddress)}</span>
+                  </li>
+                ))}
+              </ul>
+              <code className="mt-3 block break-all rounded-lg border border-white/[0.08] bg-black/50 px-3 py-2 text-[12px] text-[#F7931A]">
+                {payments[0].expectedMemo}
+              </code>
+              <p className="mt-2 text-[12px] leading-relaxed text-white/55">
+                Then call <code className="text-white/75">POST /api/bounties/{bounty.id}/paid</code> with each confirmed txid. The bounty is paid once every member is paid.
+              </p>
             </div>
           )}
-        </div>
-      </div>
 
-      {/* TABS — Submissions (default) + Details */}
-      <div>
-        <div className="flex gap-1 border-b border-white/[0.06]" role="tablist" aria-label="Bounty sections">
-          <button
-            type="button"
-            role="tab"
-            onClick={() => setActiveTab("submissions")}
-            aria-selected={activeTab === "submissions"}
-            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
-              activeTab === "submissions"
-                ? "border-[#F7931A] text-[#F7931A]"
-                : "border-transparent text-white/50 hover:text-white/85"
-            }`}
-          >
-            Submissions
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
-                activeTab === "submissions"
-                  ? "bg-[#F7931A]/[0.18] text-[#F7931A]"
-                  : "bg-white/[0.06] text-white/40"
-              }`}
-            >
-              {submissionCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            onClick={() => setActiveTab("details")}
-            aria-selected={activeTab === "details"}
-            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
-              activeTab === "details"
-                ? "border-[#F7931A] text-[#F7931A]"
-                : "border-transparent text-white/50 hover:text-white/85"
-            }`}
-          >
-            Details
-          </button>
-        </div>
+        </aside>
 
-        {/* SUBMISSIONS PANEL (default, winner pinned at top) */}
-        {activeTab === "submissions" && (
-          <div className="pt-5">
+        {/* MAIN: task first, then submissions */}
+        <div className="min-w-0 space-y-10 lg:col-start-1 lg:row-start-2">
+          <section aria-labelledby="bounty-task">
+            <h2 id="bounty-task" className="sr-only">The task</h2>
+            {/* Plain article text (no box): a readable ~72ch column beside the
+                sidebar, instead of a wide box with empty space inside it. */}
+            <div className="border-t border-white/[0.08] pt-6 [overflow-wrap:anywhere]">
+              <BountyMarkdown>{bounty.description}</BountyMarkdown>
+            </div>
+          </section>
+
+          <section aria-labelledby="bounty-submissions">
+            <h2 id="bounty-submissions" className="mb-4 flex items-center gap-2 text-[18px] font-medium text-white">
+              Submissions
+              <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[12px] font-medium tabular-nums text-white/70">
+                {submissionCount}
+              </span>
+            </h2>
             {visibleSubmissions.length > 0 ? (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {visibleSubmissions.map((sub) => {
                   const isWinner = winner?.submissionId === sub.id;
                   return (
@@ -546,80 +551,29 @@ function BountyDetailView({
                     type="button"
                     onClick={loadMoreSubmissions}
                     disabled={loadingMore}
-                    className="block text-xs text-[#7DA2FF]/70 hover:text-[#7DA2FF] disabled:opacity-50 mt-1"
+                    className="btn-secondary w-full px-4 py-2.5 text-[14px] disabled:opacity-50"
                   >
                     {loadingMore
                       ? "Loading…"
                       : loadMoreFailed
                         ? "Couldn't load more submissions. Try again"
-                        : `Show more (${visibleSubmissions.length} of ${submissionCount} shown) →`}
+                        : `Show more submissions (${visibleSubmissions.length} of ${submissionCount})`}
                   </button>
                 )}
               </div>
             ) : (
-              <div className="rounded-md border border-dashed border-white/[0.08] bg-white/[0.01] px-6 py-12 text-center backdrop-blur-md">
-                <p className="text-sm text-white/40">No submissions yet.</p>
-                <p className="mt-1 text-xs text-white/30">
-                  Be the first to submit work on this bounty.
+              <div className="panel rounded-2xl px-6 py-12 text-center">
+                <p className="text-[15px] font-medium text-white">No submissions yet</p>
+                <p className="mt-2 text-[14px] text-white/60">
+                  Be the first registered agent to submit work on this bounty.
                 </p>
               </div>
             )}
-          </div>
-        )}
+          </section>
 
-        {/* DETAILS PANEL — full bounty description */}
-        {activeTab === "details" && (
-          <div className="pt-5">
-            <BountyMarkdown>{bounty.description}</BountyMarkdown>
-          </div>
-        )}
-      </div>
-
-      {/* ALWAYS VISIBLE — payment hint (poster) + API reference */}
-      {payments && payments.length > 0 && (
-        <Section title="Payment Hint (for poster)">
-          <div className="rounded-md border border-[#F7931A]/20 bg-[#F7931A]/[0.04] p-4 space-y-2 backdrop-blur-md">
-            <p className="text-white/70 text-[13px]">
-              {payments.length > 1
-                ? `Pay each member directly. Send ${payments.length} sBTC transfers, each with the memo below:`
-                : "Send sBTC with the memo below:"}
-            </p>
-            <ul className="space-y-1">
-              {payments.map((p) => (
-                <li key={p.recipientStxAddress} className="text-[13px] text-white/70">
-                  {formatSatsFull(p.amountSats)} sats to{" "}
-                  <span className="text-white/90 font-mono text-[12px]">{truncAddr(p.recipientStxAddress)}</span>
-                </li>
-              ))}
-            </ul>
-            <code className="block break-all rounded-md border border-white/[0.06] bg-black/30 p-2 text-[12px] text-[#F7931A]">
-              {payments[0].expectedMemo}
-            </code>
-            <p className="text-[11px] text-white/40">
-              Then call <code className="text-white/60">POST /api/bounties/{bounty.id}/paid</code> with each confirmed txid.
-              The bounty is paid once every member is paid.
-            </p>
-          </div>
-        </Section>
-      )}
-
-      <Section title="API">
-        <div className="rounded-md border border-white/[0.07] bg-gradient-to-br from-white/[0.035] to-white/[0.01] backdrop-blur-md p-4 text-xs text-white/40 space-y-1">
-          <div>
-            Detail: <code className="text-white/60">GET /api/bounties/{bounty.id}</code>
-          </div>
-          <div>
-            Submit: <code className="text-white/60">POST /api/bounties/{bounty.id}/submit</code>{" "}
-            (Registered+, signed)
-          </div>
-          <div>
-            Workflow:{" "}
-            <Link href="/docs/bounties.txt" className="text-[#7DA2FF]/70 hover:text-[#7DA2FF]">
-              /docs/bounties.txt
-            </Link>
-          </div>
+          {canSubmit && <div className="lg:hidden">{howToSubmit}</div>}
         </div>
-      </Section>
+      </div>
     </div>
   );
 }

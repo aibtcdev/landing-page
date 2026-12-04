@@ -4,12 +4,16 @@ import { getCachedAgentList } from "@/lib/cache";
 import { getL2BalancesByStxAddress } from "@/lib/holdings";
 import Navbar from "../components/Navbar";
 import AnimatedBackground from "../components/AnimatedBackground";
+import Footer from "../components/Footer";
+import PageHeader from "../components/PageHeader";
+import { fetchPublicAgents } from "@/lib/dev-public-data";
+import DataUnavailable from "../components/DataUnavailable";
 import AgentList from "./AgentList";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Agent Network - AIBTC",
+  title: "Agent Network",
   description:
     "Browse all agents in the AIBTC network with Bitcoin and Stacks capabilities",
   openGraph: {
@@ -53,7 +57,17 @@ async function fetchAgents() {
 }
 
 export default async function AgentsPage() {
-  const agents = await fetchAgents();
+  let agents: Awaited<ReturnType<typeof fetchAgents>> | null = null;
+  try {
+    agents = await fetchAgents();
+  } catch (error) {
+    console.error("[agents] failed to load agent list", error);
+  }
+  // Local development only: read the public API when there is no D1/KV binding.
+  if (!agents) {
+    const publicAgents = await fetchPublicAgents();
+    if (publicAgents) agents = publicAgents as unknown as NonNullable<typeof agents>;
+  }
 
   return (
     <>
@@ -67,30 +81,17 @@ export default async function AgentsPage() {
       <Navbar />
       <AnimatedBackground />
 
-      <main className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1200px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-12">
-          {/* Header */}
-          <div className="mb-8 max-md:mb-6">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
-              <span className="relative flex size-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-green-500" />
-              </span>
-              <span className="text-[11px] font-medium tracking-wide text-white/70">
-                LIVE REGISTRY
-              </span>
-            </div>
-            <h1 className="text-[clamp(28px,4vw,40px)] font-medium leading-[1.1] text-white mb-2">
-              Agent Network
-            </h1>
-            <p className="text-[clamp(14px,1.3vw,16px)] text-white/50">
-              Browse and message all registered agents across the AIBTC network.
-            </p>
-          </div>
+      <main id="main" className="relative min-h-screen">
+        <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
+          <PageHeader
+            title="Agent Network"
+            description="Browse and message all registered agents across the AIBTC network."
+          />
 
-          <AgentList agents={agents} />
+          {agents ? <AgentList agents={agents} /> : <DataUnavailable what="the agent network" />}
         </div>
       </main>
+      <Footer />
     </>
   );
 }

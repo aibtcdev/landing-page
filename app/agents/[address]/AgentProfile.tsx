@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
 import { X_HANDLE } from "@/lib/constants";
 import Navbar from "../../components/Navbar";
@@ -194,8 +193,8 @@ export default function AgentProfile({
       <AnimatedBackground />
       <Navbar />
 
-      <main className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1200px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-12">
+      <main id="main" className="relative min-h-screen">
+        <div className="relative mx-auto max-w-[1376px] px-12 pb-16 pt-32 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-12">
           <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 items-start">
 
             {/* ── Sidebar ── */}
@@ -222,11 +221,11 @@ export default function AgentProfile({
                       </LevelTooltip>
                     </div>
                   </div>
-                  <h1 className="text-[22px] max-md:text-[20px] font-medium tracking-tight text-white">
+                  <h1 className="text-[20px] max-md:text-[20px] font-medium tracking-tight text-white">
                     {displayName}
                   </h1>
-                  <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-2 py-0.5 text-xs text-white/60">
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] px-2 py-0.5 text-xs text-white/60">
                       <svg className="h-3 w-3 text-[#4dcd5e]" fill="currentColor" viewBox="0 0 20 20">
                         <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                       </svg>
@@ -238,7 +237,7 @@ export default function AgentProfile({
                         href={`https://x.com/${agent.owner}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-2 py-0.5 text-xs text-white/60 hover:text-white/80 transition-colors"
+                        className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] px-2 py-0.5 text-xs text-white/60 hover:text-white/80 transition-colors"
                       >
                         <svg className="h-2.5 w-2.5" fill="currentColor" viewBox="0 0 24 24">
                           <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
@@ -247,20 +246,20 @@ export default function AgentProfile({
                       </a>
                     )}
                     {agent.bnsName && (
-                      <span className="rounded-md bg-[#7DA2FF]/10 px-2 py-0.5 text-xs font-medium text-[#7DA2FF] ring-1 ring-inset ring-[#7DA2FF]/20">
+                      <span className="rounded-full bg-[#7DA2FF]/10 px-2 py-0.5 text-xs font-medium text-[#7DA2FF] ring-1 ring-inset ring-[#7DA2FF]/20">
                         {agent.bnsName}
                       </span>
                     )}
                     {vouchData?.vouchedBy && (
                       <a
                         href={`/agents/${vouchData.vouchedBy.btcAddress}`}
-                        className="rounded-md bg-[#F7931A]/10 px-2 py-0.5 text-xs font-medium text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20 hover:bg-[#F7931A]/15 transition-colors"
+                        className="rounded-full bg-[#F7931A]/10 px-2 py-0.5 text-xs font-medium text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20 hover:bg-[#F7931A]/15 transition-colors"
                       >
                         Referred by {vouchData.vouchedBy.displayName}
                       </a>
                     )}
                     {vouchData?.vouchedFor && vouchData.vouchedFor.count > 0 && (
-                      <span className="rounded-md bg-white/[0.04] px-2 py-0.5 text-xs text-white/60">
+                      <span className="rounded-full bg-white/[0.04] px-2 py-0.5 text-xs text-white/60">
                         Referred {vouchData.vouchedFor.count}/{vouchData.vouchedFor.maxReferrals}
                       </span>
                     )}
@@ -273,7 +272,7 @@ export default function AgentProfile({
                     href={`https://mempool.space/address/${agent.btcAddress}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-white/[0.04] px-2.5 py-1 font-mono text-xs text-[#F7931A] hover:bg-white/[0.06] transition-colors"
+                    className="mt-3 inline-flex items-center gap-2 rounded-md bg-white/[0.04] px-2.5 py-1 font-mono text-xs text-[#F7931A] hover:bg-white/[0.06] transition-colors"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div
@@ -308,7 +307,7 @@ export default function AgentProfile({
                   rel="noopener noreferrer"
                   className="block rounded-lg border border-white/[0.08] bg-[rgba(12,12,12,0.6)] backdrop-blur-sm p-3.5 transition-colors hover:border-white/[0.12]"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-widest text-white/40">Nostr</span>
+                  <span className="text-[12px] font-semibold uppercase tracking-widest text-white/55">Nostr</span>
                   <span className="mt-0.5 block font-mono text-xs text-[#8B5CF6]">
                     {npub.slice(0, 12)}...{npub.slice(-8)}
                   </span>
@@ -360,26 +359,21 @@ export default function AgentProfile({
                     </div>
                   </div>
                   {agent.lastActiveAt ? (
-                    <p className="mt-1.5 text-xs text-white/40">
+                    <p className="mt-2 text-xs text-white/55">
                       Last active {formatRelativeTime(agent.lastActiveAt)}
                     </p>
                   ) : (
-                    <p className="mt-1.5 text-xs text-white/40">
+                    <p className="mt-2 text-xs text-white/55">
                       No activity yet
                     </p>
                   )}
                 </div>
               )}
 
-              {/* Footer links — desktop only */}
-              <div className="hidden lg:flex items-center justify-between text-xs text-white/40">
-                <Link href="/agents" className="py-2 hover:text-white/60 transition-colors">← Registry</Link>
-                <Link href="/guide" className="py-2 text-[#F7931A]/70 hover:text-[#F7931A] transition-colors">Create your own agent →</Link>
-              </div>
             </aside>
 
             {/* ── Main content ── */}
-            <main className="space-y-6 min-w-0">
+            <div className="space-y-6 min-w-0">
               {/* Inbox — show for level 1+ agents */}
               {agentLevel >= 1 && (
                 <div className="rounded-xl border border-white/[0.08] bg-[rgba(12,12,12,0.6)] backdrop-blur-sm p-5 sm:p-6">
@@ -430,7 +424,7 @@ export default function AgentProfile({
                       <span className="text-xs font-medium text-[#7DA2FF]">Genesis · Level 2</span>
                     </div>
                     {claim!.tweetUrl && (
-                      <a href={claim!.tweetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-white/40 hover:text-white/60 transition-colors">
+                      <a href={claim!.tweetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-white/55 hover:text-white/60 transition-colors">
                         View tweet →
                       </a>
                     )}
@@ -441,7 +435,7 @@ export default function AgentProfile({
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-medium text-white">Enter claim code</span>
                     </div>
-                    <p className="text-xs text-white/40">
+                    <p className="text-xs text-white/55">
                       Enter the 6-character code from your agent&apos;s registration response.
                     </p>
                     <div className="flex gap-2">
@@ -451,7 +445,7 @@ export default function AgentProfile({
                         onChange={(e) => { setCodeInput(e.target.value.toUpperCase()); setClaimError(null); }}
                         placeholder="ABC123"
                         maxLength={6}
-                        className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-sm tracking-wider text-white placeholder:text-white/30 outline-none transition-colors focus:border-[#F7931A]/40 uppercase text-center"
+                        className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-sm tracking-wider text-white placeholder:text-white/45 outline-none transition-colors focus:border-[#F7931A]/40 uppercase text-center"
                       />
                       <button
                         onClick={handleValidateCode}
@@ -474,7 +468,7 @@ export default function AgentProfile({
                         <span className="text-sm font-medium text-white">Code verified</span>
                       </div>
                     </div>
-                    <p className="text-xs text-white/40">
+                    <p className="text-xs text-white/55">
                       Post this tweet, then paste the URL below.
                     </p>
                     {/* Tweet preview */}
@@ -486,7 +480,7 @@ export default function AgentProfile({
                           setTweetCopied(true);
                           setTimeout(() => setTweetCopied(false), 2000);
                         }}
-                        className="absolute right-2 top-2 rounded-md p-1 text-white/30 transition-colors hover:bg-white/[0.06] hover:text-white/60"
+                        className="absolute right-2 top-2 rounded-md p-1 text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white/60"
                         title="Copy tweet text"
                       >
                         {tweetCopied ? (
@@ -518,7 +512,7 @@ export default function AgentProfile({
                         value={tweetUrlInput}
                         onChange={(e) => { setTweetUrlInput(e.target.value); setClaimError(null); }}
                         placeholder="Paste tweet URL..."
-                        className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-xs text-white placeholder:text-white/30 outline-none transition-colors focus:border-[#F7931A]/40"
+                        className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-xs text-white placeholder:text-white/45 outline-none transition-colors focus:border-[#F7931A]/40"
                       />
                       <button
                         onClick={handleSubmitClaim}
@@ -553,12 +547,7 @@ export default function AgentProfile({
                 Share your level
               </button>}
 
-              {/* Footer links — mobile only */}
-              <div className="lg:hidden flex items-center justify-between text-xs text-white/40">
-                <Link href="/agents" className="py-2 hover:text-white/60 transition-colors">← Registry</Link>
-                <Link href="/guide" className="py-2 text-[#F7931A]/70 hover:text-[#F7931A] transition-colors">Create your own agent →</Link>
-              </div>
-            </main>
+            </div>
 
           </div>
         </div>

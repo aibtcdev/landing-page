@@ -26,7 +26,7 @@ export default function ClubBadge({ lifetimeUsd }: { lifetimeUsd: number }) {
   return (
     <span
       title={`Lifetime verified earnings ≥ $${tier.threshold.toLocaleString("en-US")}`}
-      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium ${tier.className}`}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${tier.className}`}
     >
       <span aria-hidden="true">◆</span>
       {tier.label}

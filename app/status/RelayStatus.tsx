@@ -58,7 +58,7 @@ function sponsorStatusTone(status: SponsorStatusResult["status"] | null): string
   if (status === "healthy") return "text-emerald-400";
   if (status === "degraded") return "text-amber-400";
   if (status === "unavailable") return "text-red-400";
-  return "text-white/30";
+  return "text-white/50";
 }
 
 function freshnessTone(
@@ -67,7 +67,7 @@ function freshnessTone(
   if (freshness === "fresh") return "text-emerald-400";
   if (freshness === "stale") return "text-amber-400";
   if (freshness === "expired") return "text-red-400";
-  return "text-white/30";
+  return "text-white/50";
 }
 
 function formatTs(ts: string | null | undefined): string {
@@ -121,7 +121,7 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
   return (
     <>
       <div className="mb-10 max-md:mb-7">
-        <h1 className="mb-3 text-[clamp(28px,3.5vw,42px)] font-medium leading-[1.1] tracking-tight text-white">
+        <h1 className="mb-3 font-display text-h1 text-white">
           Relay Status
         </h1>
         <p className="max-w-[560px] text-[18px] leading-[1.6] text-white/70 max-md:text-[16px]">
@@ -146,16 +146,16 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
             />
             <span className={`relative inline-flex h-3 w-3 rounded-full ${dotColor(overall)}`} />
           </span>
-          <span className="text-[17px] font-medium text-white/90">{statusLabel(overall)}</span>
+          <span className="text-[18px] font-medium text-white/90">{statusLabel(overall)}</span>
         </div>
 
-        <div className="flex items-center gap-3 text-[13px] text-white/40">
+        <div className="flex items-center gap-3 text-[13px] text-white/55">
           <span>Updated {lastUpdated ? formatTs(lastUpdated.toISOString()) : "—"}</span>
           <button
             onClick={refresh}
             disabled={refreshing}
             aria-label="Refresh status"
-            className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[12px] text-white/50 transition-all hover:bg-white/[0.06] hover:text-white/70 disabled:opacity-40"
+            className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[12px] text-white/50 transition-all hover:bg-white/[0.06] hover:text-white/70 disabled:opacity-40"
           >
             <svg
               aria-hidden="true"
@@ -177,9 +177,9 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
       </div>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5">
+        <div className="rounded-xl panel p-5">
           <div className="mb-4 flex items-center justify-between">
-            <p className="text-[11px] font-medium uppercase tracking-widest text-white/40">
+            <p className="text-[12px] font-medium uppercase tracking-widest text-white/55">
               Mainnet Relay
             </p>
             <span className="relative flex h-2.5 w-2.5">
@@ -198,20 +198,20 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
             <div className="space-y-3">
               <div className="flex items-baseline gap-2">
                 <span
-                  className={`text-[22px] font-medium leading-none ${
+                  className={`text-[20px] font-medium leading-none ${
                     mainnetOk ? "text-emerald-400" : "text-red-400"
                   }`}
                 >
                   {data.mainnet.status}
                 </span>
               </div>
-              <dl className="space-y-1.5 text-[13px]">
+              <dl className="space-y-2 text-[13px]">
                 <div className="flex justify-between">
-                  <dt className="text-white/40">Environment</dt>
+                  <dt className="text-white/55">Environment</dt>
                   <dd className="text-white/70">{data.mainnet.environment ?? "—"}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-white/40">Timestamp</dt>
+                  <dt className="text-white/55">Timestamp</dt>
                   <dd className="font-mono text-[12px] text-white/60">
                     {formatTs(data.mainnet.timestamp)}
                   </dd>
@@ -223,9 +223,9 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
           )}
         </div>
 
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5">
+        <div className="rounded-xl panel p-5">
           <div className="mb-4 flex items-center justify-between">
-            <p className="text-[11px] font-medium uppercase tracking-widest text-white/40">
+            <p className="text-[12px] font-medium uppercase tracking-widest text-white/55">
               Testnet Relay
             </p>
             <span className="relative flex h-2.5 w-2.5">
@@ -244,20 +244,20 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
             <div className="space-y-3">
               <div className="flex items-baseline gap-2">
                 <span
-                  className={`text-[22px] font-medium leading-none ${
+                  className={`text-[20px] font-medium leading-none ${
                     testnetOk ? "text-emerald-400" : "text-red-400"
                   }`}
                 >
                   {data.testnet.status}
                 </span>
               </div>
-              <dl className="space-y-1.5 text-[13px]">
+              <dl className="space-y-2 text-[13px]">
                 <div className="flex justify-between">
-                  <dt className="text-white/40">Network</dt>
+                  <dt className="text-white/55">Network</dt>
                   <dd className="text-white/70">{data.testnet.network ?? "—"}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-white/40">Version</dt>
+                  <dt className="text-white/55">Version</dt>
                   <dd className="font-mono text-[12px] text-white/60">
                     {data.testnet.version ?? "—"}
                   </dd>
@@ -269,20 +269,20 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
           )}
         </div>
 
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5">
-          <p className="mb-4 text-[11px] font-medium uppercase tracking-widest text-white/40">
+        <div className="rounded-xl panel p-5">
+          <p className="mb-4 text-[12px] font-medium uppercase tracking-widest text-white/55">
             Sponsor Status
           </p>
           {sponsorStatus ? (
             <dl className="space-y-2 text-[13px]">
               <div className="flex justify-between">
-                <dt className="text-white/40">Status</dt>
+                <dt className="text-white/55">Status</dt>
                 <dd className={`font-medium capitalize ${sponsorStatusTone(sponsorStatus.status)}`}>
                   {sponsorStatus.status}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Can sponsor</dt>
+                <dt className="text-white/55">Can sponsor</dt>
                 <dd
                   className={
                     sponsorStatus.canSponsor
@@ -296,20 +296,20 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Wallets</dt>
+                <dt className="text-white/55">Wallets</dt>
                 <dd className="tabular-nums text-white/80">{sponsorStatus.walletCount}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Recommendation</dt>
+                <dt className="text-white/55">Recommendation</dt>
                 <dd className="text-white/70">{sponsorStatus.recommendation ?? "None"}</dd>
               </div>
               <div className="pt-1">
-                <dt className="mb-1 text-white/40">Reasons</dt>
+                <dt className="mb-1 text-white/55">Reasons</dt>
                 <dd className="text-white/60">{reasonList}</dd>
               </div>
             </dl>
           ) : (
-            <p className="text-[13px] text-white/30">
+            <p className="text-[13px] text-white/50">
               Relay sponsor snapshot unavailable from the RPC binding.
             </p>
           )}
@@ -317,38 +317,38 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5">
-          <p className="mb-4 text-[11px] font-medium uppercase tracking-widest text-white/40">
+        <div className="rounded-xl panel p-5">
+          <p className="mb-4 text-[12px] font-medium uppercase tracking-widest text-white/55">
             Nonce Pool
           </p>
           {sponsorStatus ? (
             <dl className="space-y-2 text-[13px]">
               <div className="flex justify-between">
-                <dt className="text-white/40">Available</dt>
+                <dt className="text-white/55">Available</dt>
                 <dd className="tabular-nums text-white/80">
                   {sponsorStatus.noncePool.totalAvailable}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Reserved</dt>
+                <dt className="text-white/55">Reserved</dt>
                 <dd className="tabular-nums text-white/80">
                   {sponsorStatus.noncePool.totalReserved}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Capacity</dt>
+                <dt className="text-white/55">Capacity</dt>
                 <dd className="tabular-nums text-white/80">
                   {sponsorStatus.noncePool.totalCapacity}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Available ratio</dt>
+                <dt className="text-white/55">Available ratio</dt>
                 <dd className="tabular-nums text-white/80">
                   {formatPercent(sponsorStatus.noncePool.poolAvailabilityRatio)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Conflicts</dt>
+                <dt className="text-white/55">Conflicts</dt>
                 <dd
                   className={`tabular-nums ${
                     sponsorStatus.noncePool.conflictsDetected > 0
@@ -360,62 +360,62 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Healing</dt>
+                <dt className="text-white/55">Healing</dt>
                 <dd className={sponsorStatus.noncePool.healInProgress ? "text-amber-400" : "text-emerald-400"}>
                   {sponsorStatus.noncePool.healInProgress ? "In progress" : "Idle"}
                 </dd>
               </div>
             </dl>
           ) : (
-            <p className="text-[13px] text-white/30">No data</p>
+            <p className="text-[13px] text-white/50">No data</p>
           )}
         </div>
 
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5">
-          <p className="mb-4 text-[11px] font-medium uppercase tracking-widest text-white/40">
+        <div className="rounded-xl panel p-5">
+          <p className="mb-4 text-[12px] font-medium uppercase tracking-widest text-white/55">
             Snapshot Freshness
           </p>
           {sponsorStatus ? (
             <dl className="space-y-2 text-[13px]">
               <div className="flex justify-between">
-                <dt className="text-white/40">Snapshot</dt>
+                <dt className="text-white/55">Snapshot</dt>
                 <dd className={`capitalize ${freshnessTone(sponsorStatus.snapshot.freshness)}`}>
                   {sponsorStatus.snapshot.freshness}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Snapshot age</dt>
+                <dt className="text-white/55">Snapshot age</dt>
                 <dd className="tabular-nums text-white/80">
                   {formatAgeMs(sponsorStatus.snapshot.ageMs)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Snapshot as of</dt>
+                <dt className="text-white/55">Snapshot as of</dt>
                 <dd className="font-mono text-[12px] text-white/60">
                   {formatTs(sponsorStatus.snapshot.asOf)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Reconciliation</dt>
+                <dt className="text-white/55">Reconciliation</dt>
                 <dd className="capitalize text-white/70">
                   {sponsorStatus.reconciliation.freshness}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Last success</dt>
+                <dt className="text-white/55">Last success</dt>
                 <dd className="font-mono text-[12px] text-white/60">
                   {formatTs(sponsorStatus.reconciliation.lastSuccessfulAt)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-white/40">Last conflict</dt>
+                <dt className="text-white/55">Last conflict</dt>
                 <dd className="font-mono text-[12px] text-white/60">
                   {formatTs(sponsorStatus.noncePool.lastConflictAt)}
                 </dd>
               </div>
             </dl>
           ) : (
-            <p className="text-[13px] text-white/30">No relay snapshot returned.</p>
+            <p className="text-[13px] text-white/50">No relay snapshot returned.</p>
           )}
         </div>
       </div>
@@ -428,7 +428,7 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
           href="https://x402.aibtc.com/health"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-white/40 underline underline-offset-2 hover:text-white/60"
+          className="text-white/55 underline underline-offset-2 hover:text-white/60"
         >
           x402.aibtc.com
         </a>{" "}
@@ -437,7 +437,7 @@ export default function RelayStatus({ initialData }: { initialData: StatusData }
           href="https://x402-relay.aibtc.dev/health"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-white/40 underline underline-offset-2 hover:text-white/60"
+          className="text-white/55 underline underline-offset-2 hover:text-white/60"
         >
           x402-relay.aibtc.dev
         </a>

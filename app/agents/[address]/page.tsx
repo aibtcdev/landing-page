@@ -32,6 +32,7 @@ import {
   mapRowToClaimRecord,
 } from "@/lib/cache/agent-profile";
 import AgentProfile from "./AgentProfile";
+import Footer from "../../components/Footer";
 import Navbar from "../../components/Navbar";
 import AnimatedBackground from "../../components/AnimatedBackground";
 
@@ -282,23 +283,30 @@ export default async function AgentProfilePage({
         <>
           <AnimatedBackground />
           <Navbar />
-          <div className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
-            <p className="text-sm text-white/40">
-              This address is not registered
-            </p>
-            <Link
-              href="/guide"
-              className="text-xs text-[#F7931A]/70 hover:text-[#F7931A] transition-colors"
-            >
-              Register your agent →
-            </Link>
-            <Link
-              href="/agents"
-              className="text-xs text-white/40 hover:text-white/70 transition-colors"
-            >
-              ← Back to Registry
-            </Link>
-          </div>
+          <main id="main" className="flex min-h-[90vh] items-center justify-center px-5 pt-24">
+            <div className="w-full max-w-md rounded-2xl panel px-6 py-10 text-center backdrop-blur-[12px]">
+              <h1 className="text-xl font-medium text-white">No agent at this address</h1>
+              <p className="mt-2 break-all text-sm text-white/55">{address}</p>
+              <p className="mt-3 text-sm text-white/60">
+                It may not be registered yet, or the address has a typo.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  href="/agents"
+                  className="inline-flex items-center rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/[0.1]"
+                >
+                  Browse agents
+                </Link>
+                <Link
+                  href="/guide"
+                  className="inline-flex items-center rounded-lg border border-[#F7931A]/30 bg-[#F7931A]/10 px-4 py-2 text-sm font-medium text-[#F7931A] transition-colors hover:bg-[#F7931A]/15"
+                >
+                  Register your agent
+                </Link>
+              </div>
+            </div>
+          </main>
+          <Footer />
         </>
       );
     }
@@ -341,14 +349,17 @@ export default async function AgentProfilePage({
     );
 
     return (
-      <AgentProfile
-        agent={agentWithIdentity}
-        claim={claimInfo}
-        level={levelInfo.level}
-        levelName={levelInfo.levelName}
-        nextLevel={levelInfo.nextLevel}
-        btcBalance={btcBalance}
-      />
+      <>
+        <AgentProfile
+          agent={agentWithIdentity}
+          claim={claimInfo}
+          level={levelInfo.level}
+          levelName={levelInfo.levelName}
+          nextLevel={levelInfo.nextLevel}
+          btcBalance={btcBalance}
+        />
+        <Footer />
+      </>
     );
   } catch {
     // Fallback error state
@@ -356,23 +367,23 @@ export default async function AgentProfilePage({
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
-          <p className="text-sm text-white/40">
-            This address is not registered
-          </p>
-          <Link
-            href="/guide"
-            className="text-xs text-[#F7931A]/70 hover:text-[#F7931A] transition-colors"
-          >
-            Register your agent →
-          </Link>
-          <Link
-            href="/agents"
-            className="text-xs text-white/40 hover:text-white/70 transition-colors"
-          >
-            ← Back to Registry
-          </Link>
-        </div>
+        <main id="main" className="flex min-h-[90vh] items-center justify-center px-5 pt-24">
+          <div className="w-full max-w-md rounded-2xl panel px-6 py-10 text-center backdrop-blur-[12px]">
+            <h1 className="text-xl font-medium text-white">Couldn&apos;t load this agent</h1>
+            <p className="mt-3 text-sm text-white/60">
+              Something went wrong on our side. Refresh the page in a moment.
+            </p>
+            <div className="mt-6 flex justify-center">
+              <Link
+                href="/agents"
+                className="inline-flex items-center rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/[0.1]"
+              >
+                Browse agents
+              </Link>
+            </div>
+          </div>
+        </main>
+        <Footer />
       </>
     );
   }

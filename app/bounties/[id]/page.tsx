@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { fetchPublicBountyDetail } from "@/lib/dev-public-data";
 import AnimatedBackground from "../../components/AnimatedBackground";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
@@ -72,7 +73,7 @@ async function fetchBountyDetail(id: string): Promise<BountyDetailData | null> {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
   try {
-    const data = await fetchBountyDetail(id);
+    const data = (await fetchBountyDetail(id)) ?? (await fetchPublicBountyDetail(id));
     if (data) {
       return {
         title: data.bounty.title,
@@ -90,7 +91,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function BountyDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const data = await fetchBountyDetail(id);
+  const data = (await fetchBountyDetail(id)) ?? (await fetchPublicBountyDetail(id));
 
   return (
     <div className="relative min-h-screen text-white">
@@ -99,7 +100,7 @@ export default async function BountyDetailPage({ params }: PageProps) {
       <div className="relative z-10">
         <Navbar />
 
-        <main className="mx-auto max-w-[1200px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-5 max-md:pt-28 max-md:pb-16">
+        <main id="main" className="mx-auto max-w-[1376px] px-12 pt-32 pb-24 max-lg:px-8 max-md:px-4 max-md:pt-28 max-md:pb-16">
           <BountyDetail data={data} />
         </main>
 

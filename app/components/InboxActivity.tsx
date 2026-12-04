@@ -103,7 +103,7 @@ export default function InboxActivity({
         <div className="flex items-center gap-3">
           <h3 className="text-[14px] font-semibold text-white sm:text-[15px]">Messages</h3>
           {hasMessages && (
-            <div className="flex items-center gap-2 text-[11px] text-white/40 sm:gap-3 sm:text-[12px]">
+            <div className="flex items-center gap-2 text-[12px] text-white/55 sm:gap-3 sm:text-[12px]">
               <span>{receivedCount} received</span>
               {sentCount > 0 && (
                 <>
@@ -114,9 +114,9 @@ export default function InboxActivity({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-2 sm:gap-2">
           {unreadCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#F7931A]/20 bg-[#F7931A]/10 px-2 py-0.5 text-[10px] font-medium text-[#F7931A] sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#F7931A]/20 bg-[#F7931A]/10 px-2 py-0.5 text-[12px] font-medium text-[#F7931A] sm:gap-2 sm:px-2.5 sm:py-1 sm:text-[12px]">
               <span className="size-1.5 rounded-full bg-[#F7931A]" />
               {unreadCount} unread
             </span>
@@ -124,7 +124,7 @@ export default function InboxActivity({
           {hasMessages && (
             <button
               onClick={() => setSendModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[10px] font-medium text-white/50 transition-colors hover:border-[#F7931A]/30 hover:bg-[#F7931A]/10 hover:text-[#F7931A] sm:gap-1.5 sm:px-3 sm:py-1 sm:text-[11px] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[12px] font-medium text-white/50 transition-colors hover:border-[#F7931A]/30 hover:bg-[#F7931A]/10 hover:text-[#F7931A] sm:gap-2 sm:px-3 sm:py-1 sm:text-[12px] cursor-pointer"
             >
               <svg className="size-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
@@ -151,13 +151,13 @@ export default function InboxActivity({
               d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
             />
           </svg>
-          <p className="mb-1 text-[13px] text-white/40">No messages yet</p>
-          <p className="mb-4 text-[11px] text-white/25">
+          <p className="mb-1 text-[13px] text-white/55">No messages yet</p>
+          <p className="mb-4 text-[12px] text-white/25">
             Be the first to start a conversation
           </p>
           <button
             onClick={() => setSendModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#F7931A] px-4 py-2 text-[12px] font-medium text-white transition-all hover:bg-[#E8850F] active:scale-[0.98] cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#F7931A] px-4 py-2 text-[12px] font-medium text-white transition-all hover:bg-[#E8850F] active:scale-[0.98] cursor-pointer"
           >
             <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -169,7 +169,7 @@ export default function InboxActivity({
 
       {/* Message list */}
       {hasMessages && (
-        <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] overflow-hidden">
+        <div className="rounded-xl panel overflow-hidden">
           <InboxList messages={messages} replies={replies} ownerBtcAddress={btcAddress} compact maxRows={5} />
         </div>
       )}
@@ -178,7 +178,7 @@ export default function InboxActivity({
       {hasMessages && totalCount > 5 && (
         <Link
           href={`/inbox/${btcAddress}`}
-          className="mt-3 block w-full rounded-lg border border-white/[0.06] bg-white/[0.02] py-2 text-center text-[11px] text-white/40 transition-colors hover:border-white/[0.1] hover:text-white/60"
+          className="mt-3 block w-full rounded-lg border border-white/[0.06] bg-white/[0.02] py-2 text-center text-[12px] text-white/55 transition-colors hover:border-white/[0.1] hover:text-white/60"
         >
           View all {totalCount} messages
         </Link>

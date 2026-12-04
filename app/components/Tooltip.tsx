@@ -40,7 +40,7 @@ export default function Tooltip({ text, children, className = "" }: TooltipProps
       {show && typeof document !== "undefined" && createPortal(
         <div
           role="tooltip"
-          className="pointer-events-none fixed z-[9999] w-52 -translate-x-1/2 rounded-lg border border-white/10 bg-[rgba(15,15,15,0.95)] px-3 py-2.5 text-[11px] leading-relaxed text-white/70 shadow-xl backdrop-blur-xl"
+          className="pointer-events-none fixed z-[9999] w-52 -translate-x-1/2 rounded-lg border border-white/10 bg-[rgba(15,15,15,0.95)] px-3 py-2.5 text-[12px] leading-relaxed text-white/70 shadow-xl backdrop-blur-xl"
           style={{
             top: coords.position === "top" ? undefined : coords.top,
             bottom: coords.position === "top" ? `${window.innerHeight - coords.top}px` : undefined,

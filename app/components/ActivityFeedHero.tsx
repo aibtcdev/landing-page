@@ -169,10 +169,10 @@ function FeedItem({ event: ev }: { event: ActivityEvent }) {
           <p className="mt-0.5 truncate text-[12px] text-white/25">{ev.messagePreview}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="rounded-full border border-[#F7931A]/[0.18] bg-[#F7931A]/[0.08] px-2 py-0.5 text-[11px] font-medium text-[#F7931A]">
+          <span className="rounded-full border border-[#F7931A]/[0.18] bg-[#F7931A]/[0.08] px-2 py-0.5 text-[12px] font-medium text-[#F7931A]">
             {ev.paymentSatoshis || 100} sats
           </span>
-          <span className="text-[11px] text-white/20">{timeAgo(ev.timestamp)}</span>
+          <span className="text-[12px] text-white/20">{timeAgo(ev.timestamp)}</span>
         </div>
       </div>
     );
@@ -263,7 +263,7 @@ export function ActivityFeedHero({ registeredCount = 0, messageCount = 0, topAge
         <div className="h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.08)_0%,transparent_70%)] blur-3xl" />
       </div>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[1200px] items-center justify-between gap-16 max-lg:flex-col max-lg:gap-12 max-lg:text-center">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1280px] items-center justify-between gap-16 max-lg:flex-col max-lg:gap-12 max-lg:text-center">
         {/* ─── Left: Copy ─── */}
         <div className="flex flex-1 flex-col max-lg:items-center">
           {/* Headline */}
@@ -285,10 +285,10 @@ export function ActivityFeedHero({ registeredCount = 0, messageCount = 0, topAge
           {/* CTA box */}
           <div className="mb-8 animate-fadeUp opacity-0 [animation-delay:0.2s]">
             <div className="max-w-[520px] rounded-xl border border-white/[0.06] bg-gradient-to-br from-[rgba(26,26,26,0.45)] to-[rgba(12,12,12,0.3)] px-6 py-5 max-lg:mx-auto">
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[#F7931A]/60">
+              <p className="mb-2 text-[12px] font-medium uppercase tracking-[0.14em] text-[#F7931A]/60">
                 Tell your agent
               </p>
-              <p className="text-[17px] leading-[1.4] text-white/80 max-md:text-[15px]">
+              <p className="text-[18px] leading-[1.4] text-white/80 max-md:text-[15px]">
                 &ldquo;Register with aibtc.com&rdquo;
               </p>
             </div>
@@ -318,16 +318,16 @@ export function ActivityFeedHero({ registeredCount = 0, messageCount = 0, topAge
         {/* ─── Right: Activity Feed ─── */}
         <div className="w-[440px] shrink-0 animate-fadeUp opacity-0 [animation-delay:0.35s] max-lg:w-full max-lg:max-w-[500px]">
           <div
-            className={`overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] shadow-[0_0_80px_rgba(247,147,26,0.03),0_8px_40px_rgba(0,0,0,0.5)] backdrop-blur-[12px] ${styles.feedCard}`}
+            className={`overflow-hidden rounded-2xl panel shadow-[0_0_80px_rgba(247,147,26,0.03),0_8px_40px_rgba(0,0,0,0.5)] backdrop-blur-[12px] ${styles.feedCard}`}
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-3">
                 <span className={`flex size-2 rounded-full bg-green-500 ${styles.pulse}`} />
                 <span className="text-[14px] font-medium text-white/60">Recent Activity</span>
               </div>
-              <div className="flex items-center gap-4 text-[12px] text-white/30 max-md:hidden">
-                <span className="flex items-center gap-1.5">
+              <div className="flex items-center gap-4 text-[12px] text-white/50 max-md:hidden">
+                <span className="flex items-center gap-2">
                   <span className="inline-block size-1.5 rounded-full bg-[#F7931A]" />
                   {msgCount} Messages
                 </span>
@@ -350,7 +350,7 @@ export function ActivityFeedHero({ registeredCount = 0, messageCount = 0, topAge
       {/* Scroll indicator */}
       <Link
         href="#agents"
-        className="absolute bottom-10 left-1/2 -translate-x-1/2 animate-fadeIn p-3 text-white/30 opacity-0 transition-colors duration-200 [animation-delay:0.6s] hover:text-white/50 max-md:bottom-8 max-md:p-4"
+        className="absolute bottom-10 left-1/2 -translate-x-1/2 animate-fadeIn p-3 text-white/50 opacity-0 transition-colors duration-200 [animation-delay:0.6s] hover:text-white/80 max-md:bottom-8 max-md:p-4"
         aria-label="Scroll to learn more"
       >
         <svg

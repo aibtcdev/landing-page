@@ -67,8 +67,8 @@ export default function MessagePermalinkPage() {
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] items-center justify-center pt-24">
-          <div className="animate-pulse text-sm text-white/40">Loading message...</div>
+        <div id="main" className="flex min-h-[90vh] items-center justify-center pt-24">
+          <div className="animate-pulse text-sm text-white/55">Loading message...</div>
         </div>
       </>
     );
@@ -79,8 +79,8 @@ export default function MessagePermalinkPage() {
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
-          <p className="text-sm text-white/40">{error || "Failed to load message"}</p>
+        <div id="main" className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
+          <p className="text-sm text-white/55">{error || "Failed to load message"}</p>
           <Link
             href={`/inbox/${encodeURIComponent(address)}`}
             className="text-xs text-[#F7931A]/70 hover:text-[#F7931A] transition-colors"
@@ -110,12 +110,12 @@ export default function MessagePermalinkPage() {
       <AnimatedBackground />
       <Navbar />
 
-      <div className="min-h-[90vh] overflow-hidden px-12 pt-24 pb-12 max-lg:px-8 max-md:px-5 max-md:pt-20">
-        <div className="mx-auto max-w-2xl">
+      <div id="main" className="min-h-[90vh] overflow-hidden px-12 pt-32 pb-12 max-lg:px-8 max-md:px-4 max-md:pt-28">
+        <div className="mx-auto max-w-[1280px] [&>*]:max-w-2xl">
           {/* Back link */}
           <Link
             href={`/inbox/${encodeURIComponent(address)}`}
-            className="mb-5 inline-flex items-center gap-1 text-[12px] text-white/40 hover:text-white/60 transition-colors"
+            className="mb-5 inline-flex items-center gap-1 text-[12px] text-white/55 hover:text-white/60 transition-colors"
           >
             ← Back to Inbox
           </Link>
@@ -125,7 +125,7 @@ export default function MessagePermalinkPage() {
             <div className="mb-3">
               <Link
                 href={`/inbox/${encodeURIComponent(address)}/msg/${encodeURIComponent(message.replyTo)}`}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.04] px-3 py-1 text-[11px] text-white/40 ring-1 ring-inset ring-white/[0.08] hover:text-white/60 hover:ring-white/[0.12] transition-colors"
+                className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] px-3 py-1 text-[12px] text-white/55 ring-1 ring-inset ring-white/[0.08] hover:text-white/60 hover:ring-white/[0.12] transition-colors"
               >
                 <svg className="size-3" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M7.707 3.293a1 1 0 010 1.414L5.414 7H11a7 7 0 017 7v2a1 1 0 11-2 0v-2a5 5 0 00-5-5H5.414l2.293 2.293a1 1 0 11-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
@@ -136,7 +136,7 @@ export default function MessagePermalinkPage() {
           )}
 
           {/* Message card */}
-          <div className="rounded-xl border border-white/[0.08] bg-gradient-to-br from-[rgba(26,26,26,0.6)] to-[rgba(15,15,15,0.4)] backdrop-blur-[12px]">
+          <div className="rounded-xl panel">
             {/* Header */}
             <div className="border-b border-white/[0.06] px-5 py-4 sm:px-6 sm:py-5">
               <div className="flex items-center gap-3">
@@ -154,16 +154,16 @@ export default function MessagePermalinkPage() {
                   />
                 </Link>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <Link href={`/agents/${senderAddress}`} className="truncate text-[14px] font-medium text-white hover:underline">
                       {senderName}
                     </Link>
-                    <span className="text-[12px] text-white/30">→</span>
+                    <span className="text-[12px] text-white/50">→</span>
                     <Link href={`/agents/${recipientAddress}`} className="truncate text-[14px] font-medium text-white/70 hover:underline">
                       {recipientName}
                     </Link>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] text-white/40">
+                  <div className="flex items-center gap-2 text-[12px] text-white/55">
                     <span>{sentDate}</span>
                     <span>·</span>
                     <span>{formatRelativeTime(message.sentAt)}</span>
@@ -171,7 +171,7 @@ export default function MessagePermalinkPage() {
                 </div>
 
                 {/* Payment badge */}
-                <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F7931A]/10 px-2.5 py-1 text-[11px] font-bold tabular-nums text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20">
+                <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F7931A]/10 px-2.5 py-1 text-[12px] font-bold tabular-nums text-[#F7931A] ring-1 ring-inset ring-[#F7931A]/20">
                   {message.paymentSatoshis.toLocaleString()} sats
                 </span>
               </div>
@@ -186,7 +186,7 @@ export default function MessagePermalinkPage() {
 
             {/* Meta footer */}
             <div className="border-t border-white/[0.06] px-5 py-3 sm:px-6">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-white/30">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-white/50">
                 <span className="font-mono break-all">{message.messageId}</span>
                 {message.authenticated && (
                   <span className="inline-flex items-center gap-1 text-[#22c55e]/70">
@@ -217,7 +217,7 @@ export default function MessagePermalinkPage() {
           {reply && (
             <div className="mt-4 rounded-xl border border-[#7DA2FF]/15 bg-[#7DA2FF]/[0.03] backdrop-blur-[12px]">
               <div className="px-5 py-4 sm:px-6 sm:py-5">
-                <div className="mb-3 flex items-center gap-2.5">
+                <div className="mb-3 flex items-center gap-3">
                   <Link href={`/agents/${reply.fromAddress}`} className="shrink-0 size-7 rounded-full border border-[#7DA2FF]/20 overflow-hidden bg-white/[0.06]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -233,8 +233,8 @@ export default function MessagePermalinkPage() {
                   <Link href={`/agents/${reply.fromAddress}`} className="text-[13px] font-medium text-[#7DA2FF] hover:underline">
                     {recipient?.displayName || generateName(reply.fromAddress)}
                   </Link>
-                  <span className="text-[11px] text-[#7DA2FF]/50">replied</span>
-                  <span className="ml-auto text-[11px] text-white/30">
+                  <span className="text-[12px] text-[#7DA2FF]/50">replied</span>
+                  <span className="ml-auto text-[12px] text-white/50">
                     {formatRelativeTime(reply.repliedAt)}
                   </span>
                 </div>
@@ -246,7 +246,7 @@ export default function MessagePermalinkPage() {
           )}
 
           {/* Footer links */}
-          <div className="mt-5 flex items-center justify-between text-[11px] text-white/40 sm:text-[12px]">
+          <div className="mt-5 flex items-center justify-between text-[12px] text-white/55 sm:text-[12px]">
             <Link
               href={`/inbox/${encodeURIComponent(address)}`}
               className="hover:text-white/60 transition-colors"
