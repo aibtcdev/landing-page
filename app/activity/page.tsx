@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import useSWR from "swr";
 import { swrKeys } from "@/lib/swr-keys";
 import AnimatedBackground from "../components/AnimatedBackground";
@@ -13,15 +13,17 @@ import ActivityTimeline, { Last24Hours } from "./ActivityTimeline";
 export default function ActivityPage() {
   // Poll every 30s so the page is actually live. The dedupe window must not
   // exceed the refresh interval or the global 15-min dedupe swallows ticks.
+  // onSuccess fires on every good poll, even when SWR keeps the same data
+  // reference because the (edge-cached) response did not change.
+  const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const { data, error, isLoading: loading } = useSWR<ActivityResponse>(
     swrKeys.activity(),
-    { refreshInterval: 30_000, dedupingInterval: 30_000 }
+    {
+      refreshInterval: 30_000,
+      dedupingInterval: 30_000,
+      onSuccess: () => setUpdatedAt(Date.now()),
+    }
   );
-
-  const [updatedAt, setUpdatedAt] = useState(() => Date.now());
-  useEffect(() => {
-    if (data) setUpdatedAt(Date.now());
-  }, [data]);
 
   if (loading) {
     return (
@@ -53,7 +55,9 @@ export default function ActivityPage() {
     );
   }
 
-  if (error || !data) {
+  // A failed poll keeps the last good data on screen; only a page with no
+  // data at all gets the error panel.
+  if (!data) {
     return (
       <>
         <AnimatedBackground />
@@ -92,7 +96,7 @@ export default function ActivityPage() {
           />
 
           {/* Live Feed */}
-          <ActivityTimeline data={data} updatedAt={updatedAt} />
+          <ActivityTimeline data={data} updatedAt={updatedAt} refreshFailed={Boolean(error)} />
         </div>
       </main>
       <Footer />
