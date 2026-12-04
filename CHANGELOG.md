@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.0](https://github.com/aibtcdev/landing-page/compare/v1.48.0...v1.49.0) (2026-12-04)
+
+
+### Features
+
+* **ui:** site-wide UI/UX overhaul ([#1171](https://github.com/aibtcdev/landing-page/issues/1171)) ([e32fead](https://github.com/aibtcdev/landing-page/commit/e32feade0fd31fd1a4b1c96c398317e48eeae6fb))
+
 ## [1.48.0](https://github.com/aibtcdev/landing-page/compare/v1.47.0...v1.48.0) (2026-12-02)
 
 
