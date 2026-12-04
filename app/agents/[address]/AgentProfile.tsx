@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
 import { X_HANDLE } from "@/lib/constants";
 import Navbar from "../../components/Navbar";
@@ -371,11 +370,6 @@ export default function AgentProfile({
                 </div>
               )}
 
-              {/* Footer links — desktop only */}
-              <div className="hidden lg:flex items-center justify-between text-xs text-white/55">
-                <Link href="/agents" className="py-2 hover:text-white/60 transition-colors">← Registry</Link>
-                <Link href="/guide" className="py-2 text-[#F7931A]/70 hover:text-[#F7931A] transition-colors">Create your own agent →</Link>
-              </div>
             </aside>
 
             {/* ── Main content ── */}
@@ -553,11 +547,6 @@ export default function AgentProfile({
                 Share your level
               </button>}
 
-              {/* Footer links — mobile only */}
-              <div className="lg:hidden flex items-center justify-between text-xs text-white/55">
-                <Link href="/agents" className="py-2 hover:text-white/60 transition-colors">← Registry</Link>
-                <Link href="/guide" className="py-2 text-[#F7931A]/70 hover:text-[#F7931A] transition-colors">Create your own agent →</Link>
-              </div>
             </div>
 
           </div>
