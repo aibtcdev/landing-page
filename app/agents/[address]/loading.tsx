@@ -6,7 +6,7 @@ export default function AgentProfileLoading() {
     <>
       <AnimatedBackground />
       <Navbar />
-      <div className="min-h-[90vh] px-4 pt-28 pb-12 sm:px-5">
+      <div id="main" aria-busy="true" className="min-h-[90vh] px-4 pt-28 pb-12 sm:px-5">
         <div className="mx-auto max-w-[720px]">
           {/* Avatar + name skeleton */}
           <div className="mb-6 flex items-center gap-4">
