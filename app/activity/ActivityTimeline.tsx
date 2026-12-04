@@ -215,7 +215,8 @@ export function Last24Hours({ events }: { events: ActivityEvent[] }) {
   const totals = useMemo(() => {
     const cutoff = now - DAY_MS;
     const oldest = events[events.length - 1];
-    const coversDay = oldest != null && new Date(oldest.timestamp).getTime() < cutoff;
+    // An empty feed has nothing missing, so its zeros are a true 24h count.
+    const coversDay = oldest == null || new Date(oldest.timestamp).getTime() < cutoff;
     let messages = 0;
     let sats = 0;
     let agents = 0;
@@ -379,14 +380,17 @@ export default function ActivityTimeline({
                 </h3>
                 <ol className="relative">
                   <span aria-hidden="true" className="absolute bottom-2 left-[71px] top-2 w-px bg-white/[0.1] max-md:left-[7px]" />
-                  {clusterRegistrations(group.events).map((item) => {
+                  {clusterRegistrations(group.events).map((item, index, items) => {
                     const event = item.kind === "event" ? item.event : item.events[0];
-                    // A cluster is keyed by its oldest event: new registrations join at the
-                    // front, so keying by the newest would remount (and collapse) it.
+                    // A cluster gains sign-ups at its newest end and, on a busy feed,
+                    // loses its oldest one off the 40-event cap, so no event inside it
+                    // is a stable key. Count clusters from the bottom of the day
+                    // instead: new activity arrives at the top, so that position
+                    // holds and an expanded cluster stays open across refreshes.
                     const key =
                       item.kind === "event"
                         ? eventKey(event)
-                        : `cluster:${eventKey(item.events[item.events.length - 1])}`;
+                        : `cluster:${group.label}:${items.slice(index + 1).filter((i) => i.kind === "cluster").length}`;
                     const isMessage = item.kind === "event" && event.type === "message";
                     const isFresh = item.kind === "event" ? fresh.has(key) : item.events.some((e) => fresh.has(eventKey(e)));
                     return (
