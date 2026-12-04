@@ -67,7 +67,7 @@ export default function MessagePermalinkPage() {
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] items-center justify-center pt-24">
+        <div id="main" className="flex min-h-[90vh] items-center justify-center pt-24">
           <div className="animate-pulse text-sm text-white/55">Loading message...</div>
         </div>
       </>
@@ -79,7 +79,7 @@ export default function MessagePermalinkPage() {
       <>
         <AnimatedBackground />
         <Navbar />
-        <div className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
+        <div id="main" className="flex min-h-[90vh] flex-col items-center justify-center gap-3 pt-24">
           <p className="text-sm text-white/55">{error || "Failed to load message"}</p>
           <Link
             href={`/inbox/${encodeURIComponent(address)}`}
@@ -110,7 +110,7 @@ export default function MessagePermalinkPage() {
       <AnimatedBackground />
       <Navbar />
 
-      <div className="min-h-[90vh] overflow-hidden px-12 pt-32 pb-12 max-lg:px-8 max-md:px-4 max-md:pt-28">
+      <div id="main" className="min-h-[90vh] overflow-hidden px-12 pt-32 pb-12 max-lg:px-8 max-md:px-4 max-md:pt-28">
         <div className="mx-auto max-w-[1280px] [&>*]:max-w-2xl">
           {/* Back link */}
           <Link
