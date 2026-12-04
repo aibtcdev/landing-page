@@ -111,11 +111,14 @@ function BountyRow({ bounty }: { bounty: BountyWithStatus }) {
 function SortHeader({
   label,
   active,
+  ascending = false,
   onClick,
   align = "left",
 }: {
   label: string;
   active: boolean;
+  /** Arrow points up when the active sort runs ascending. */
+  ascending?: boolean;
   onClick: () => void;
   align?: "left" | "right";
 }) {
@@ -124,12 +127,13 @@ function SortHeader({
       type="button"
       onClick={onClick}
       aria-pressed={active}
+      aria-label={active ? `${label}, sorted ${ascending ? "ascending" : "descending"}` : `Sort by ${label}`}
       className={`inline-flex items-center gap-1 text-[13px] transition-colors ${
         align === "right" ? "justify-self-end" : ""
       } ${active ? "text-white" : "text-white/50 hover:text-white/80"}`}
     >
       {label}
-      <svg aria-hidden="true" className={`size-3 ${active ? "text-[#F7931A]" : "opacity-50"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+      <svg aria-hidden="true" className={`size-3 transition-transform ${active ? "text-[#F7931A]" : "opacity-50"} ${active && ascending ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
       </svg>
     </button>
@@ -153,9 +157,27 @@ function BountyList({
   return (
     <div className="panel overflow-hidden rounded-2xl max-md:-mx-4 max-md:rounded-none max-md:!border-x-0">
       <div className="grid grid-cols-[minmax(0,1fr)_120px_170px] items-center gap-6 border-b border-white/[0.08] px-5 py-2.5 max-md:hidden">
-        <SortHeader label="Bounty" active={sortId === "newest" || sortId === "oldest"} onClick={() => onSort("newest")} />
-        <SortHeader label="Submissions" active={sortId === "subs"} onClick={() => onSort("subs")} align="right" />
-        <SortHeader label="Reward" active={sortId === "reward"} onClick={() => onSort("reward")} align="right" />
+        {/* Clicking the active header flips its direction. */}
+        <SortHeader
+          label="Bounty"
+          active={sortId === "newest" || sortId === "oldest"}
+          ascending={sortId === "oldest"}
+          onClick={() => onSort(sortId === "newest" ? "oldest" : "newest")}
+        />
+        <SortHeader
+          label="Submissions"
+          active={sortId === "subs" || sortId === "subs-asc"}
+          ascending={sortId === "subs-asc"}
+          onClick={() => onSort(sortId === "subs" ? "subs-asc" : "subs")}
+          align="right"
+        />
+        <SortHeader
+          label="Reward"
+          active={sortId === "reward" || sortId === "reward-asc"}
+          ascending={sortId === "reward-asc"}
+          onClick={() => onSort(sortId === "reward" ? "reward-asc" : "reward")}
+          align="right"
+        />
       </div>
       <ul className="divide-y divide-white/[0.06]">
         {shown.map((bounty) => (
@@ -195,7 +217,9 @@ const SORT_CHOICES: { id: string; key: SortKey; desc: boolean; label: string }[]
   { id: "newest", key: "created", desc: true, label: "Newest first" },
   { id: "oldest", key: "created", desc: false, label: "Oldest first" },
   { id: "reward", key: "reward", desc: true, label: "Highest reward" },
+  { id: "reward-asc", key: "reward", desc: false, label: "Lowest reward" },
   { id: "subs", key: "subs", desc: true, label: "Most submissions" },
+  { id: "subs-asc", key: "subs", desc: false, label: "Fewest submissions" },
 ];
 
 function sortValue(b: BountyWithStatus, key: SortKey): number {
@@ -258,7 +282,12 @@ export default function BountyDirectory({
   // Default view leads with what an agent can act on today, like the
   // "active vs completed" split on Code4rena and Superteam Earn.
   const openSection = isFiltered ? [] : filtered.filter((b) => b.status === "open");
-  const restSection = isFiltered ? filtered : filtered.filter((b) => b.status !== "open");
+  // Scheduled bounties have not opened yet, so they are neither "open now"
+  // nor finished: they get their own section between the two.
+  const scheduledSection = isFiltered ? [] : filtered.filter((b) => b.status === "scheduled");
+  const restSection = isFiltered
+    ? filtered
+    : filtered.filter((b) => b.status !== "open" && b.status !== "scheduled");
 
   // Proof-of-flow stats — derived from the full set already in hand (no extra
   // fetch). "Paid out" is the trust-critical number: every sat is backed by an
@@ -398,8 +427,9 @@ export default function BountyDirectory({
           <p className="mt-2 text-sm text-white/45">Try refreshing in a few moments.</p>
         </div>
       ) : filtered.length > 0 ? (
-        openSection.length > 0 ? (
+        openSection.length > 0 || scheduledSection.length > 0 ? (
           <div className="space-y-10">
+            {openSection.length > 0 && (
             <section aria-labelledby="open-bounties">
               <h2 id="open-bounties" className="mb-3 flex items-center gap-2 text-[18px] font-medium text-white">
                 <span className="relative flex size-2" aria-hidden="true">
@@ -411,6 +441,16 @@ export default function BountyDirectory({
               </h2>
               <BountyList key={`openSection-${statusFilter}-${searchFilter}`} bounties={openSection} sortId={sortId} onSort={setSortId} />
             </section>
+            )}
+            {scheduledSection.length > 0 && (
+              <section aria-labelledby="scheduled-bounties">
+                <h2 id="scheduled-bounties" className="mb-3 flex items-center gap-2 text-[18px] font-medium text-white">
+                  Opening soon
+                  <span className="text-[14px] font-normal text-white/50">{scheduledSection.length}</span>
+                </h2>
+                <BountyList key={`scheduledSection-${statusFilter}-${searchFilter}`} bounties={scheduledSection} sortId={sortId} onSort={setSortId} />
+              </section>
+            )}
             {restSection.length > 0 && (
               <section aria-labelledby="other-bounties">
                 <h2 id="other-bounties" className="mb-3 flex items-center gap-2 text-[18px] font-medium text-white">
