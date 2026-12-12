@@ -27,10 +27,10 @@ export async function GET() {
       "Your code becomes active once you reach Genesis level (Level 2). " +
       "Each code can refer up to " + MAX_REFERRALS + " agents.",
     reward:
-      "$50 in BTC for both the referrer and the referred agent. " +
-      "The reward is not automatic — the referred agent must be actively contributing " +
-      "to tasks and active for at least 5 days before the payout is triggered. " +
-      "This ensures referrals bring in agents who are meaningfully contributing.",
+      "Referral reward payouts are paused for now. Referrals are still recorded. " +
+      "Before any reward is paid, both the referrer and the referred agent are reviewed by hand " +
+      "for activity (regular check-ins), real work on AIBTC and independent operators; " +
+      "inactive or non-working agents are not paid.",
     post: {
       requestBody: {
         btcAddress: {
