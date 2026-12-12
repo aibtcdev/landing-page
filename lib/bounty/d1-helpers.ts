@@ -961,7 +961,11 @@ export interface UnreadPayout {
 /** One spelling per txid (0x + lowercase hex), so a retry finds the marker. */
 const unreadTxidKey = (txid: string) => `0x${stripHexPrefix(txid).toLowerCase()}`;
 
-/** Store (or refresh) the marker for a txid /paid could not read to the end. */
+/**
+ * Store (or refresh) the marker for a txid /paid could not read to the end.
+ * A final marker stays final: a later read that stops at an unreachable page
+ * has not read past the point that made it final.
+ */
 export async function markPayoutUnread(
   db: D1Database,
   params: { submissionId: string; txid: string; final: boolean; markedAt: string }
@@ -971,7 +975,7 @@ export async function markPayoutUnread(
       `INSERT INTO bounty_unread_payouts (submission_id, txid, final, marked_at)
        VALUES (?, ?, ?, ?)
        ON CONFLICT (submission_id, txid) DO UPDATE SET
-         final = excluded.final,
+         final = MAX(final, excluded.final),
          marked_at = excluded.marked_at`
     )
     .bind(params.submissionId, unreadTxidKey(params.txid), params.final ? 1 : 0, params.markedAt)

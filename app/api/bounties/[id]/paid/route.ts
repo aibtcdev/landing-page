@@ -32,6 +32,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { verifyBitcoinSignature } from "@/lib/bitcoin-verify";
 import { DEFAULT_RETRY_AFTER_SECONDS } from "@/lib/stacks-api-fetch";
+import { TX_EVENT_MAX } from "@/lib/stacks-tx-events";
 import { stripHexPrefix } from "@/lib/validation/signature";
 import { createLogger, createConsoleLogger, isLogsRPC } from "@/lib/logging";
 import {
@@ -45,11 +46,14 @@ import {
   isWithinSignatureWindow,
   isPaidTransferConflict,
   listMembers,
+  listUnreadPayouts,
   markPayoutUnread,
   recordMemberPayments,
   validatePaid,
   verifyPayoutTxid,
+  type BountyPayout,
   type BountyTeamMember,
+  type UnreadPayout,
 } from "@/lib/bounty";
 
 /** Retry-After for a payout whose unread marker could not be stored (D1 error). */
@@ -145,10 +149,38 @@ export async function POST(
       unread.final
         ? "Its events cannot all be read, so it cannot be checked automatically. Do not pay them again: report the txid at https://github.com/aibtcdev/landing-page/issues so it can be checked by hand."
         : `Retry POST /paid with this same txid in ${unread.retryAfterSeconds}s before sending them anything.`;
-    const recordedReply = (team: BountyTeamMember[], unread?: Unread) => {
+    // Markers other payout txids of this entry left. While one is set, the
+    // detail view holds back `payments` (#1165), so a reply here must not say
+    // "still owed, send each" either: that tx may already pay those members.
+    // null: the markers could not be read, so that is unknown (fail closed).
+    const otherUnread = async (txid: string): Promise<UnreadPayout[] | null> => {
+      if (!bounty.acceptedSubmissionId) return [];
+      try {
+        const all = await listUnreadPayouts(db, bounty.acceptedSubmissionId);
+        return all.filter((u) => !sameTxid(u.txid, txid));
+      } catch (e) {
+        logger.warn("bounty.paid_unread_list_failed", { bountyId: bounty.id, error: String(e) });
+        return null;
+      }
+    };
+    const heldBack = (others: UnreadPayout[] | null, payout: BountyPayout) => {
+      if (others !== null && others.length === 0) return null;
+      const who = payout.unpaid.map((u) => u.stxAddress).join(", ");
+      return others === null
+        ? {
+            fields: { paymentsUnavailable: true as const },
+            advice: `It is unknown whether another payout tx already pays ${who}, because the records of partly read payouts could not be loaded. Do not pay them yet: check GET /api/bounties/${bounty.id} first.`,
+          }
+        : {
+            fields: { unreadPayouts: others },
+            advice: `Payout tx ${others.map((u) => u.txid).join(", ")} could not be read to the end and may already pay ${who}. Do not pay them again: see unreadPayouts in GET /api/bounties/${bounty.id}.`,
+          };
+    };
+    const recordedReply = async (team: BountyTeamMember[], unread?: Unread) => {
       const mine = team.filter((m) => m.paidTxid && sameTxid(m.paidTxid, data.txid));
       if (mine.length === 0) return null;
       const payout = buildPayout(team);
+      const held = !unread && payout.unpaid.length > 0 ? heldBack(await otherUnread(data.txid), payout) : null;
       return NextResponse.json({
         bounty: { ...bounty, status },
         alreadyRecorded: true,
@@ -159,6 +191,7 @@ export async function POST(
         })),
         payout,
         ...(unread && payout.unpaid.length > 0 && unreadFields(unread)),
+        ...held?.fields,
         message:
           payout.unpaid.length === 0
             ? "This txid is already recorded. Every member is paid."
@@ -166,7 +199,9 @@ export async function POST(
               ? `This txid is already recorded for ${payout.membersPaid} of ${payout.membersTotal} members. It has not been checked for ${payout.unpaid
                   .map((u) => u.stxAddress)
                   .join(", ")}. ${unreadAdvice(unread)}`
-              : `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid; still owed: ${payout.unpaid
+              : held
+                ? `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid. ${held.advice}`
+                : `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid; still owed: ${payout.unpaid
                   .map((u) => `${u.amountSats} sats to ${u.stxAddress}`)
                   .join(", ")}.`,
       }, unreadHeaders(unread, payout.unpaid.length));
@@ -174,7 +209,7 @@ export async function POST(
 
     if (status === "paid") {
       const done = bounty.acceptedSubmissionId
-        ? recordedReply((await listMembers(db, [bounty.acceptedSubmissionId])).get(bounty.acceptedSubmissionId) ?? [])
+        ? await recordedReply((await listMembers(db, [bounty.acceptedSubmissionId])).get(bounty.acceptedSubmissionId) ?? [])
         : null;
       if (done) return done;
       return NextResponse.json(
@@ -249,7 +284,7 @@ export async function POST(
     }
     const unpaid = team.filter((m) => !m.paidTxid);
     if (unpaid.length === 0) {
-      const done = recordedReply(team);
+      const done = await recordedReply(team);
       if (done) return done;
       return NextResponse.json(
         {
@@ -295,13 +330,32 @@ export async function POST(
       // A tx that can never be read to the end may pay any unpaid member,
       // whether or not an earlier read found one: store it as final, so a
       // marker a retryable read left turns final and a tx cut off before any
-      // member transfer is marked too. Only the poster's own sBTC call gets
-      // here (sender, contract and time are checked before the events).
+      // member transfer is marked too. Only when the tx is tied to this
+      // bounty, though: a final marker is cleared only by hand, so one
+      // unrelated txid (the poster's own large contract call, pasted by
+      // mistake) must not hide the payment hints. Tied: the loaded events
+      // show a transfer to an unpaid member or this bounty's memo, or the txid
+      // is already recorded for a member.
+      const linked =
+        verify.linked === true || team.some((m) => m.paidTxid && sameTxid(m.paidTxid, data.txid));
+      let unlinkedTruncated = false;
       if (verify.code === "EVENTS_TRUNCATED") {
-        const failed = await storeUnread(data.txid, true);
+        if (linked) {
+          const failed = await storeUnread(data.txid, true);
+          if (failed) return failed;
+        } else {
+          await clearUnread(data.txid);
+          unlinkedTruncated = true;
+        }
+      } else if (verify.eventsUnread) {
+        // A later page could not be read before any member was found in it:
+        // the unread page may hold the payout, so hold the hints back until a
+        // retry reads it all (non-final, cleared by that read). A final
+        // marker stays final (markPayoutUnread never lowers it).
+        const failed = await storeUnread(data.txid, false);
         if (failed) return failed;
       }
-      const retryReply = recordedReply(team, unread);
+      const retryReply = await recordedReply(team, unread);
       if (retryReply) return retryReply;
       const statusCode = verify.code === "TX_NOT_CONFIRMED" ? 422 : 400;
       logger.warn("bounty.paid_verification_failed", {
@@ -315,9 +369,14 @@ export async function POST(
         return NextResponse.json(
           {
             error: verify.code.toLowerCase(),
-            message: verify.message,
+            message: verify.eventsUnread
+              ? `${verify.message} Some of its events are not read yet and may pay ${unpaid
+                  .map((m) => m.stxAddress)
+                  .join(", ")}. Do not pay them: retry POST /paid with this same txid in ${retryAfter}s.`
+              : verify.message,
             code: verify.code,
             retryAfterSeconds: retryAfter,
+            ...(verify.eventsUnread && { eventsIncomplete: true }),
           },
           {
             status: verify.code === "RATE_LIMITED" ? 429 : 503,
@@ -328,7 +387,9 @@ export async function POST(
       return NextResponse.json(
         {
           error: verify.code.toLowerCase(),
-          message: verify.message,
+          message: unlinkedTruncated
+            ? `The transaction has more events than can be read, and none of the first ${TX_EVENT_MAX} is an sBTC transfer from the poster to an unpaid member or carries the memo BNTY:${bounty.id}, so it is not taken as this bounty's payout. Check the txid. If it is the payout, do not pay again: report it at https://github.com/aibtcdev/landing-page/issues so it can be checked by hand.`
+            : verify.message,
           code: verify.code,
         },
         { status: statusCode }
@@ -418,7 +479,7 @@ export async function POST(
     if (recorded.recordedMembers.length === 0) {
       // A concurrent call with the same txid recorded these members first.
       const fresh = (await listMembers(db, [submissionId])).get(submissionId) ?? team;
-      const concurrentReply = recordedReply(fresh, unread);
+      const concurrentReply = await recordedReply(fresh, unread);
       if (concurrentReply) return concurrentReply;
       return NextResponse.json(
         { error: "conflict", message: "Bounty state changed concurrently. Re-fetch the bounty." },
@@ -439,6 +500,8 @@ export async function POST(
     ]);
     const freshTeam = freshMembers.get(submissionId) ?? team;
     const payout = buildPayout(freshTeam);
+    const held =
+      !unread && payout.unpaid.length > 0 ? heldBack(await otherUnread(verify.canonicalTxid), payout) : null;
     return NextResponse.json({
       bounty: { ...fresh, status: bountyStatus(fresh!) },
       // Only the members this call recorded (one paid concurrently by another
@@ -449,9 +512,12 @@ export async function POST(
       payout,
       ...(verify.underpaid.length > 0 && { underpaid: verify.underpaid }),
       ...(unread && payout.unpaid.length > 0 && unreadFields(unread)),
+      ...held?.fields,
       message:
         payout.unpaid.length === 0
           ? "Every member is paid. The bounty is paid."
+          : held
+            ? `${payout.membersPaid} of ${payout.membersTotal} members paid. ${held.advice}`
           : unread
             ? `${payout.membersPaid} of ${payout.membersTotal} members paid so far. Hiro could not return all of this transaction's events, so it may also pay ${payout.unpaid
                 .map((u) => u.stxAddress)
