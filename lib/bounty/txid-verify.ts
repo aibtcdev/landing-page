@@ -97,6 +97,21 @@ export type TxidVerifyResult =
       message: string;
       /** Set on `RATE_LIMITED`: seconds to wait before resubmitting. */
       retryAfterSeconds?: number;
+      /**
+       * Set when the failure comes from reading the tx's events (a later page
+       * unreachable, or the read truncated / incomplete), not from the tx
+       * lookup: the unread events may pay an unpaid member.
+       */
+      eventsUnread?: true;
+      /**
+       * With `eventsUnread`: the events that did load tie this tx to the
+       * bounty (an sBTC transfer from the poster to an unpaid member, or one
+       * carrying this bounty's memo). Always true for an incomplete read,
+       * which may have loaded too little to judge. False only when the first
+       * TX_EVENT_MAX events hold nothing of this bounty: the tx is then more
+       * likely the wrong txid than a payout, so it is not held as one.
+       */
+      linked?: boolean;
     };
 
 /** Hiro answered 429 after `stacksApiFetch` used up its retries: retryable, not a verdict. */
@@ -364,6 +379,17 @@ export async function verifyPayoutTxid(params: {
     }
     return matched;
   };
+  // Any sign in the loaded events that this tx is a payout of this bounty,
+  // short of a full match: used to decide whether a tx that cannot be read to
+  // the end may hold back the payment hints (#1165).
+  const linkedTo = (evs: HiroTxEvent[]) =>
+    isDirect ||
+    findSbtcTransferEvents(evs, sbtcContractId).some(
+      (ev) =>
+        ev.sender === params.bounty.posterStxAddress &&
+        (byStx.has(ev.recipient) ||
+          memosMatch(readSbtcMemoPrint(evs, sbtcContractId, ev.eventIndex), expected.hex))
+    );
   const wanted = isDirect ? 1 : params.recipients.length;
   const events = await boundTxEventsGap(
     await loadTxEventsUntil(
@@ -395,8 +421,14 @@ export async function verifyPayoutTxid(params: {
         ...(retryAfter !== undefined && { retryAfterSeconds: retryAfter }),
       };
     }
-    if (events.response?.status === 429) return rateLimitedResult(events.response);
-    return { ok: false, code: "HIRO_UNREACHABLE", message: "Could not read the transaction events." };
+    const unreadFields = { eventsUnread: true as const, linked: linkedTo(tx.events ?? []) };
+    if (events.response?.status === 429) return { ...rateLimitedResult(events.response), ...unreadFields };
+    return {
+      ok: false,
+      code: "HIRO_UNREACHABLE",
+      message: "Could not read the transaction events.",
+      ...unreadFields,
+    };
   }
 
   const matched = matchPayouts(tx.events ?? []);
@@ -437,6 +469,11 @@ export async function verifyPayoutTxid(params: {
       ok: false,
       code: "EVENTS_TRUNCATED",
       message: unverifiableMessage(tx.event_count, events.state),
+      eventsUnread: true,
+      // Only a read that got through the first TX_EVENT_MAX events can say a
+      // tx is unrelated. An incomplete one (Hiro would not serve a later
+      // page) may have read too little to judge, so it counts as linked.
+      linked: events.state === "incomplete" || linkedTo(tx.events ?? []),
     };
   }
 

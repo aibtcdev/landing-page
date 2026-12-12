@@ -504,6 +504,62 @@ describe("verifyPayoutTxid", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1 + 4);
   });
 
+  it("routed EVENTS_TRUNCATED with nothing tied to the bounty in the read events is not linked", async () => {
+    const { r } = await verifyLong(longRouted(600, {}));
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", eventsUnread: true, linked: false });
+  });
+
+  it("routed EVENTS_TRUNCATED is linked by a short transfer from the poster to an unpaid member", async () => {
+    const { r } = await verifyLong(longRouted(600, { 7: ftEvent(7, POSTER_STX, SUBMITTER_STX, 1) }));
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", linked: true });
+  });
+
+  it("routed EVENTS_TRUNCATED is linked by this bounty's memo on a poster transfer to anyone", async () => {
+    const { r } = await verifyLong(
+      longRouted(600, {
+        7: ftEvent(7, POSTER_STX, OTHER_STX, 1),
+        8: memoPrint(8, SBTC_CONTRACT_MAINNET),
+      })
+    );
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", linked: true });
+  });
+
+  it("routed EVENTS_TRUNCATED is not linked by another bounty's memo", async () => {
+    const { r } = await verifyLong(
+      longRouted(600, {
+        7: ftEvent(7, POSTER_STX, OTHER_STX, 1),
+        8: memoPrint(8, SBTC_CONTRACT_MAINNET, "mzzzzzzz0000000000000"),
+      })
+    );
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", linked: false });
+  });
+
+  it("direct EVENTS_TRUNCATED is always linked (recipient and memo are checked from the args)", async () => {
+    const { r } = await verifyLong(longTx(600, {}));
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", eventsUnread: true, linked: true });
+  });
+
+  it("marks a later page failing before any member is found as an events read failure", async () => {
+    const { r } = await verifyLong(longRouted(150, {}), {}, "fail");
+    expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE", eventsUnread: true, linked: false });
+  });
+
+  it("marks a later page rate-limited before any member is found as an events read failure", async () => {
+    const { r } = await verifyLong(longRouted(150, {}), {}, "rate-limited");
+    expect(r).toMatchObject({ ok: false, code: "RATE_LIMITED", eventsUnread: true });
+  });
+
+  it("a tx lookup failure is not an events read failure", async () => {
+    const r = await verifyPayoutTxid({
+      txid: "0xabc",
+      bounty: makeBounty(),
+      recipients: [winnerRecipient()],
+      fetchFn: vi.fn(async () => new Response("{}", { status: 503 })) as unknown as typeof fetch,
+    });
+    expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
+    expect(r).not.toHaveProperty("eventsUnread");
+  });
+
   it("EVENTS_TRUNCATED tells the poster not to pay again", async () => {
     const { r } = await verifyLong(longTx(600, {}));
     expect(r.ok).toBe(false);
@@ -823,6 +879,19 @@ describe("verifyPayoutTxid: which Hiro answers are final (#1146)", () => {
       fetchFn: laterPageStatus(status),
     });
     expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
+  });
+
+  it.each([400, 422])("routed: a later page %i (incomplete read of 100 events) counts as linked", async (status) => {
+    const fetchFn = vi.fn(async (url: string) => {
+      const offset = Number(new URL(url).searchParams.get("event_offset") ?? 0);
+      if (offset > 0) {
+        return { status, ok: false, headers: new Headers(), body: { cancel: async () => {} }, json: async () => ({}) };
+      }
+      const tx = longRouted(150, {});
+      return { status: 200, ok: true, json: async () => ({ ...tx, event_count: 150, events: tx.events.slice(0, 100) }) };
+    }) as unknown as typeof fetch;
+    const r = await verifyPayoutTxid({ txid: "0xabc", bounty: makeBounty(), recipients: [winnerRecipient()], fetchFn });
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", eventsUnread: true, linked: true });
   });
 
   it.each([400, 422])("treats a later page %i as final (EVENTS_TRUNCATED)", async (status) => {

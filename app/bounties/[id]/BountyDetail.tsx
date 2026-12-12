@@ -264,7 +264,8 @@ export default function BountyDetail({ data }: { data: BountyDetailData | null }
     );
   }
 
-  const { bounty, submissions, submissionCount, winner, payments, payout, agentNames } = data;
+  const { bounty, submissions, submissionCount, winner, payments, payout, unreadPayouts, paymentsUnavailable, agentNames } =
+    data;
   const tags = bounty.tags ?? [];
   const windowLabel = submissionWindowLabel(bounty.expiresAt, bounty.status, bounty.opensAt);
   const submissionsClosed = windowLabel === "Submissions closed";
@@ -288,6 +289,8 @@ export default function BountyDetail({ data }: { data: BountyDetailData | null }
     winner={winner}
     payments={payments}
     payout={payout}
+    unreadPayouts={unreadPayouts}
+    paymentsUnavailable={paymentsUnavailable}
     agentNames={agentNames}
     tags={tags}
     windowLabel={windowLabel}
@@ -304,6 +307,8 @@ function BountyDetailView({
   winner,
   payments,
   payout,
+  unreadPayouts,
+  paymentsUnavailable,
   agentNames,
   tags,
   windowLabel,
@@ -317,6 +322,8 @@ function BountyDetailView({
   winner: BountyDetailData["winner"];
   payments: BountyDetailData["payments"];
   payout: BountyDetailData["payout"];
+  unreadPayouts: BountyDetailData["unreadPayouts"];
+  paymentsUnavailable: BountyDetailData["paymentsUnavailable"];
   agentNames: Record<string, string> | undefined;
   tags: string[];
   windowLabel: string | null;
@@ -505,6 +512,40 @@ function BountyDetailView({
               <p className="mt-2 text-[12px] leading-relaxed text-white/55">
                 Then call <code className="text-white/75">POST /api/bounties/{bounty.id}/paid</code> with each confirmed txid. The bounty is paid once every member is paid.
               </p>
+            </div>
+          )}
+
+          {/* Whether a payout tx already covers the unpaid members is unknown
+              right now (the markers could not be read): no hints until it is. */}
+          {paymentsUnavailable && (
+            <div className="panel rounded-2xl !border-amber-400/30 p-5">
+              <h2 className="text-[15px] font-medium text-white">Paying the winner</h2>
+              <p className="mt-2 text-[13px] text-white/65">
+                The payment details could not be loaded right now. Reload this page before paying anyone.
+              </p>
+            </div>
+          )}
+
+          {/* A payout tx /paid could not read to the end may already pay the
+              members still unpaid (#1165): say so instead of a payment hint. */}
+          {unreadPayouts && unreadPayouts.length > 0 && (
+            <div className="panel rounded-2xl !border-amber-400/30 p-5">
+              <h2 className="text-[15px] font-medium text-white">Paying the winner</h2>
+              <p className="mt-2 text-[13px] text-white/65">
+                Not every event of {unreadPayouts.length > 1 ? "these payout transactions" : "this payout transaction"}{" "}
+                could be read, so {unreadPayouts.length > 1 ? "they" : "it"} may already pay the members still unpaid.
+                Do not pay them again.
+              </p>
+              <ul className="mt-3 space-y-1">
+                {unreadPayouts.map((u) => (
+                  <li key={u.txid} className="text-[12px] text-white/70">
+                    <span className="font-mono text-white/90 break-all">{u.txid}</span>
+                    {u.final
+                      ? " cannot be read to the end: report it at github.com/aibtcdev/landing-page/issues to have it checked by hand."
+                      : " is not fully checked yet: resubmit it to POST /paid to finish the check."}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

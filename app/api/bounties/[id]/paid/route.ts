@@ -18,12 +18,21 @@
  * One txid can pay several members (a contract call with one transfer each).
  * The bounty flips to `paid` only once no member is left unpaid; until then
  * the response's `payout.unpaid` lists who is still owed and how much.
+ *
+ * A txid whose events could not all be read is stored as unread for the
+ * winning entry, so the detail view stops listing the unpaid members in
+ * `payments` (#1165); a later read of the same txid to the end clears it.
+ * A txid that can never be read to the end (EVENTS_TRUNCATED, even with no
+ * member found yet) is stored as final. If the marker cannot be stored, the
+ * answer is a retryable 503 that still says not to pay the unpaid members,
+ * never a bare 500 a client could read as "not paid".
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { verifyBitcoinSignature } from "@/lib/bitcoin-verify";
 import { DEFAULT_RETRY_AFTER_SECONDS } from "@/lib/stacks-api-fetch";
+import { TX_EVENT_MAX } from "@/lib/stacks-tx-events";
 import { stripHexPrefix } from "@/lib/validation/signature";
 import { createLogger, createConsoleLogger, isLogsRPC } from "@/lib/logging";
 import {
@@ -32,15 +41,23 @@ import {
   bountyStatus,
   buildPaidMessage,
   buildPayout,
+  clearPayoutUnread,
   getBounty,
   isWithinSignatureWindow,
   isPaidTransferConflict,
   listMembers,
+  listUnreadPayouts,
+  markPayoutUnread,
   recordMemberPayments,
   validatePaid,
   verifyPayoutTxid,
+  type BountyPayout,
   type BountyTeamMember,
+  type UnreadPayout,
 } from "@/lib/bounty";
+
+/** Retry-After for a payout whose unread marker could not be stored (D1 error). */
+const UNREAD_STORE_RETRY_AFTER_SECONDS = 5;
 
 export async function POST(
   request: NextRequest,
@@ -132,10 +149,38 @@ export async function POST(
       unread.final
         ? "Its events cannot all be read, so it cannot be checked automatically. Do not pay them again: report the txid at https://github.com/aibtcdev/landing-page/issues so it can be checked by hand."
         : `Retry POST /paid with this same txid in ${unread.retryAfterSeconds}s before sending them anything.`;
-    const recordedReply = (team: BountyTeamMember[], unread?: Unread) => {
+    // Markers other payout txids of this entry left. While one is set, the
+    // detail view holds back `payments` (#1165), so a reply here must not say
+    // "still owed, send each" either: that tx may already pay those members.
+    // null: the markers could not be read, so that is unknown (fail closed).
+    const otherUnread = async (txid: string): Promise<UnreadPayout[] | null> => {
+      if (!bounty.acceptedSubmissionId) return [];
+      try {
+        const all = await listUnreadPayouts(db, bounty.acceptedSubmissionId);
+        return all.filter((u) => !sameTxid(u.txid, txid));
+      } catch (e) {
+        logger.warn("bounty.paid_unread_list_failed", { bountyId: bounty.id, error: String(e) });
+        return null;
+      }
+    };
+    const heldBack = (others: UnreadPayout[] | null, payout: BountyPayout) => {
+      if (others !== null && others.length === 0) return null;
+      const who = payout.unpaid.map((u) => u.stxAddress).join(", ");
+      return others === null
+        ? {
+            fields: { paymentsUnavailable: true as const },
+            advice: `It is unknown whether another payout tx already pays ${who}, because the records of partly read payouts could not be loaded. Do not pay them yet: check GET /api/bounties/${bounty.id} first.`,
+          }
+        : {
+            fields: { unreadPayouts: others },
+            advice: `Payout tx ${others.map((u) => u.txid).join(", ")} could not be read to the end and may already pay ${who}. Do not pay them again: see unreadPayouts in GET /api/bounties/${bounty.id}.`,
+          };
+    };
+    const recordedReply = async (team: BountyTeamMember[], unread?: Unread) => {
       const mine = team.filter((m) => m.paidTxid && sameTxid(m.paidTxid, data.txid));
       if (mine.length === 0) return null;
       const payout = buildPayout(team);
+      const held = !unread && payout.unpaid.length > 0 ? heldBack(await otherUnread(data.txid), payout) : null;
       return NextResponse.json({
         bounty: { ...bounty, status },
         alreadyRecorded: true,
@@ -146,6 +191,7 @@ export async function POST(
         })),
         payout,
         ...(unread && payout.unpaid.length > 0 && unreadFields(unread)),
+        ...held?.fields,
         message:
           payout.unpaid.length === 0
             ? "This txid is already recorded. Every member is paid."
@@ -153,7 +199,9 @@ export async function POST(
               ? `This txid is already recorded for ${payout.membersPaid} of ${payout.membersTotal} members. It has not been checked for ${payout.unpaid
                   .map((u) => u.stxAddress)
                   .join(", ")}. ${unreadAdvice(unread)}`
-              : `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid; still owed: ${payout.unpaid
+              : held
+                ? `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid. ${held.advice}`
+                : `This txid is already recorded. ${payout.membersPaid} of ${payout.membersTotal} members paid; still owed: ${payout.unpaid
                   .map((u) => `${u.amountSats} sats to ${u.stxAddress}`)
                   .join(", ")}.`,
       }, unreadHeaders(unread, payout.unpaid.length));
@@ -161,7 +209,7 @@ export async function POST(
 
     if (status === "paid") {
       const done = bounty.acceptedSubmissionId
-        ? recordedReply((await listMembers(db, [bounty.acceptedSubmissionId])).get(bounty.acceptedSubmissionId) ?? [])
+        ? await recordedReply((await listMembers(db, [bounty.acceptedSubmissionId])).get(bounty.acceptedSubmissionId) ?? [])
         : null;
       if (done) return done;
       return NextResponse.json(
@@ -192,7 +240,42 @@ export async function POST(
     }
 
     const submissionId = bounty.acceptedSubmissionId;
+    // Best effort: a marker left behind only keeps the detail view from
+    // listing the unpaid members, the safe side of a missed clear.
+    const clearUnread = async (txid: string) => {
+      try {
+        await clearPayoutUnread(db, { submissionId, txid });
+      } catch (e) {
+        logger.warn("bounty.paid_unread_clear_failed", { bountyId: bounty.id, txid, error: String(e) });
+      }
+    };
     const team = (await listMembers(db, [submissionId])).get(submissionId) ?? [];
+    // Store (or turn final) the marker, before anything is recorded. Returns
+    // null once stored. On a D1 error (or 033 not applied yet) nothing is
+    // recorded: answer a retryable 503 that still names the unpaid members and
+    // says not to pay them, never a bare 500 a client could read as "not paid".
+    const storeUnread = async (txid: string, final: boolean) => {
+      try {
+        await markPayoutUnread(db, { submissionId, txid, final, markedAt: new Date().toISOString() });
+        return null;
+      } catch (e) {
+        logger.error("bounty.paid_unread_store_failed", { bountyId: bounty.id, txid, final, error: String(e) });
+        const payout = buildPayout(team);
+        return NextResponse.json(
+          {
+            error: "transient_store_failed",
+            code: "STORE_FAILED",
+            payout,
+            eventsIncomplete: true,
+            retryAfterSeconds: UNREAD_STORE_RETRY_AFTER_SECONDS,
+            message: `Hiro could not return all of this transaction's events, so it may pay ${payout.unpaid
+              .map((u) => u.stxAddress)
+              .join(", ")}. Do not pay them again. This check could not be saved, so nothing was recorded: retry POST /paid with this same txid in ${UNREAD_STORE_RETRY_AFTER_SECONDS}s.`,
+          },
+          { status: 503, headers: { "Retry-After": String(UNREAD_STORE_RETRY_AFTER_SECONDS) } }
+        );
+      }
+    };
     if (team.length === 0) {
       return NextResponse.json(
         { error: "submission_not_found", message: "Accepted submission has no members on record." },
@@ -201,7 +284,7 @@ export async function POST(
     }
     const unpaid = team.filter((m) => !m.paidTxid);
     if (unpaid.length === 0) {
-      const done = recordedReply(team);
+      const done = await recordedReply(team);
       if (done) return done;
       return NextResponse.json(
         {
@@ -239,7 +322,40 @@ export async function POST(
           : verify.code === "RATE_LIMITED" || verify.code === "HIRO_UNREACHABLE"
             ? { final: false, retryAfterSeconds: verify.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS }
             : undefined;
-      const retryReply = recordedReply(team, unread);
+      // Any other answer comes from reading the tx (all of it, or what decides
+      // it): no unpaid member is paid by it, so the detail can list them again.
+      if (!unread && verify.code !== "TX_NOT_FOUND" && verify.code !== "TX_NOT_CONFIRMED") {
+        await clearUnread(data.txid);
+      }
+      // A tx that can never be read to the end may pay any unpaid member,
+      // whether or not an earlier read found one: store it as final, so a
+      // marker a retryable read left turns final and a tx cut off before any
+      // member transfer is marked too. Only when the tx is tied to this
+      // bounty, though: a final marker is cleared only by hand, so one
+      // unrelated txid (the poster's own large contract call, pasted by
+      // mistake) must not hide the payment hints. Tied: the loaded events
+      // show a transfer to an unpaid member or this bounty's memo, or the txid
+      // is already recorded for a member.
+      const linked =
+        verify.linked === true || team.some((m) => m.paidTxid && sameTxid(m.paidTxid, data.txid));
+      let unlinkedTruncated = false;
+      if (verify.code === "EVENTS_TRUNCATED") {
+        if (linked) {
+          const failed = await storeUnread(data.txid, true);
+          if (failed) return failed;
+        } else {
+          await clearUnread(data.txid);
+          unlinkedTruncated = true;
+        }
+      } else if (verify.eventsUnread) {
+        // A later page could not be read before any member was found in it:
+        // the unread page may hold the payout, so hold the hints back until a
+        // retry reads it all (non-final, cleared by that read). A final
+        // marker stays final (markPayoutUnread never lowers it).
+        const failed = await storeUnread(data.txid, false);
+        if (failed) return failed;
+      }
+      const retryReply = await recordedReply(team, unread);
       if (retryReply) return retryReply;
       const statusCode = verify.code === "TX_NOT_CONFIRMED" ? 422 : 400;
       logger.warn("bounty.paid_verification_failed", {
@@ -253,9 +369,14 @@ export async function POST(
         return NextResponse.json(
           {
             error: verify.code.toLowerCase(),
-            message: verify.message,
+            message: verify.eventsUnread
+              ? `${verify.message} Some of its events are not read yet and may pay ${unpaid
+                  .map((m) => m.stxAddress)
+                  .join(", ")}. Do not pay them: retry POST /paid with this same txid in ${retryAfter}s.`
+              : verify.message,
             code: verify.code,
             retryAfterSeconds: retryAfter,
+            ...(verify.eventsUnread && { eventsIncomplete: true }),
           },
           {
             status: verify.code === "RATE_LIMITED" ? 429 : 503,
@@ -266,7 +387,9 @@ export async function POST(
       return NextResponse.json(
         {
           error: verify.code.toLowerCase(),
-          message: verify.message,
+          message: unlinkedTruncated
+            ? `The transaction has more events than can be read, and none of the first ${TX_EVENT_MAX} is an sBTC transfer from the poster to an unpaid member or carries the memo BNTY:${bounty.id}, so it is not taken as this bounty's payout. Check the txid. If it is the payout, do not pay again: report it at https://github.com/aibtcdev/landing-page/issues so it can be checked by hand.`
+            : verify.message,
           code: verify.code,
         },
         { status: statusCode }
@@ -305,6 +428,14 @@ export async function POST(
       );
     }
 
+    // Before recording: the moment the lead is recorded, the detail view
+    // would otherwise list the unread members as owed (#1165). If this write
+    // fails nothing is recorded, and the poster retries the same txid.
+    if (unread && verify.matched.length < unpaid.length) {
+      const failed = await storeUnread(verify.canonicalTxid, unread.final);
+      if (failed) return failed;
+    }
+
     let recorded: { recordedMembers: string[]; bountyPaid: boolean };
     try {
       recorded = await recordMemberPayments(db, {
@@ -331,6 +462,9 @@ export async function POST(
         canonicalTxid: verify.canonicalTxid,
         error: String(e),
       });
+      // The read got to the end: any unpaid member it does not pay is not
+      // paid by it, so its marker goes as on the success path below.
+      if (!unread) await clearUnread(verify.canonicalTxid);
       return NextResponse.json(
         {
           error: "txid_already_redeemed",
@@ -339,10 +473,13 @@ export async function POST(
         { status: 409 }
       );
     }
+    // After recording, so the unpaid members are never listed as owed while
+    // the ones this read found are not recorded yet.
+    if (!unread) await clearUnread(verify.canonicalTxid);
     if (recorded.recordedMembers.length === 0) {
       // A concurrent call with the same txid recorded these members first.
       const fresh = (await listMembers(db, [submissionId])).get(submissionId) ?? team;
-      const concurrentReply = recordedReply(fresh, unread);
+      const concurrentReply = await recordedReply(fresh, unread);
       if (concurrentReply) return concurrentReply;
       return NextResponse.json(
         { error: "conflict", message: "Bounty state changed concurrently. Re-fetch the bounty." },
@@ -363,6 +500,8 @@ export async function POST(
     ]);
     const freshTeam = freshMembers.get(submissionId) ?? team;
     const payout = buildPayout(freshTeam);
+    const held =
+      !unread && payout.unpaid.length > 0 ? heldBack(await otherUnread(verify.canonicalTxid), payout) : null;
     return NextResponse.json({
       bounty: { ...fresh, status: bountyStatus(fresh!) },
       // Only the members this call recorded (one paid concurrently by another
@@ -373,9 +512,12 @@ export async function POST(
       payout,
       ...(verify.underpaid.length > 0 && { underpaid: verify.underpaid }),
       ...(unread && payout.unpaid.length > 0 && unreadFields(unread)),
+      ...held?.fields,
       message:
         payout.unpaid.length === 0
           ? "Every member is paid. The bounty is paid."
+          : held
+            ? `${payout.membersPaid} of ${payout.membersTotal} members paid. ${held.advice}`
           : unread
             ? `${payout.membersPaid} of ${payout.membersTotal} members paid so far. Hiro could not return all of this transaction's events, so it may also pay ${payout.unpaid
                 .map((u) => u.stxAddress)

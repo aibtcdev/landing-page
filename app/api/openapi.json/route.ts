@@ -3740,7 +3740,8 @@ export function GET() {
             "block_time > acceptedAt − 60s. Hiro's canonical tx_id is stored on each paid member. " +
             "Each member's transfer is verified on its own and one txid can pay several members. The bounty becomes `paid` only once every member is paid; " +
             "until then `payout.unpaid` lists who is still owed. A transfer below a member's share is not recorded and is returned in `underpaid`. " +
-            "When `eventsIncomplete` is true, the tx may also pay the members in `payout.unpaid`: do not pay them; retry the same txid after `retryAfterSeconds` if given, otherwise report the txid to be checked by hand.",
+            "When `eventsIncomplete` is true, the tx may also pay the members in `payout.unpaid`: do not pay them; retry the same txid after `retryAfterSeconds` if given, otherwise report the txid to be checked by hand. " +
+            "Until a later call reads that txid to the end, GET /api/bounties/{id} lists it in `unreadPayouts` and leaves those members out of `payments` (an EVENTS_TRUNCATED 400 is listed there as `final` too when the events read tie the tx to this bounty, and a 503/429 from an events page that could not be read is listed as not final). While any such txid is listed, /paid replies carry `unreadPayouts` instead of \"still owed\" advice.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {
             required: true,
@@ -3754,7 +3755,7 @@ export function GET() {
             "409": { description: "This transfer is already recorded (txid_already_redeemed), or already_paid (every member is paid)" },
             "422": { description: "Invalid status (must be winner-announced), or TX_NOT_CONFIRMED" },
             "429": { description: "RATE_LIMITED: Hiro rate limit reached while verifying. Retry after the Retry-After header (seconds); the body repeats it as retryAfterSeconds." },
-            "503": { description: "HIRO_UNREACHABLE: Hiro could not be read while verifying (retryable, not a verdict). Retry the same txid after the Retry-After header (seconds); the body repeats it as retryAfterSeconds." },
+            "503": { description: "HIRO_UNREACHABLE: Hiro could not be read while verifying (retryable, not a verdict). Retry the same txid after the Retry-After header (seconds); the body repeats it as retryAfterSeconds. STORE_FAILED: the tx was not read to the end and that could not be saved, so nothing was recorded; the body carries `payout` and `eventsIncomplete: true`: do not pay the members in `payout.unpaid`, retry the same txid after Retry-After." },
           },
         },
       },
@@ -5041,6 +5042,19 @@ export function GET() {
               description: "With eventsIncomplete: resubmit the same txid after this many seconds (also sent as Retry-After). Absent means a retry cannot read more: report the txid instead.",
             },
             alreadyRecorded: { type: "boolean", description: "This txid was already recorded for this entry (a retry)." },
+            unreadPayouts: {
+              type: "array",
+              description:
+                "Other payout txids of this entry that could not be read to the end: they may already pay the members in payout.unpaid, so do not pay them. Same list as the detail GET.",
+              items: {
+                type: "object",
+                properties: { txid: { type: "string" }, final: { type: "boolean" } },
+              },
+            },
+            paymentsUnavailable: {
+              type: "boolean",
+              description: "true when those records could not be read: it is unknown whether another payout tx already pays the unpaid members. Read the detail GET before paying.",
+            },
             message: { type: "string", description: "What is paid and who is still owed." },
           },
         },
@@ -5133,10 +5147,25 @@ export function GET() {
             payout: { $ref: "#/components/schemas/BountyPayout" },
             payments: {
               type: "array",
-              description: "While status='winner-announced': one sBTC transfer per unpaid member of the winning entry.",
+              description:
+                "While status='winner-announced': one sBTC transfer per unpaid member of the winning entry. Empty while `unreadPayouts` or `paymentsUnavailable` is set: do not fall back to `payout.unpaid`, those members may already be paid.",
               items: { $ref: "#/components/schemas/BountyPaymentHint" },
             },
             payment: { $ref: "#/components/schemas/BountyPaymentHint", description: "Solo winner only, kept for older clients. Use `payments`." },
+            unreadPayouts: {
+              type: "array",
+              description:
+                "Set while a POST /paid of one of these txids returned eventsIncomplete or EVENTS_TRUNCATED: the tx may also pay the members in payout.unpaid, so do not pay them. Resubmit the txid to POST /paid; a read that gets to the end clears it. `final` means it can never be read to the end: report the txid instead.",
+              items: {
+                type: "object",
+                properties: { txid: { type: "string" }, final: { type: "boolean" } },
+              },
+            },
+            paymentsUnavailable: {
+              type: "boolean",
+              description:
+                "true when the unreadPayouts records could not be read: `payments` is empty because it is unknown whether a payout tx already pays the unpaid members. Read the detail again before paying.",
+            },
           },
         },
         BountySubmissionsPageResponse: {

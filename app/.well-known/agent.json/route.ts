@@ -670,6 +670,7 @@ export function GET() {
           "the lead lists teammates, each teammate confirms with their own signature, and the reward is split evenly. " +
           "Posters accept a winner, pay every member directly, then prove each payment with a confirmed on-chain sBTC txid; " +
           "the platform verifies sender/recipient/amount and a required memo binding (\"BNTY:{bountyId}\") on Hiro for each member. " +
+          "Pay from the detail's `payments` list, not `payout.unpaid`: it is empty while a payout tx could not be read to the end (`unreadPayouts`), since that tx may already pay those members. " +
           "Status is derived from timestamps: scheduled / open / judging / winner-announced / paid / abandoned / cancelled. " +
           "All POSTs are Bitcoin-signed (BIP-137/BIP-322); use the MCP `btc_sign_message` tool.",
         tags: ["bounty", "tasks", "rewards", "sbtc", "marketplace", "transparency"],

@@ -23,6 +23,9 @@ const verifyPayoutTxidMock = vi.fn();
 const recordMemberPaymentsMock = vi.fn();
 const listMembersMock = vi.fn();
 const reserveTxidMock = vi.fn();
+const markPayoutUnreadMock = vi.fn();
+const clearPayoutUnreadMock = vi.fn();
+const listUnreadPayoutsMock = vi.fn();
 
 vi.mock("@/lib/bounty", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/bounty")>();
@@ -35,6 +38,9 @@ vi.mock("@/lib/bounty", async (importOriginal) => {
     recordMemberPayments: (...args: unknown[]) => recordMemberPaymentsMock(...args),
     listMembers: (...args: unknown[]) => listMembersMock(...args),
     reserveTxid: (...args: unknown[]) => reserveTxidMock(...args),
+    markPayoutUnread: (...args: unknown[]) => markPayoutUnreadMock(...args),
+    clearPayoutUnread: (...args: unknown[]) => clearPayoutUnreadMock(...args),
+    listUnreadPayouts: (...args: unknown[]) => listUnreadPayoutsMock(...args),
   };
 });
 
@@ -134,6 +140,9 @@ beforeEach(() => {
   listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, SOLO_TEAM]]));
   recordMemberPaymentsMock.mockResolvedValue({ recordedMembers: [WINNER_BTC], bountyPaid: true });
   reserveTxidMock.mockResolvedValue(undefined);
+  markPayoutUnreadMock.mockResolvedValue(undefined);
+  clearPayoutUnreadMock.mockResolvedValue(undefined);
+  listUnreadPayoutsMock.mockResolvedValue([]);
 });
 
 // ---------------------------------------------------------------------------
@@ -578,5 +587,329 @@ describe("POST /api/bounties/[id]/paid: team payouts", () => {
     expect(recordMemberPaymentsMock.mock.calls[0][1].payments).toEqual([
       { btcAddress: WINNER_BTC, eventIndex: -1, amountSats: 5000 },
     ]);
+  });
+});
+
+describe("POST /api/bounties/[id]/paid: partly read payout marker for the detail view (#1165)", () => {
+  const TEAM = [member(WINNER_BTC, WINNER_STX, 2500), member(PARTNER_BTC, PARTNER_STX, 2500)];
+  const LEAD_PAID = [member(WINNER_BTC, WINNER_STX, 2500, TXID), TEAM[1]];
+
+  function verifiedLead(eventsIncomplete?: "retryable" | "final") {
+    const bounty = makeBounty();
+    const blockTimeIso = new Date(Date.parse(bounty.acceptedAt!) + 3_600_000).toISOString();
+    getBountyMock.mockResolvedValue(bounty);
+    listMembersMock
+      .mockResolvedValueOnce(new Map([[SUBMISSION_ID, TEAM]]))
+      .mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: true,
+      canonicalTxid: TXID,
+      blockTimeIso,
+      matched: [{ btcAddress: WINNER_BTC, stxAddress: WINNER_STX, eventIndex: 0, amount: 2500 }],
+      underpaid: [],
+      ...(eventsIncomplete && { eventsIncomplete }),
+    });
+    recordMemberPaymentsMock.mockResolvedValue({ recordedMembers: [WINNER_BTC], bountyPaid: false });
+  }
+
+  it("stores the marker before recording, so the detail never lists the unread members as owed", async () => {
+    verifiedLead("retryable");
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    expect(markPayoutUnreadMock).toHaveBeenCalledTimes(1);
+    expect(markPayoutUnreadMock.mock.calls[0][1]).toMatchObject({
+      submissionId: SUBMISSION_ID,
+      txid: TXID,
+      final: false,
+    });
+    expect(markPayoutUnreadMock.mock.invocationCallOrder[0]).toBeLessThan(
+      recordMemberPaymentsMock.mock.invocationCallOrder[0]
+    );
+    expect(clearPayoutUnreadMock).not.toHaveBeenCalled();
+  });
+
+  it("marks a read that can never complete as final", async () => {
+    verifiedLead("final");
+    await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(markPayoutUnreadMock.mock.calls[0][1]).toMatchObject({ submissionId: SUBMISSION_ID, txid: TXID, final: true });
+  });
+
+  it("stores no marker when the partial read already found every unpaid member", async () => {
+    const bounty = makeBounty();
+    const blockTimeIso = new Date(Date.parse(bounty.acceptedAt!) + 3_600_000).toISOString();
+    getBountyMock.mockResolvedValue(bounty);
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: true,
+      canonicalTxid: TXID,
+      blockTimeIso,
+      matched: [{ btcAddress: PARTNER_BTC, stxAddress: PARTNER_STX, eventIndex: 2, amount: 2500 }],
+      underpaid: [],
+      eventsIncomplete: "retryable",
+    });
+    recordMemberPaymentsMock.mockResolvedValue({ recordedMembers: [PARTNER_BTC], bountyPaid: true });
+    await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(markPayoutUnreadMock).not.toHaveBeenCalled();
+  });
+
+  it("records nothing when the marker cannot be stored, and answers a retryable 503 that says not to pay", async () => {
+    verifiedLead("retryable");
+    markPayoutUnreadMock.mockRejectedValue(new Error("D1_ERROR: no such table: bounty_unread_payouts"));
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("5");
+    const json = (await res.json()) as {
+      code: string;
+      eventsIncomplete?: boolean;
+      retryAfterSeconds?: number;
+      payout: { unpaid: { stxAddress: string }[] };
+      message: string;
+    };
+    expect(json).toMatchObject({ code: "STORE_FAILED", eventsIncomplete: true, retryAfterSeconds: 5 });
+    // Nothing was recorded, so every unpaid member is still listed, with the advice not to pay them.
+    expect(json.payout.unpaid.map((u) => u.stxAddress)).toEqual([WINNER_STX, PARTNER_STX]);
+    expect(json.message).toContain(PARTNER_STX);
+    expect(json.message).toMatch(/Do not pay them again/);
+    expect(json.message).toMatch(/same txid/);
+    expect(recordMemberPaymentsMock).not.toHaveBeenCalled();
+  });
+
+  it("a complete read of the txid clears its marker after recording", async () => {
+    verifiedLead();
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    expect(markPayoutUnreadMock).not.toHaveBeenCalled();
+    expect(clearPayoutUnreadMock).toHaveBeenCalledWith({}, { submissionId: SUBMISSION_ID, txid: TXID });
+    expect(clearPayoutUnreadMock.mock.invocationCallOrder[0]).toBeGreaterThan(
+      recordMemberPaymentsMock.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("a failed clear still answers 200: the marker only holds back the payment hints", async () => {
+    verifiedLead();
+    clearPayoutUnreadMock.mockRejectedValue(new Error("D1_ERROR: database is locked"));
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+  });
+
+  it("a retry that reads the whole tx and finds nobody else clears the marker", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+    verifyPayoutTxidMock.mockResolvedValue({ ok: false, code: "WRONG_RECIPIENT", message: "no unpaid member" });
+    const res = await POST(paidRequest(TXID.slice(2)), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    expect(clearPayoutUnreadMock).toHaveBeenCalledWith({}, { submissionId: SUBMISSION_ID, txid: TXID.slice(2) });
+  });
+
+  it.each(["RATE_LIMITED", "HIRO_UNREACHABLE", "TX_NOT_FOUND", "TX_NOT_CONFIRMED"])(
+    "a retry that cannot read the tx (%s) leaves the marker as it is",
+    async (code) => {
+      getBountyMock.mockResolvedValue(makeBounty());
+      listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+      verifyPayoutTxidMock.mockResolvedValue({ ok: false, code, message: "unread" });
+      await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+      expect(clearPayoutUnreadMock).not.toHaveBeenCalled();
+      expect(markPayoutUnreadMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("a full read that pays nobody clears the marker even when nothing was recorded for the txid", async () => {
+    // A marker is stored before recording, so a failed record can leave one
+    // behind for a txid that no member row names.
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, TEAM]]));
+    verifyPayoutTxidMock.mockResolvedValue({ ok: false, code: "AMOUNT_TOO_LOW", message: "short" });
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(400);
+    expect(clearPayoutUnreadMock).toHaveBeenCalledWith({}, { submissionId: SUBMISSION_ID, txid: TXID });
+  });
+
+  it("a retry that finds the tx truncated for good turns its marker final", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+    verifyPayoutTxidMock.mockResolvedValue({ ok: false, code: "EVENTS_TRUNCATED", message: "too long" });
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    expect(markPayoutUnreadMock).toHaveBeenCalledTimes(1);
+    expect(markPayoutUnreadMock.mock.calls[0][1]).toMatchObject({ submissionId: SUBMISSION_ID, txid: TXID, final: true });
+    expect(clearPayoutUnreadMock).not.toHaveBeenCalled();
+    const json = (await res.json()) as { alreadyRecorded: boolean; eventsIncomplete?: boolean; message: string };
+    expect(json.alreadyRecorded).toBe(true);
+    expect(json.eventsIncomplete).toBe(true);
+    expect(json.message).toMatch(/report the txid/);
+  });
+
+  it("a tx cut off before any member transfer is found stores a final marker when its events tie it to the bounty", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, TEAM]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: false,
+      code: "EVENTS_TRUNCATED",
+      message: "too long",
+      eventsUnread: true,
+      linked: true,
+    });
+    const res = await POST(paidRequest(TXID.slice(2)), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("EVENTS_TRUNCATED");
+    expect(markPayoutUnreadMock).toHaveBeenCalledTimes(1);
+    expect(markPayoutUnreadMock.mock.calls[0][1]).toMatchObject({
+      submissionId: SUBMISSION_ID,
+      txid: TXID.slice(2),
+      final: true,
+    });
+    expect(recordMemberPaymentsMock).not.toHaveBeenCalled();
+  });
+
+  it("an EVENTS_TRUNCATED read whose marker cannot be stored answers a retryable 503, not the final 400", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, TEAM]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: false,
+      code: "EVENTS_TRUNCATED",
+      message: "too long",
+      eventsUnread: true,
+      linked: true,
+    });
+    markPayoutUnreadMock.mockRejectedValue(new Error("D1_ERROR: database is locked"));
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("5");
+    const json = (await res.json()) as { code: string; eventsIncomplete?: boolean; message: string };
+    expect(json.code).toBe("STORE_FAILED");
+    expect(json.eventsIncomplete).toBe(true);
+    expect(json.message).toMatch(/Do not pay them again/);
+  });
+
+  it("a truncated tx with nothing tying it to the bounty stores no marker (wrong txid must not hide the hints)", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, TEAM]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: false,
+      code: "EVENTS_TRUNCATED",
+      message: "too long",
+      eventsUnread: true,
+      linked: false,
+    });
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { code: string; message: string };
+    expect(json.code).toBe("EVENTS_TRUNCATED");
+    expect(json.message).toMatch(/not taken as this bounty's payout/);
+    expect(json.message).toContain(`BNTY:${BOUNTY_ID}`);
+    expect(markPayoutUnreadMock).not.toHaveBeenCalled();
+    // A marker an earlier unreadable page left for this txid goes too: 500 events read, none related.
+    expect(clearPayoutUnreadMock).toHaveBeenCalledWith({}, { submissionId: SUBMISSION_ID, txid: TXID });
+  });
+
+  it("a truncated tx already recorded for a member keeps a final marker even with no link in the events", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+    verifyPayoutTxidMock.mockResolvedValue({
+      ok: false,
+      code: "EVENTS_TRUNCATED",
+      message: "too long",
+      eventsUnread: true,
+      linked: false,
+    });
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    expect(markPayoutUnreadMock.mock.calls[0][1]).toMatchObject({ txid: TXID, final: true });
+  });
+
+  it.each(["HIRO_UNREACHABLE", "RATE_LIMITED"])(
+    "a later page that cannot be read (%s) before any member is found stores a non-final marker",
+    async (code) => {
+      getBountyMock.mockResolvedValue(makeBounty());
+      listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, TEAM]]));
+      verifyPayoutTxidMock.mockResolvedValue({
+        ok: false,
+        code,
+        message: "Could not read the transaction events.",
+        eventsUnread: true,
+        linked: false,
+        retryAfterSeconds: 7,
+      });
+      const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+      expect(res.status).toBe(code === "RATE_LIMITED" ? 429 : 503);
+      expect(markPayoutUnreadMock).toHaveBeenCalledTimes(1);
+      expect(markPayoutUnreadMock.mock.calls[0][1]).toMatchObject({
+        submissionId: SUBMISSION_ID,
+        txid: TXID,
+        final: false,
+      });
+      const json = (await res.json()) as { message: string; eventsIncomplete?: boolean };
+      expect(json.eventsIncomplete).toBe(true);
+      expect(json.message).toMatch(/Do not pay them/);
+      expect(json.message).toContain(PARTNER_STX);
+      expect(recordMemberPaymentsMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("a fully read payout does not say 'send each' while another txid's marker is set", async () => {
+    verifiedLead();
+    const OTHER = "0x" + "ab".repeat(32);
+    listUnreadPayoutsMock.mockResolvedValue([{ txid: OTHER, final: false }]);
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { message: string; unreadPayouts?: { txid: string }[] };
+    expect(json.unreadPayouts).toEqual([{ txid: OTHER, final: false }]);
+    expect(json.message).not.toMatch(/Send each|Still owed/);
+    expect(json.message).toMatch(/Do not pay them again/);
+    expect(json.message).toContain(OTHER);
+  });
+
+  it("this txid's own marker (cleared by the full read) does not count as another one", async () => {
+    verifiedLead();
+    listUnreadPayoutsMock.mockResolvedValue([{ txid: TXID.toUpperCase().replace("0X", "0x"), final: false }]);
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    const json = (await res.json()) as { message: string; unreadPayouts?: unknown };
+    expect(json.unreadPayouts).toBeUndefined();
+    expect(json.message).toMatch(/Send each/);
+  });
+
+  it("fails closed when the markers cannot be read: no 'send each' advice", async () => {
+    verifiedLead();
+    listUnreadPayoutsMock.mockRejectedValue(new Error("D1_ERROR: database is locked"));
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { message: string; paymentsUnavailable?: boolean };
+    expect(json.paymentsUnavailable).toBe(true);
+    expect(json.message).not.toMatch(/Send each|Still owed/);
+    expect(json.message).toMatch(/Do not pay them yet/);
+  });
+
+  it("an 'already recorded' retry does not list members as owed while another txid's marker is set", async () => {
+    getBountyMock.mockResolvedValue(makeBounty());
+    listMembersMock.mockResolvedValue(new Map([[SUBMISSION_ID, LEAD_PAID]]));
+    verifyPayoutTxidMock.mockResolvedValue({ ok: false, code: "TX_NOT_FOUND", message: "not indexed" });
+    const OTHER = "0x" + "cd".repeat(32);
+    listUnreadPayoutsMock.mockResolvedValue([{ txid: OTHER, final: true }]);
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { alreadyRecorded: boolean; message: string; unreadPayouts?: unknown[] };
+    expect(json.alreadyRecorded).toBe(true);
+    expect(json.unreadPayouts).toHaveLength(1);
+    expect(json.message).not.toMatch(/still owed/);
+  });
+
+  it("a complete read refused as txid_already_redeemed still clears the marker", async () => {
+    verifiedLead();
+    recordMemberPaymentsMock.mockRejectedValue(
+      new Error("D1_ERROR: UNIQUE constraint failed: bounty_submission_members.paid_txid, bounty_submission_members.paid_event_index")
+    );
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(409);
+    expect(clearPayoutUnreadMock).toHaveBeenCalledWith({}, { submissionId: SUBMISSION_ID, txid: TXID });
+  });
+
+  it("a partial read refused as txid_already_redeemed keeps the marker", async () => {
+    verifiedLead("retryable");
+    recordMemberPaymentsMock.mockRejectedValue(
+      new Error("D1_ERROR: UNIQUE constraint failed: bounty_submission_members.paid_txid, bounty_submission_members.paid_event_index")
+    );
+    const res = await POST(paidRequest(), { params: Promise.resolve({ id: BOUNTY_ID }) });
+    expect(res.status).toBe(409);
+    expect(clearPayoutUnreadMock).not.toHaveBeenCalled();
   });
 });
