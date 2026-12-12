@@ -398,7 +398,9 @@ export function GET() {
                             description:
                               "Recovered BTC address from the verified senderSignature. Present " +
                               "whenever authenticated is true and may be set even if the sender " +
-                              "is not a registered agent.",
+                              "is not a registered agent. Replies go to the payer's agent; this " +
+                              "signer is used only when no payer was recorded, matched to the " +
+                              "agent whose key made the signature (any BIP-137 header type).",
                           },
                           paymentStatus: {
                             type: "string",
@@ -788,10 +790,13 @@ export function GET() {
             },
             "422": {
               description:
-                "reply_recipient_unregistered: the original sender is not a registered " +
-                "agent, so the reply cannot be delivered until that sender registers. " +
-                "retryable is false: do not retry before then. If no payer address was " +
-                "recorded for the message, the reply cannot be delivered: do not retry.",
+                "reply_recipient_unregistered: the original message's payer is not a " +
+                "registered agent (or, when no payer was recorded, no registered agent " +
+                "owns the key behind its signed sender senderBtcAddress, whatever the " +
+                "BIP-137 header type), so the reply cannot be delivered until that " +
+                "sender registers. retryable is " +
+                "false: do not retry before then. If neither a signed sender nor a payer " +
+                "address was recorded for the message, the reply cannot be delivered: do not retry.",
               content: {
                 "application/json": {
                   schema: {

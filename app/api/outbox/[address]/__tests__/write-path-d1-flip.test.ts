@@ -43,8 +43,10 @@ vi.mock("@/lib/inbox/d1-reads", () => ({
 }));
 
 vi.mock("@/lib/inbox/d1-dual-write", () => ({
-  // P3: insertReplyToD1 returns D1WriteResult {changes}
-  insertReplyToD1: vi.fn().mockResolvedValue({ changes: 1 }),
+  // P3: insertReplyToD1 returns {changes} plus the recipient it resolved (ADDR_B)
+  insertReplyToD1: vi
+    .fn()
+    .mockResolvedValue({ changes: 1, toBtcAddress: "bc1qw0y4ant38zykzjqssgnujqmszruvhkwupvp6dn" }),
   updateMessageStateD1: vi.fn().mockResolvedValue(undefined),
   // #945 twin: replying to an unread message marks it read via this guarded
   // UPDATE; changes === 1 signals a real unread→read transition.
@@ -64,8 +66,11 @@ vi.mock("@/lib/inbox/stats", () => ({
   }),
 }));
 
-vi.mock("@/lib/bitcoin-verify", () => ({
+vi.mock("@/lib/bitcoin-verify", async (importOriginal) => ({
   verifyBitcoinSignature: vi.fn(),
+  // Real key recovery, so the route's signerAddressCandidates can be checked end to end.
+  bip137KeyAddresses: (await importOriginal<typeof import("@/lib/bitcoin-verify")>())
+    .bip137KeyAddresses,
 }));
 
 vi.mock("@/lib/logging", () => ({
@@ -95,7 +100,12 @@ import {
   getInboxMessageFromD1,
   getReplyForMessageFromD1,
 } from "@/lib/inbox/d1-reads";
-import { insertReplyToD1, markMessageReadIfUnread } from "@/lib/inbox/d1-dual-write";
+import {
+  insertReplyToD1,
+  markMessageReadIfUnread,
+  updateMessageStateD1,
+} from "@/lib/inbox/d1-dual-write";
+import { BIP137_HEADER, SIGNER_KEY_ADDRESSES, signBip137 } from "@/lib/inbox/__tests__/bip137-fixture";
 import { decrementUnreadStats } from "@/lib/inbox/stats";
 import { verifyBitcoinSignature } from "@/lib/bitcoin-verify";
 
@@ -294,7 +304,8 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
       retryable: false,
     });
     expect(res.headers.get("Retry-After")).toBeNull();
-    expect(body.message).toMatch(/unless the sender registers/);
+    // A payer was recorded, so the payer decided routing: name it, not "the sender".
+    expect(body.message).toMatch(/wallet that paid for this message.*unless the payer registers/);
   });
 
   it("no payer address recorded: 422 says not to retry, not to wait for registration", async () => {
@@ -308,8 +319,66 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     expect(res.status).toBe(422);
     const body = await res.json();
     expect(body.error).toBe("reply_recipient_unregistered");
-    expect(body.message).toMatch(/no payer address was recorded/i);
+    expect(body.message).toMatch(/no sender or payer address was recorded/i);
     expect(body.message).not.toMatch(/registers/);
+  });
+
+  it("passes the parent's signed senderBtcAddress to insertReplyToD1 (#1166)", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({ ...INBOX_MESSAGE, senderBtcAddress: ADDR_B });
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const [, reply, signerAddresses] = (insertReplyToD1 as Mock).mock.calls[0];
+    expect(reply.toBtcAddress).toBe(INBOX_MESSAGE.fromAddress);
+    // No stored signature to recover a key from: the raw address only.
+    expect(signerAddresses).toEqual([ADDR_B]);
+  });
+
+  it("P2PKH-header signer (#1173 review): passes every address of the signing key, raw first", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({
+      ...INBOX_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: SIGNER_KEY_ADDRESSES.p2pkh,
+      senderSignature: signBip137(`Inbox Message | ${INBOX_MESSAGE.content}`, BIP137_HEADER.p2pkh),
+      authenticated: true,
+    });
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const [, , signerAddresses] = (insertReplyToD1 as Mock).mock.calls[0];
+    expect(signerAddresses).toEqual([
+      SIGNER_KEY_ADDRESSES.p2pkh,
+      SIGNER_KEY_ADDRESSES.p2wpkh,
+      SIGNER_KEY_ADDRESSES.p2shP2wpkh,
+    ]);
+  });
+
+  it("201 body reports the resolved BTC recipient, not the payer's raw STX address", async () => {
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { reply: { toBtcAddress: string } };
+    expect(body.reply.toBtcAddress).toBe(ADDR_B);
+    expect(body.reply.toBtcAddress).not.toBe(INBOX_MESSAGE.fromAddress);
+  });
+
+  it("no payer address but a signed sender: 422 points at registration, not 'nothing recorded' (#1166)", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({
+      ...INBOX_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: ADDR_B,
+    });
+    const err = new Error('Unable to resolve reply recipient BTC address from "unknown"');
+    err.name = "ReplyRecipientUnresolvableError";
+    (insertReplyToD1 as Mock).mockRejectedValueOnce(err);
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.message).toMatch(/signer of this message.*unless the signer registers/);
   });
 
   it("a real D1 failure on reply insert still returns 503 + Retry-After: 5", async () => {
@@ -401,6 +470,60 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const [, secondAddr, secondMsg] = (getInboxMessageFromD1 as Mock).mock.calls[1];
     expect(secondAddr).toBe(ADDR_A);
     expect(secondMsg).toBe(MSG_ID);
+  });
+
+  it("recovery that hits ON CONFLICT DO NOTHING: 201 reports the stored recipient insertReplyToD1 read back", async () => {
+    const STORED_P = "bc1qstoredpayer333333333333333333333333333333";
+    (getReplyForMessageFromD1 as Mock).mockResolvedValue({ ...EXISTING_REPLY, toBtcAddress: STORED_P });
+    (getInboxMessageFromD1 as Mock)
+      .mockResolvedValueOnce({ ...INBOX_MESSAGE, senderBtcAddress: ADDR_B })
+      .mockResolvedValueOnce({ ...INBOX_MESSAGE, repliedAt: null });
+    // The row already existed: changes 0, and the helper returns its stored to_btc_address.
+    (insertReplyToD1 as Mock).mockResolvedValueOnce({ changes: 0, toBtcAddress: STORED_P });
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { recovered: boolean; reply: { toBtcAddress: string } };
+    expect(body.recovered).toBe(true);
+    expect(body.reply.toBtcAddress).toBe(STORED_P);
+  });
+
+  it("ON CONFLICT DO NOTHING with other stored text: repliedAt, parent replied_at and feedbackHash follow the stored reply", async () => {
+    (getReplyForMessageFromD1 as Mock).mockResolvedValue(EXISTING_REPLY);
+    (getInboxMessageFromD1 as Mock)
+      .mockResolvedValueOnce(INBOX_MESSAGE)
+      .mockResolvedValueOnce({ ...INBOX_MESSAGE, repliedAt: null });
+    // The stored row holds EXISTING_REPLY's text; this request sent "hello" / "sig123".
+    (insertReplyToD1 as Mock).mockResolvedValueOnce({
+      changes: 0,
+      toBtcAddress: ADDR_B,
+      stored: {
+        reply: EXISTING_REPLY.reply,
+        signature: EXISTING_REPLY.signature,
+        repliedAt: EXISTING_REPLY.repliedAt,
+      },
+    });
+
+    const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      reply: { repliedAt: string };
+      reputationPayload: { feedbackHash: string };
+    };
+    expect(body.reply.repliedAt).toBe(EXISTING_REPLY.repliedAt);
+    expect(updateMessageStateD1).toHaveBeenCalledWith(expect.anything(), MSG_ID, {
+      repliedAt: EXISTING_REPLY.repliedAt,
+    });
+    const sha256Hex = async (text: string) =>
+      Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    expect(body.reputationPayload.feedbackHash).toBe(
+      await sha256Hex(`${MSG_ID}${EXISTING_REPLY.reply}${EXISTING_REPLY.signature}`)
+    );
+    expect(body.reputationPayload.feedbackHash).not.toBe(await sha256Hex(`${MSG_ID}hellosig123`));
   });
 
   it("DB binding absent → 503 (D1 is now auth gate for POST outbox)", async () => {

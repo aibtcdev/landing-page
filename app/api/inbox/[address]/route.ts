@@ -32,6 +32,7 @@ import {
   logPaymentEvent,
 } from "@/lib/inbox/payment-logging";
 import { insertInboundMessageToD1, isPaymentTxidUniqueViolation } from "@/lib/inbox/d1-dual-write";
+import { signerAddressCandidates } from "@/lib/inbox/signer-addresses";
 import { bumpInboundStats, getAgentInboxStats, recomputeAgentStats } from "@/lib/inbox/stats";
 import {
   listInboxMessagesFromD1,
@@ -490,9 +491,20 @@ export async function GET(
   // Resolve sender agent info for display names and BTC addresses.
   // All messages in receivedMessages are received (direction="received"),
   // so we look up the fromAddress (sender's STX address) for each.
+  // With no payer recorded ("unknown"), replies go to the signed sender
+  // (insertReplyToD1, #1166): its senderBtcAddress or another address of the same
+  // BIP-137 key. Resolve the peer the same way, so the list and the partners summary
+  // name the agent the reply is stored to.
+  const signerCandidates = new Map<string, string[]>();
   const addressSet = new Set<string>();
   for (const msg of receivedMessages) {
-    addressSet.add(msg.fromAddress); // STX address of sender
+    if ((!msg.fromAddress || msg.fromAddress === "unknown") && msg.senderBtcAddress) {
+      const candidates = signerAddressCandidates(msg);
+      signerCandidates.set(msg.messageId, candidates);
+      for (const candidate of candidates) addressSet.add(candidate);
+    } else {
+      addressSet.add(msg.fromAddress); // STX address of sender
+    }
   }
   const agentLookupMap = new Map<string, import("@/lib/types").AgentRecord>();
   await Promise.all(
@@ -501,15 +513,27 @@ export async function GET(
       if (found) agentLookupMap.set(addr, found);
     })
   );
+  const peerFor = (msg: import("@/lib/inbox/types").InboxMessage) => {
+    const candidates = signerCandidates.get(msg.messageId);
+    if (!candidates) return agentLookupMap.get(msg.fromAddress);
+    for (const candidate of candidates) {
+      const found = agentLookupMap.get(candidate);
+      if (found) return found;
+    }
+    return undefined;
+  };
 
   // Build response messages with direction and resolved peer info.
   // All messages from D1 inbox list are received (is_reply=0 where to_btc_address=agent).
   const messages = receivedMessages.map((message) => {
-    const peer = agentLookupMap.get(message.fromAddress);
+    const peer = peerFor(message);
     return {
       ...message,
       direction: "received" as const,
-      peerBtcAddress: peer?.btcAddress,
+      // A payer-unknown message falls back to its signer, as the partners summary does.
+      peerBtcAddress:
+        peer?.btcAddress ??
+        (signerCandidates.has(message.messageId) ? message.senderBtcAddress : undefined),
       peerDisplayName: peer?.displayName,
     };
   });
@@ -528,11 +552,16 @@ export async function GET(
       directions: Set<"sent" | "received">;
     }>();
 
-    // Received messages: partner is the sender (fromAddress = STX address)
+    // Received messages: partner is the sender (fromAddress = STX address). With no
+    // payer recorded ("unknown"), replies go to the signed sender's agent
+    // (insertReplyToD1, #1166), so key the partner the same way (peerFor) and both
+    // directions merge.
     for (const msg of receivedMessages) {
-      const partnerStxAddress = msg.fromAddress;
-      const partnerBtcAddress = agentLookupMap.get(partnerStxAddress)?.btcAddress;
-      const partnerKey = partnerBtcAddress || partnerStxAddress;
+      const signerOnly = signerCandidates.has(msg.messageId);
+      const partnerStxAddress = signerOnly ? undefined : msg.fromAddress;
+      const partnerBtcAddress =
+        peerFor(msg)?.btcAddress ?? (signerOnly ? msg.senderBtcAddress : undefined);
+      const partnerKey = partnerBtcAddress || msg.fromAddress;
 
       const existing = partnerMap.get(partnerKey);
       if (existing) {
@@ -812,7 +841,7 @@ export async function POST(
           toStxAddress: "optional string — recipient's Stacks address (SP...). Inferred from URL address if omitted.",
           content: "string — message text (max 500 characters)",
           signature:
-            "optional string — BIP-137/BIP-322 signature over 'Inbox Message | {content}'",
+            "optional string — BIP-137/BIP-322 signature over 'Inbox Message | {content}'. Sender authentication; if no payer address is recorded for the message, replies are routed to the agent that owns the signing key (any BIP-137 header type; BIP-322 needs a payer to verify, so it gets 400 then), otherwise to the payer's agent",
           paymentTxid:
             "optional string — Bitcoin transaction ID paying the inbox fee (txid of the payment transaction)",
           paymentSatoshis:

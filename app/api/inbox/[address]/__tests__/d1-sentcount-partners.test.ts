@@ -65,8 +65,11 @@ vi.mock("@/lib/inbox", () => ({
   enqueueInboxReconciliation: vi.fn(),
 }));
 
-vi.mock("@/lib/bitcoin-verify", () => ({
+vi.mock("@/lib/bitcoin-verify", async (importOriginal) => ({
   verifyBitcoinSignature: vi.fn(),
+  // Real key recovery for signerAddressCandidates (payer-unknown messages, #1166).
+  bip137KeyAddresses: (await importOriginal<typeof import("@/lib/bitcoin-verify")>())
+    .bip137KeyAddresses,
 }));
 
 vi.mock("@/lib/inbox/payment-logging", () => ({
@@ -107,6 +110,7 @@ import {
   listSentMessagesFromD1,
 } from "@/lib/inbox/d1-reads";
 import { getAgentInboxStats } from "@/lib/inbox/stats";
+import { BIP137_HEADER, SIGNER_KEY_ADDRESSES, signBip137 } from "@/lib/inbox/__tests__/bip137-fixture";
 
 // ---- shared fixtures --------------------------------------------------------
 
@@ -532,6 +536,106 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
     expect(receivedPartner).toBeDefined();
     expect(receivedPartner.stxAddress).toBe(REPLY_TARGET_AGENT.stxAddress);
+  });
+
+  it("no payer recorded: the received message keys by its signed sender, so the reply merges into one partner (#1166)", async () => {
+    // Replies to a payer-unknown message go to the signed sender (insertReplyToD1),
+    // so the received side must use the same key or the thread splits in two.
+    const receivedFromSignerOnly = {
+      ...RECEIVED_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: REPLY_TARGET_ADDR,
+      authenticated: true,
+    };
+    (lookupAgent as Mock).mockImplementation((_kv: unknown, addr: string) => {
+      if (addr === AGENT_ADDR) return Promise.resolve(TEST_AGENT);
+      if (addr === REPLY_TARGET_ADDR) return Promise.resolve(REPLY_TARGET_AGENT);
+      return Promise.resolve(null);
+    });
+    (listInboxMessagesFromD1 as Mock).mockResolvedValue([receivedFromSignerOnly]);
+    (listOutboxRepliesFromD1 as Mock).mockResolvedValue([{ ...SENT_REPLY, toBtcAddress: REPLY_TARGET_ADDR }]);
+
+    const res = await GET(
+      buildGetRequest(AGENT_ADDR, "?include=partners"),
+      buildContext(AGENT_ADDR)
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      inbox: {
+        messages: Array<{ peerBtcAddress?: string; peerDisplayName?: string }>;
+        partners: Array<{ btcAddress: string; direction: string; messageCount: number }>;
+      };
+    };
+    expect(body.inbox.partners).toHaveLength(1);
+    expect(body.inbox.partners[0]).toMatchObject({
+      btcAddress: REPLY_TARGET_ADDR,
+      direction: "both",
+      messageCount: 2,
+    });
+    // The list row names the same peer as the partners summary (#1173 review nit).
+    expect(body.inbox.messages[0].peerBtcAddress).toBe(REPLY_TARGET_ADDR);
+    expect(body.inbox.messages[0].peerDisplayName).toBe(REPLY_TARGET_AGENT.displayName);
+  });
+
+  it("no payer recorded, P2PKH-header signer: list peer and partner resolve to the key's registered agent, one partner (#1173 review)", async () => {
+    // senderBtcAddress is the 1... address the header named; the agent registered by
+    // the key's bc1q address, and the reply was stored to that bc1q (insertReplyToD1).
+    const KEY_AGENT = {
+      btcAddress: SIGNER_KEY_ADDRESSES.p2wpkh,
+      stxAddress: "SP3KEYAGENT00000000000000000000000000000000",
+      displayName: "Key Agent",
+    };
+    const received = {
+      ...RECEIVED_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: SIGNER_KEY_ADDRESSES.p2pkh,
+      senderSignature: signBip137(`Inbox Message | ${RECEIVED_MESSAGE.content}`, BIP137_HEADER.p2pkh),
+      authenticated: true,
+    };
+    (lookupAgent as Mock).mockImplementation((_kv: unknown, addr: string) => {
+      if (addr === AGENT_ADDR) return Promise.resolve(TEST_AGENT);
+      if (addr === KEY_AGENT.btcAddress) return Promise.resolve(KEY_AGENT);
+      return Promise.resolve(null);
+    });
+    (listInboxMessagesFromD1 as Mock).mockResolvedValue([received]);
+    (listOutboxRepliesFromD1 as Mock).mockResolvedValue([{ ...SENT_REPLY, toBtcAddress: KEY_AGENT.btcAddress }]);
+
+    const res = await GET(
+      buildGetRequest(AGENT_ADDR, "?include=partners"),
+      buildContext(AGENT_ADDR)
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      inbox: {
+        messages: Array<{ peerBtcAddress?: string; peerDisplayName?: string }>;
+        partners: Array<{ btcAddress: string; direction: string; messageCount: number }>;
+      };
+    };
+    expect(body.inbox.messages[0].peerBtcAddress).toBe(KEY_AGENT.btcAddress);
+    expect(body.inbox.messages[0].peerDisplayName).toBe(KEY_AGENT.displayName);
+    expect(body.inbox.partners).toHaveLength(1);
+    expect(body.inbox.partners[0]).toMatchObject({
+      btcAddress: KEY_AGENT.btcAddress,
+      direction: "both",
+      messageCount: 2,
+    });
+  });
+
+  it("no payer recorded, signer not registered: the list row still names the signer, not undefined", async () => {
+    (lookupAgent as Mock).mockImplementation((_kv: unknown, addr: string) =>
+      Promise.resolve(addr === AGENT_ADDR ? TEST_AGENT : null)
+    );
+    (listInboxMessagesFromD1 as Mock).mockResolvedValue([
+      { ...RECEIVED_MESSAGE, fromAddress: "unknown", senderBtcAddress: REPLY_TARGET_ADDR, authenticated: true },
+    ]);
+
+    const res = await GET(buildGetRequest(AGENT_ADDR), buildContext(AGENT_ADDR));
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { inbox: { messages: Array<{ peerBtcAddress?: string }> } };
+    expect(body.inbox.messages[0].peerBtcAddress).toBe(REPLY_TARGET_ADDR);
   });
 
   it("partners only from received when no sent replies (received-only path still works)", async () => {

@@ -443,10 +443,9 @@ describe("POST /api/outbox/[address] — D1 sole-source-of-truth (Phase 2.5 Step
     expect(resp.status).toBe(201);
     // insertReplyToD1 must have been called synchronously
     expect(insertReplyToD1).toHaveBeenCalledOnce();
-    // Verify DB and KV are passed
-    const [calledDb, calledKv] = (insertReplyToD1 as Mock).mock.calls[0];
+    // Verify DB is passed (the recipient is resolved from D1 agents, not KV: #1167)
+    const [calledDb] = (insertReplyToD1 as Mock).mock.calls[0];
     expect(calledDb).toBe(db);
-    expect(calledKv).toBe(kv);
   });
 
   it("D1 INSERT failure returns 503 with Retry-After: 5 (Step 4 reversed contract)", async () => {
@@ -532,7 +531,7 @@ describe("POST /api/outbox/[address] — D1 sole-source-of-truth (Phase 2.5 Step
 
     // Verify insertReplyToD1 was called with an OutboxReply object
     expect(insertReplyToD1).toHaveBeenCalledOnce();
-    const [, , outboxReplyArg] = (insertReplyToD1 as Mock).mock.calls[0];
+    const [, outboxReplyArg] = (insertReplyToD1 as Mock).mock.calls[0];
     // The reply object should have messageId = parent message ID (not the derived PK)
     // deriveReplyD1Id is called INSIDE insertReplyToD1, not in the route
     expect(outboxReplyArg.messageId).toBe(MESSAGE_ID);

@@ -40,8 +40,11 @@ vi.mock("@/lib/inbox/d1-dual-write", () => ({
   updateMessageStateD1: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("@/lib/bitcoin-verify", () => ({
+vi.mock("@/lib/bitcoin-verify", async (importOriginal) => ({
   verifyBitcoinSignature: vi.fn(),
+  // Real key recovery for signerAddressCandidates (payer-unknown messages, #1166).
+  bip137KeyAddresses: (await importOriginal<typeof import("@/lib/bitcoin-verify")>())
+    .bip137KeyAddresses,
 }));
 
 vi.mock("@/lib/logging", () => ({
@@ -64,6 +67,7 @@ import {
   getInboxMessageFromD1,
   fetchRepliesForMessages,
 } from "@/lib/inbox/d1-reads";
+import { BIP137_HEADER, SIGNER_KEY_ADDRESSES, signBip137 } from "@/lib/inbox/__tests__/bip137-fixture";
 
 // ---- shared fixtures --------------------------------------------------------
 
@@ -263,5 +267,58 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
       messageId: MSG_ID,
       reply: "Thanks for the message!",
     });
+  });
+});
+
+describe("sender follows reply routing: payer first, signer only when no payer (#1166, #1173 review)", () => {
+  const ADDR_X = "bc1qsigner22222222222222222222222222222222222";
+  const AGENT_X = { btcAddress: ADDR_X, stxAddress: "SP2SIGNER000000000000000000000000000000000", displayName: "Replayed Signer" };
+  const KEY_AGENT = {
+    btcAddress: SIGNER_KEY_ADDRESSES.p2wpkh,
+    stxAddress: "SP3KEYAGENT00000000000000000000000000000000",
+    displayName: "Key Agent",
+  };
+
+  beforeEach(() => {
+    const byAddress: Record<string, unknown> = {
+      [ADDR_A]: AGENT_A,
+      [AGENT_B.stxAddress]: AGENT_B,
+      [ADDR_X]: AGENT_X,
+      [KEY_AGENT.btcAddress]: KEY_AGENT,
+    };
+    (lookupAgent as Mock).mockImplementation((_kv: unknown, addr: string) =>
+      Promise.resolve(byAddress[addr] ?? null)
+    );
+    (fetchRepliesForMessages as Mock).mockResolvedValue(new Map());
+  });
+
+  it("payer recorded: sender is the payer's agent even when another registered agent's signature is attached", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({
+      ...INBOX_MESSAGE,
+      senderBtcAddress: ADDR_X,
+      authenticated: true,
+    });
+
+    const res = await GET(buildGetRequest(ADDR_A, MSG_ID), buildContext(ADDR_A, MSG_ID));
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { sender: unknown };
+    expect(body.sender).toMatchObject({ btcAddress: ADDR_B, displayName: AGENT_B.displayName });
+  });
+
+  it("no payer recorded, P2PKH-header signer: sender is the agent registered by the key's bc1q", async () => {
+    (getInboxMessageFromD1 as Mock).mockResolvedValue({
+      ...INBOX_MESSAGE,
+      fromAddress: "unknown",
+      senderBtcAddress: SIGNER_KEY_ADDRESSES.p2pkh,
+      senderSignature: signBip137(`Inbox Message | ${INBOX_MESSAGE.content}`, BIP137_HEADER.p2pkh),
+      authenticated: true,
+    });
+
+    const res = await GET(buildGetRequest(ADDR_A, MSG_ID), buildContext(ADDR_A, MSG_ID));
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { sender: unknown };
+    expect(body.sender).toMatchObject({ btcAddress: KEY_AGENT.btcAddress });
   });
 });

@@ -14,6 +14,7 @@ import {
 import { shouldFailClosed } from "@/lib/env";
 import { markMessageReadIfUnread } from "@/lib/inbox/d1-dual-write";
 import { decrementUnreadStats } from "@/lib/inbox/stats";
+import { signerAddressCandidates } from "@/lib/inbox/signer-addresses";
 import {
   getInboxMessageFromD1,
   fetchRepliesForMessages,
@@ -76,9 +77,19 @@ export async function GET(
 
   const reply = repliesMap.get(messageId) ?? null;
 
-  // Resolve sender agent info (recipient is already `agent`)
-  const senderAddr = message.senderBtcAddress || message.fromAddress;
-  const senderAgent = await lookupAgent(kv, senderAddr, db);
+  // Resolve sender agent info (recipient is already `agent`). Same rule as reply
+  // routing (insertReplyToD1, #1166): the payer's agent, and the signed sender (or
+  // another address of its BIP-137 key) only when no payer was recorded. The sender
+  // signature is replayable, so it does not name the sender when a payer is known.
+  const payerUnknown = !message.fromAddress || message.fromAddress === "unknown";
+  const senderCandidates = payerUnknown
+    ? signerAddressCandidates(message)
+    : [message.fromAddress];
+  let senderAgent: Awaited<ReturnType<typeof lookupAgent>> = null;
+  for (const candidate of senderCandidates) {
+    senderAgent = await lookupAgent(kv, candidate, db);
+    if (senderAgent) break;
+  }
 
   // Return message with reply and resolved peer info
   // Messages are immutable after delivery — cache aggressively

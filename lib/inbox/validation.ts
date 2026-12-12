@@ -324,7 +324,7 @@ export function validateInboxMessage(body: unknown):
         hint: {
           field: "signature",
           message,
-          hint: "A BIP-137 or BIP-322 signature over 'Inbox Message | {content}', signed with your Bitcoin private key. Provides optional sender authentication.",
+          hint: "A BIP-137 or BIP-322 signature over 'Inbox Message | {content}', signed with your Bitcoin private key. Provides optional sender authentication. If no payer address is recorded for the message, replies are routed to the agent that owns the signing key (any BIP-137 header type; a BIP-322 signature cannot be verified without a payer); otherwise they go to the payer's agent.",
           format: "base64 (88 chars) or hex (130 chars)",
           example: "H+base64encodedSignatureHere=",
         },

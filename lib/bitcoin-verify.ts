@@ -421,13 +421,7 @@ export function verifyBitcoinSignature(
   address: string;
   publicKey: string;
 } {
-  // Decode signature (support both base64 and 130-char hex)
-  let sigBytes: Uint8Array;
-  if (signature.length === 130 && /^[0-9a-fA-F]+$/.test(signature)) {
-    sigBytes = hex.decode(signature);
-  } else {
-    sigBytes = Uint8Array.from(Buffer.from(signature, "base64"));
-  }
+  const sigBytes = decodeSignatureBytes(signature);
 
   if (isBip137Signature(sigBytes)) {
     // BIP-137 path: P2PKH (1...) / P2SH-P2WPKH (3...) / P2WPKH (bc1q) legacy wallets
@@ -465,6 +459,45 @@ export function verifyBitcoinSignature(
         `BIP-322 verification not supported for address type: ${btcAddress}`
       );
     }
+  }
+}
+
+/** Decode a signature string: 130-char hex, otherwise base64. */
+function decodeSignatureBytes(signature: string): Uint8Array {
+  if (signature.length === 130 && /^[0-9a-fA-F]+$/.test(signature)) {
+    return hex.decode(signature);
+  }
+  return Uint8Array.from(Buffer.from(signature, "base64"));
+}
+
+/**
+ * The addresses of the key that made a BIP-137 signature, in each address type
+ * BIP-137 can name: [P2WPKH (bc1q), P2PKH (1...), P2SH-P2WPKH (3...)].
+ *
+ * verifyBitcoinSignature reports only the type the header byte names (27-34 P2PKH,
+ * 35-38 P2SH-P2WPKH, 39-42 P2WPKH), so one key shows up as a different address
+ * depending on the header its wallet used. A caller that looks the signer up among
+ * registered agents uses this to find the agent whatever the header. All three are
+ * derived from the compressed recovered key, as verifyBip137 does.
+ *
+ * Returns [] for a BIP-322 signature (its key cannot be recovered without the
+ * address), a signature that does not verify, or input that does not decode.
+ */
+export function bip137KeyAddresses(signature: string, message: string): string[] {
+  try {
+    const sigBytes = decodeSignatureBytes(signature);
+    if (!isBip137Signature(sigBytes)) return [];
+    const result = verifyBip137(sigBytes, message);
+    if (!result.valid) return [];
+    const pubkey = hex.decode(result.publicKey);
+    const segwit = p2wpkh(pubkey, BTC_NETWORK);
+    return [
+      segwit.address!,
+      p2pkh(pubkey, BTC_NETWORK).address!,
+      p2sh(segwit, BTC_NETWORK).address!,
+    ];
+  } catch {
+    return [];
   }
 }
 
