@@ -61,7 +61,7 @@
     "patch-package": "^8.0.1",
     "tailwindcss": "^4.1.18",
     "typescript": "^5",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "wrangler": "^4.152.0"
   }
 }
