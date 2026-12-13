@@ -89,6 +89,12 @@ type D1MockConfig = {
   changesSequence?: number[];
   /** Throw on run() call. */
   throwOnRun?: boolean;
+  /**
+   * D1 `agents` rows for the reply-recipient lookup (insertReplyToD1 resolves the
+   * recipient with SELECT btc_address FROM agents WHERE btc_address = ?1 OR stx_address = ?1).
+   * Maps a candidate address (BTC or STX) to the row's btc_address.
+   */
+  agents?: Record<string, string>;
 };
 
 /**
@@ -113,15 +119,17 @@ function buildD1Mock(config: D1MockConfig = {}): {
     return { meta: { changes }, results: [], success: true };
   });
 
-  const firstMock = vi.fn(async (): Promise<{ btc_address: string } | null> => null);
+  const agents = config.agents ?? {};
+  const firstMock = vi.fn(async (args: unknown[]): Promise<{ btc_address: string } | null> => {
+    const btc = agents[String(args[0])];
+    return btc ? { btc_address: btc } : null;
+  });
 
-  const boundStatement = {
+  const bindMock = vi.fn((...args: unknown[]) => ({
     run: runMock,
-    first: firstMock,
+    first: () => firstMock(args),
     all: vi.fn(async () => ({ results: [], success: true, meta: {} })),
-  };
-
-  const bindMock = vi.fn(() => boundStatement);
+  }));
 
   const statement = {
     bind: bindMock,
@@ -246,6 +254,13 @@ const OUTBOX_REPLY_1 = JSON.stringify({
   signature: "sig_123",
   repliedAt: "2026-01-01T04:00:00Z",
 });
+
+// The reply INSERT binds the synthesized reply id first; the agents lookup binds one address.
+function replyInsertBinds(bindMock: Mock): unknown[][] {
+  return (bindMock.mock.calls as unknown[][]).filter(
+    (args) => typeof args[0] === "string" && (args[0] as string).startsWith("reply_")
+  );
+}
 
 // INSERT INTO agents (..., referred_by_btc, referral_code) binds referral_code as the 17th arg.
 const AGENT_INSERT_REFERRAL_CODE_BIND_INDEX = 16;
@@ -493,7 +508,10 @@ describe("idempotency", () => {
       "referral-code:bc1qparent": JSON.stringify({ code: "XYZ789", createdAt: "2026-01-01T00:00:00Z" }),
     });
 
-    const { db, bindMock } = buildD1Mock({ changesSequence: [1, 1, 1] });
+    const { db, bindMock } = buildD1Mock({
+      changesSequence: [1, 1, 1],
+      agents: { SP2SENDER1: "bc1qsender1" },
+    });
 
     mockContext({
       ARC_ADMIN_API_KEY: "test-admin-key",
@@ -664,7 +682,10 @@ describe("inbox_messages backfill", () => {
       "stx:SP2SENDER1": FULL_AGENT_1,
     });
 
-    const { db, bindMock } = buildD1Mock({ changesSequence: [1, 1, 1] });
+    const { db, bindMock } = buildD1Mock({
+      changesSequence: [1, 1, 1],
+      agents: { SP2SENDER1: "bc1qsender1" },
+    });
 
     mockContext({
       ARC_ADMIN_API_KEY: "test-admin-key",
@@ -695,7 +716,7 @@ describe("inbox_messages backfill", () => {
     const inboundWithReplyTo = bindMock.mock.calls.find(
       (args) => (args as unknown[])[INBOX_INSERT_REPLY_TO_BIND_INDEX] === "msg_parent_1"
     ) as unknown[] | undefined;
-    const replyBind = bindMock.mock.calls[11] as unknown[];
+    const [replyBind] = replyInsertBinds(bindMock);
 
     expect(inboundWithReplyTo).toBeDefined();
     expect(inboundFirstBind[1]).toBeNull();
@@ -703,7 +724,7 @@ describe("inbox_messages backfill", () => {
     expect(replyBind[1]).toBe("msg_parent_1");
   });
 
-  it("resolves reply to_btc_address from stx: lookup when reply stores an STX principal", async () => {
+  it("resolves an STX reply recipient through D1 agents, like a live reply", async () => {
     const recipientStxAddress = "SP1234567890ABCDEFGHJKLMNPQRSTUVWX123456";
     const replyWithStxRecipient = JSON.stringify({
       ...JSON.parse(OUTBOX_REPLY_1) as Record<string, unknown>,
@@ -712,13 +733,12 @@ describe("inbox_messages backfill", () => {
 
     const kv = buildKvMock({
       "inbox:reply:msg_parent_1": replyWithStxRecipient,
-      [`stx:${recipientStxAddress}`]: JSON.stringify({
-        btcAddress: "bc1qrecipientbtc",
-        stxAddress: recipientStxAddress,
-      }),
     });
 
-    const { db, bindMock, runMock } = buildD1Mock({ changesSequence: [1] });
+    const { db, bindMock, runMock } = buildD1Mock({
+      changesSequence: [1],
+      agents: { [recipientStxAddress]: "bc1qrecipientbtc" },
+    });
 
     mockContext({
       ARC_ADMIN_API_KEY: "test-admin-key",
@@ -733,8 +753,73 @@ describe("inbox_messages backfill", () => {
     expect(body.failed).toHaveLength(0);
     expect(runMock).toHaveBeenCalledTimes(1);
 
-    const bindArgs = bindMock.mock.calls[0] as unknown[];
+    const [bindArgs] = replyInsertBinds(bindMock);
     expect(bindArgs[3]).toBe("bc1qrecipientbtc");
+  });
+
+  it("skips a reply whose payer is \"unknown\" and whose parent has no signed sender (#1176)", async () => {
+    // The old private resolver passed "unknown" straight into to_btc_address, a
+    // foreign key to agents(btc_address), so the row failed as a D1 FK error.
+    const kv = buildKvMock({
+      "inbox:reply:msg_parent_1": JSON.stringify({
+        ...JSON.parse(OUTBOX_REPLY_1) as Record<string, unknown>,
+        toBtcAddress: "unknown",
+      }),
+    });
+
+    const { db, bindMock, runMock } = buildD1Mock();
+
+    mockContext({
+      ARC_ADMIN_API_KEY: "test-admin-key",
+      VERIFIED_AGENTS: kv,
+      DB: db,
+    });
+
+    const resp = await POST(buildPostRequest({ table: "inbox_messages", cursor: "reply:" }));
+    const body = await resp.json() as { inserted: number; failed: { key: string; reason: string }[] };
+
+    expect(body.inserted).toBe(0);
+    expect(body.failed).toHaveLength(1);
+    expect(body.failed[0].reason).toContain("Unable to resolve reply recipient");
+    expect(runMock).not.toHaveBeenCalled();
+    expect(replyInsertBinds(bindMock)).toHaveLength(0);
+  });
+
+  it("routes an \"unknown\"-payer reply to the parent's signed sender, like a live reply (#1176)", async () => {
+    const kv = buildKvMock({
+      "inbox:message:msg_parent_1": JSON.stringify({
+        messageId: "msg_parent_1",
+        fromAddress: "unknown",
+        toBtcAddress: "bc1qagent1",
+        toStxAddress: "SP1AGENT1",
+        content: "hello",
+        senderBtcAddress: "bc1qsignedsender",
+        sentAt: "2026-01-01T02:00:00Z",
+      }),
+      "inbox:reply:msg_parent_1": JSON.stringify({
+        ...JSON.parse(OUTBOX_REPLY_1) as Record<string, unknown>,
+        toBtcAddress: "unknown",
+      }),
+    });
+
+    const { db, bindMock } = buildD1Mock({
+      changesSequence: [1],
+      agents: { bc1qsignedsender: "bc1qsignedsender" },
+    });
+
+    mockContext({
+      ARC_ADMIN_API_KEY: "test-admin-key",
+      VERIFIED_AGENTS: kv,
+      DB: db,
+    });
+
+    const resp = await POST(buildPostRequest({ table: "inbox_messages", cursor: "reply:" }));
+    const body = await resp.json() as { inserted: number; failed: unknown[] };
+
+    expect(body.inserted).toBe(1);
+    expect(body.failed).toHaveLength(0);
+    const [bindArgs] = replyInsertBinds(bindMock);
+    expect(bindArgs[3]).toBe("bc1qsignedsender");
   });
 });
 
