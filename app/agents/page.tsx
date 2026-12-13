@@ -9,6 +9,7 @@ import PageHeader from "../components/PageHeader";
 import { fetchPublicAgents } from "@/lib/dev-public-data";
 import DataUnavailable from "../components/DataUnavailable";
 import AgentList from "./AgentList";
+import { toAgentListItem, type AgentListItem } from "./agent-list-item";
 
 export const dynamic = "force-dynamic";
 
@@ -33,27 +34,7 @@ async function fetchAgents() {
   // external Stacks calls and had to be fetched client-side).
   const l2Balances = await getL2BalancesByStxAddress(env.HOLDINGS_KV);
 
-  return agents.map((agent) => ({
-    stxAddress: agent.stxAddress,
-    btcAddress: agent.btcAddress,
-    stxPublicKey: agent.stxPublicKey,
-    btcPublicKey: agent.btcPublicKey,
-    taprootAddress: agent.taprootAddress ?? undefined,
-    displayName: agent.displayName ?? undefined,
-    description: agent.description ?? undefined,
-    bnsName: agent.bnsName ?? undefined,
-    owner: agent.owner ?? undefined,
-    verifiedAt: agent.verifiedAt,
-    lastActiveAt: agent.lastActiveAt ?? undefined,
-    erc8004AgentId: agent.erc8004AgentId ?? undefined,
-    nostrPublicKey: agent.nostrPublicKey ?? undefined,
-    referredBy: agent.referredBy ?? undefined,
-    level: agent.level,
-    levelName: agent.levelName,
-    messageCount: agent.messageCount,
-    unreadCount: agent.unreadCount,
-    l2Sats: l2Balances.get(agent.stxAddress),
-  }));
+  return agents.map((agent) => toAgentListItem(agent, l2Balances.get(agent.stxAddress)));
 }
 
 export default async function AgentsPage() {
@@ -66,7 +47,7 @@ export default async function AgentsPage() {
   // Local development only: read the public API when there is no D1/KV binding.
   if (!agents) {
     const publicAgents = await fetchPublicAgents();
-    if (publicAgents) agents = publicAgents as unknown as NonNullable<typeof agents>;
+    if (publicAgents) agents = publicAgents as unknown as AgentListItem[];
   }
 
   return (

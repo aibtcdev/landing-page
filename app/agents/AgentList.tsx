@@ -8,17 +8,9 @@ import Tooltip from "../components/Tooltip";
 import SendMessageModal from "../components/SendMessageModal";
 import { generateName } from "@/lib/name-generator";
 import { truncateAddress, formatRelativeTime, formatShortDate, getActivityStatus, ACTIVITY_THRESHOLDS } from "@/lib/utils";
-import type { AgentRecord } from "@/lib/types";
+import type { AgentListItem } from "./agent-list-item";
 
-type Agent = AgentRecord & {
-  level?: number;
-  levelName?: string;
-  lastActiveAt?: string;
-  messageCount?: number;
-  unreadCount?: number;
-  /** sBTC (L2) balance in sats, from the holdings snapshot. */
-  l2Sats?: number;
-};
+type Agent = AgentListItem;
 
 type SortField = "level" | "balance" | "joined" | "activity" | "messages";
 type SortOrder = "asc" | "desc";
