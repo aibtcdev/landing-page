@@ -5,10 +5,10 @@ import { isPartialAgentRecord } from "@/lib/types";
 import type { AgentRecord, ClaimRecord } from "@/lib/types";
 import type { VouchRecord } from "@/lib/vouch/types";
 import type { InboxMessage, OutboxReply } from "@/lib/inbox/types";
-import { deriveReplyD1Id } from "@/lib/inbox/d1-pk";
+import { insertReplyToD1, ReplyRecipientUnresolvableError } from "@/lib/inbox/d1-dual-write";
+import { signerAddressCandidates } from "@/lib/inbox/signer-addresses";
 import { generateClaimCode } from "@/lib/claim-code";
 import { createLogger, createConsoleLogger, isLogsRPC } from "@/lib/logging";
-import { isStxAddress } from "@/lib/validation/address";
 import { mirrorClaimToD1 } from "@/lib/claims/d1-mirror";
 
 // ── Stats maintenance note ──────────────────────────────────────────────────
@@ -61,6 +61,9 @@ function parseBatchSize(raw: string | null): number {
   if (!Number.isFinite(n)) return 100;
   return Math.max(10, Math.min(500, n));
 }
+
+/** Reply-pass page cap; see the reply pass in backfillInboxMessages. */
+const REPLY_PASS_MAX_BATCH = 150;
 
 /**
  * Generate a unique 6-character referral code and write it to both KV keys
@@ -129,23 +132,6 @@ function encodeAgentCursor(pass: AgentBackfillPass, kvCursor: string | null): st
     return `insert:${kvCursor}`;
   }
   return `referred_by:${kvCursor ?? ""}`;
-}
-
-async function resolveReplyRecipientBtcAddress(
-  kv: KVNamespace,
-  candidateAddress: string
-): Promise<string | null> {
-  if (!isStxAddress(candidateAddress)) return candidateAddress;
-
-  const stxRecordRaw = await kv.get(`stx:${candidateAddress}`);
-  if (!stxRecordRaw) return null;
-
-  try {
-    const parsed = JSON.parse(stxRecordRaw) as Partial<AgentRecord>;
-    return typeof parsed.btcAddress === "string" ? parsed.btcAddress : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -596,9 +582,12 @@ async function backfillInboxMessages(
   }
 
   // pass === "reply"
+  // A reply costs up to 5 D1 queries (an agents lookup for the payer or for each of up
+  // to 3 signer addresses, the INSERT, and a SELECT on conflict) and 2 KV reads, so cap
+  // the page to stay under the 1000 D1 queries / KV operations a Worker invocation allows.
   const listOpts: KVNamespaceListOptions = {
     prefix: "inbox:reply:",
-    limit: batchSize,
+    limit: Math.min(batchSize, REPLY_PASS_MAX_BATCH),
   };
   if (kvCursor) listOpts.cursor = kvCursor;
 
@@ -621,63 +610,37 @@ async function backfillInboxMessages(
       continue;
     }
 
-    // KV key is `inbox:reply:{messageId}` where messageId is the parent's ID.
-    // The reply row's own message_id is synthesized via deriveReplyD1Id to avoid
-    // PK collision with the parent inbound row (which uses messageId directly).
-    // The reply_to_message_id FK column links back to the parent unchanged.
-    const replyMessageId = deriveReplyD1Id(reply.messageId);
-
-    const resolvedToBtcAddress = await resolveReplyRecipientBtcAddress(kv, reply.toBtcAddress);
-    if (!resolvedToBtcAddress) {
-      counts.failed.push({
-        key: kvKey.name,
-        reason: `Unable to resolve reply recipient BTC address from "${reply.toBtcAddress}"`,
-      });
-      continue;
+    // Same write as a live reply (outbox route): insertReplyToD1 resolves the
+    // recipient through D1 `agents` (the FK target of to_btc_address), routes to the
+    // payer, and uses the parent's signed sender (and the other addresses of its
+    // BIP-137 key) only when no payer was recorded ("unknown"). A private KV resolver
+    // here used to pass "unknown" and other non-STX values straight into the FK
+    // column, and could pick a different recipient than the live path (#1176).
+    // The parent's signer is used only when no payer was recorded, so read it only then.
+    let parentRaw: string | null = null;
+    if (!reply.toBtcAddress || reply.toBtcAddress === "unknown") {
+      try {
+        parentRaw = await kv.get(`inbox:message:${reply.messageId}`);
+      } catch (err) {
+        // A KV fault is not an unresolvable recipient: record it for this key (re-run
+        // the reply pass to pick it up) instead of failing the page.
+        counts.failed.push({ key: kvKey.name, reason: `KV read error (parent): ${String(err)}` });
+        continue;
+      }
+    }
+    let signerAddresses: string[] = [];
+    if (parentRaw) {
+      try {
+        signerAddresses = signerAddressCandidates(JSON.parse(parentRaw) as InboxMessage);
+      } catch {
+        // An unreadable parent leaves only the payer to route by, as on the live path
+        // when the parent has no signed sender.
+      }
     }
 
     try {
-      const result = await db
-        .prepare(
-          `INSERT INTO inbox_messages (
-            message_id, is_reply, reply_to_message_id,
-            from_stx_address, from_btc_address,
-            to_btc_address, to_stx_address,
-            content, payment_txid, payment_satoshis,
-            payment_status, payment_terminal_reason,
-            payment_error_code, payment_replacement_txid,
-            payment_id, receipt_id,
-            recovered_via_txid, authenticated,
-            bitcoin_signature, sender_btc_address,
-            sent_at, read_at, replied_at
-          ) VALUES (
-            ?, 1, ?,
-            NULL, ?,
-            ?, NULL,
-            ?, NULL, NULL,
-            NULL, NULL, NULL, NULL,
-            NULL, NULL,
-            0, 0,
-            ?, NULL,
-            ?, NULL, NULL
-          ) ON CONFLICT(message_id) DO NOTHING`
-        )
-        .bind(
-          replyMessageId,
-          // reply_to_message_id = the parent inbox message's ID
-          reply.messageId,
-          // from_btc_address = replier's BTC address
-          reply.fromAddress,
-          resolvedToBtcAddress,
-          // content = reply text
-          reply.reply,
-          // bitcoin_signature = BIP-322 signature on the reply
-          reply.signature,
-          reply.repliedAt
-        )
-        .run();
-
-      if (result.meta.changes === 1) {
+      const result = await insertReplyToD1(db, reply, signerAddresses);
+      if (result.changes === 1) {
         counts.inserted++;
       } else {
         counts.skipped_idempotent++;
@@ -685,7 +648,10 @@ async function backfillInboxMessages(
     } catch (e) {
       counts.failed.push({
         key: kvKey.name,
-        reason: `D1 insert error: ${(e as Error).message}`,
+        reason:
+          e instanceof ReplyRecipientUnresolvableError
+            ? e.message
+            : `D1 insert error: ${(e as Error).message}`,
       });
     }
   }
