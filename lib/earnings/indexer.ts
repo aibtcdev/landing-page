@@ -156,6 +156,10 @@ async function indexAgent(
   return { transfersFound, inserted, alreadyKnown, earningRows, excludedRows, hiroCalls, bySourceClass };
 }
 
+function emptyAgentResult(): AgentResult {
+  return { transfersFound: 0, inserted: 0, alreadyKnown: 0, earningRows: 0, excludedRows: 0, hiroCalls: 0, bySourceClass: zeroBySource() };
+}
+
 function emptySummary(enabled: boolean, cursor: string | null): EarningsSweepSummary {
   return {
     enabled,
@@ -199,9 +203,16 @@ export async function runEarningsSweep(
     return emptySummary(true, null);
   }
 
-  const perAgent = await mapPool(agents, EARNINGS_FETCH_CONCURRENCY, (a) =>
-    indexAgent(env, a.stxAddress, a.verifiedAtSec, logger, now)
-  );
+  // One agent's failure (e.g. a feed_state that does not parse) skips that
+  // agent only: the rest of the slice is indexed and the cursor still moves.
+  const perAgent = await mapPool(agents, EARNINGS_FETCH_CONCURRENCY, async (a) => {
+    try {
+      return await indexAgent(env, a.stxAddress, a.verifiedAtSec, logger, now);
+    } catch (err) {
+      logger.error("earnings.agent_failed", { stxAddress: a.stxAddress, error: String(err) });
+      return emptyAgentResult();
+    }
+  });
 
   const summary = emptySummary(true, null);
   summary.agentsScanned = agents.length;

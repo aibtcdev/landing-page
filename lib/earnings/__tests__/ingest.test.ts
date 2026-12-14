@@ -120,6 +120,13 @@ describe("walkFeed", () => {
     expect(w.state).toEqual({ hwm: 10, cursor: String(EARNINGS_HIRO_PAGE_LIMIT), top: 500 });
   });
 
+  it("drops a saved cursor Hiro refuses, keeping the mark and the newest block seen", async () => {
+    const c = client(() => json({ statusCode: 400, message: "querystring/cursor must match pattern" }, 400));
+    const w = await walkFeed(c, AGENT, SBTC_FEED, { hwm: 10, cursor: "stale", top: 90 }, 0);
+    expect(w.failure).toMatchObject({ kind: "rejected" });
+    expect(w.state).toEqual({ hwm: 10, cursor: null, top: 90 });
+  });
+
   it("treats an entry missing a field as a failed read, not as no transfers", async () => {
     const c = client(() => json({ results: [{ sender: PEER, recipient: AGENT, amount: "1", transaction: { tx_id: "0x1" }, block: { height: 3, time: 1 } }], cursor: { next: null } }));
     const w = await walkFeed(c, AGENT, SBTC_FEED, fresh(), 0);

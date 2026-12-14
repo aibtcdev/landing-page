@@ -118,6 +118,8 @@ describe("verifyTxidPayment", () => {
       type: "contract_call",
       sender: PAYER,
       blockTimeIso: "2026-05-16T00:00:00.000Z",
+      blockHeight: 1,
+      burnBlockTime: null,
       eventCount: 2,
       contractCall: { contractId: WRAPPER, functionName: "transfer-stacks-to-stacks", args: [] },
     };
@@ -145,6 +147,8 @@ describe("verifyTxidPayment", () => {
       type: "contract_call",
       sender: PAYER,
       blockTimeIso: "2026-05-16T00:00:00.000Z",
+      blockHeight: 1,
+      burnBlockTime: null,
       eventCount: 1,
       contractCall: {
         contractId: SBTC,

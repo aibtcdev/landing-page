@@ -104,7 +104,14 @@ export async function walkFeed(
   for (let p = 0; p < EARNINGS_MAX_PAGES_PER_AGENT; p++) {
     const page = await fetchTransfers(client, agentStx, spec.feed, { limit: EARNINGS_HIRO_PAGE_LIMIT, cursor });
     hiroCalls++;
-    if (!page.ok) return { transfers, state: { hwm: state.hwm, cursor, top }, hiroCalls, failure: page.failure };
+    if (!page.ok) {
+      // A saved cursor Hiro refuses (400) would fail the same way every tick:
+      // drop it and walk again from the newest entry. `top` and `hwm` stay,
+      // so nothing between them is skipped; pages read again are ignored on
+      // insert.
+      const restart = page.failure.kind === "rejected" && cursor !== null;
+      return { transfers, state: { hwm: state.hwm, cursor: restart ? null : cursor, top }, hiroCalls, failure: page.failure };
+    }
     let reachedRead = false;
     for (const t of page.value.items) {
       // Newest first: once an entry is at or below the mark, or before the

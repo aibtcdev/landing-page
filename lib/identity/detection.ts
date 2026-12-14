@@ -38,6 +38,9 @@ export async function readIdentityAgentId(client: HiroClient, stxAddress: string
   if (!held.ok) return held;
   const nft = held.value[0];
   if (!nft) return { ok: true, value: null };
+  if (nft.assetId !== IDENTITY_NFT_ASSET_ID) {
+    return { ok: false, failure: { kind: "unavailable", detail: `Hiro returned an NFT of ${nft.assetId}, not the identity registry` } };
+  }
   const m = nft.repr.match(/^u(\d+)$/);
   if (!m) {
     return { ok: false, failure: { kind: "unavailable", detail: `Hiro's identity NFT id is not a uint: ${nft.repr}` } };
