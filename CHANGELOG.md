@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.1](https://github.com/aibtcdev/landing-page/compare/v1.49.0...v1.49.1) (2026-12-14)
+
+
+### Code Refactoring
+
+* **hiro:** move the remaining Hiro v1 reads to v3 ([#1180](https://github.com/aibtcdev/landing-page/issues/1180)) ([#1182](https://github.com/aibtcdev/landing-page/issues/1182)) ([d0746c4](https://github.com/aibtcdev/landing-page/commit/d0746c43e8a3e7dc95d0caef705d8d655eaba5aa))
+
 ## [1.49.0](https://github.com/aibtcdev/landing-page/compare/v1.48.0...v1.49.0) (2026-12-14)
 
 
