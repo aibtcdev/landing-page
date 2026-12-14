@@ -1,161 +1,193 @@
 /**
- * Hiro ingestion (issue #978, Phase 1).
+ * Hiro ingestion for the earnings indexer (issue #978), on Hiro's v3 API.
  *
- * Uses `/extended/v1/address/{principal}/transactions_with_transfers`, which
- * returns each tx WITH its stx + ft transfers inline — so one call per page
- * yields every inbound transfer with sender/amount/asset, no per-tx detail
- * fetch and no memo parsing. That roughly halves Hiro calls vs the
- * list-then-fetch-each-tx pattern.
+ * Each tracked asset has its own transfer list on Hiro (STX received; sBTC and
+ * aeUSDC sent and received), newest first and paged by cursor. Every entry is
+ * one transfer event, keyed by its transaction and its event index in that
+ * transaction, so one list call per page yields the inbound transfers with no
+ * per-tx fetch.
+ *
+ * Each list ("feed") is walked on its own, with its own high-water mark, so a
+ * failed read of one feed never moves another's mark past transfers it has not
+ * read. See `walkFeed`.
  */
 
-import { stacksApiFetch, buildHiroHeaders } from "../stacks-api-fetch";
-import { STACKS_API_BASE } from "../identity/constants";
-import { assetInfoForFt, STX_ASSET_INFO, type AssetInfo } from "./assets";
+import { fetchTransfers, fetchPrincipalTxs, PRINCIPAL_PAGE_MAX, type PrincipalTransfer, type TransferFeed } from "../hiro/principals";
+import { fetchStacksTx, keyedHiroClient, type HiroClient, type HiroFailure } from "../hiro/transactions";
+import { loadTxEvents } from "../hiro/tx-events";
+import { AEUSDC_ASSET_ID, SBTC_ASSET_ID, STX_ASSET_INFO, assetInfoForAsset, assetInfoForFt, type AssetInfo } from "./assets";
+import { EARNINGS_HIRO_PAGE_LIMIT, EARNINGS_MAX_PAGES_PER_AGENT, FIRST_FUNDER_MAX_PAGES } from "./constants";
 import type { InboundTransfer } from "./types";
 import type { Logger } from "../logging";
 
-interface HiroTransfer {
-  amount?: string;
-  sender?: string;
-  recipient?: string;
-  asset_identifier?: string; // ft transfers only
+export type FeedKey = "stx" | "sbtc" | "aeusdc";
+
+export interface FeedSpec {
+  key: FeedKey;
+  feed: TransferFeed;
+  info: AssetInfo;
 }
 
-interface HiroTxWithTransfers {
-  tx?: {
-    tx_id?: string;
-    tx_status?: string;
-    block_height?: number;
-    burn_block_time?: number;
-    is_unanchored?: boolean;
-  };
-  stx_transfers?: HiroTransfer[];
-  ft_transfers?: HiroTransfer[];
+/** The transfer lists the indexer reads for every agent. */
+export const EARNINGS_FEEDS: readonly FeedSpec[] = [
+  { key: "stx", feed: { kind: "stx_inbound" }, info: STX_ASSET_INFO },
+  { key: "sbtc", feed: { kind: "ft", assetId: SBTC_ASSET_ID }, info: assetInfoForAsset("sbtc") },
+  { key: "aeusdc", feed: { kind: "ft", assetId: AEUSDC_ASSET_ID }, info: assetInfoForAsset("aeusdc") },
+];
+
+/**
+ * Walk progress of one feed.
+ *
+ * Everything at or below block `hwm` has been read. While a walk is under way
+ * (`cursor` set) it resumes from `cursor`, and `top` is the newest block it
+ * has seen; when it reaches `hwm`, `hwm` moves up to `top`. Transfers that land
+ * above `top` meanwhile are picked up by the next walk, which starts from the
+ * newest entry again.
+ */
+export interface FeedState {
+  hwm: number;
+  cursor: string | null;
+  top: number;
 }
 
-export interface TransfersPage {
-  results: HiroTxWithTransfers[];
-  total: number;
-  /** True when this is the last page (results < limit or end reached). */
-  exhausted: boolean;
+export function earningsHiroClient(env: { HIRO_API_KEY?: string }, logger?: Logger): HiroClient {
+  return keyedHiroClient(env.HIRO_API_KEY, { logger });
 }
 
-/** Fetch one page of an address's transactions-with-transfers. Returns null on
- *  a failed request (caller treats as "no progress this tick"). */
-export async function fetchTransfersPage(
-  env: { HIRO_API_KEY?: string },
-  stxAddress: string,
-  offset: number,
-  limit: number,
-  logger?: Logger
-): Promise<TransfersPage | null> {
-  const url =
-    `${STACKS_API_BASE}/extended/v1/address/${encodeURIComponent(stxAddress)}` +
-    `/transactions_with_transfers?limit=${limit}&offset=${offset}`;
-  let res: Response;
-  try {
-    res = await stacksApiFetch(
-      url,
-      { method: "GET", headers: buildHiroHeaders(env.HIRO_API_KEY) },
-      { logger }
-    );
-  } catch (err) {
-    logger?.warn("earnings.hiro_fetch_threw", { stxAddress, offset, error: String(err) });
-    return null;
-  }
-  if (!res.ok) {
-    logger?.warn("earnings.hiro_page_failed", { stxAddress, offset, status: res.status });
-    return null;
-  }
-  const body = (await res.json()) as {
-    total?: number;
-    results?: HiroTxWithTransfers[];
-  };
-  const results = body.results ?? [];
-  const total = typeof body.total === "number" ? body.total : 0;
-  return {
-    results,
-    total,
-    exhausted: results.length < limit || offset + results.length >= total,
-  };
-}
-
-function parseAmount(raw: string | undefined): number | null {
-  if (!raw) return null;
+function parseAmount(raw: string): number | null {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) return null;
+  if (!Number.isSafeInteger(n) || n < 0) return null;
   return n;
 }
 
-function makeTransfer(
-  txId: string,
-  eventIndex: number,
-  sender: string,
-  recipient: string,
-  info: AssetInfo,
-  amountRaw: number,
-  blockHeight: number | null,
-  blockTime: number
-): InboundTransfer {
+/** The transfer as an inbound transfer to `agentStx`, or null when it is not one (outbound, mint, self, zero). */
+export function inboundTransfer(t: PrincipalTransfer, agentStx: string, info: AssetInfo): InboundTransfer | null {
+  if (t.recipient !== agentStx || !t.sender || t.sender === agentStx) return null;
+  const amountRaw = parseAmount(t.amount);
+  if (!amountRaw) return null;
   return {
-    txId,
-    eventIndex,
-    senderStx: sender,
-    recipientAgentStx: recipient,
+    txId: t.txid,
+    eventIndex: t.eventIndex,
+    senderStx: t.sender,
+    recipientAgentStx: agentStx,
     asset: info.asset,
     amountRaw,
-    stxBlockHeight: blockHeight,
-    blockTime,
+    stxBlockHeight: t.blockHeight,
+    blockTime: t.blockTime,
   };
 }
 
-/**
- * Extract the inbound (recipient = agent, sender ≠ agent) sBTC / STX / aeUSDC
- * transfers from one confirmed tx. `event_index` is the position within the
- * combined [stx_transfers…, ft_transfers…] list, so it's stable across re-runs
- * (the idempotency key is (tx_id, event_index)).
- */
-export function extractInboundTransfers(
-  result: HiroTxWithTransfers,
-  agentStx: string
-): InboundTransfer[] {
-  const tx = result.tx;
-  if (!tx || tx.tx_id == null) return [];
-  if (tx.tx_status !== "success") return [];
-  if (tx.is_unanchored === true) return []; // microblock — wait for anchor
-  const blockTime = typeof tx.burn_block_time === "number" ? tx.burn_block_time : 0;
-  if (blockTime <= 0) return [];
-  const blockHeight = typeof tx.block_height === "number" ? tx.block_height : null;
-
-  const out: InboundTransfer[] = [];
-  let idx = 0;
-
-  for (const t of result.stx_transfers ?? []) {
-    const amt = parseAmount(t.amount);
-    if (t.recipient === agentStx && t.sender && t.sender !== agentStx && amt && amt > 0) {
-      out.push(makeTransfer(tx.tx_id, idx, t.sender, agentStx, STX_ASSET_INFO, amt, blockHeight, blockTime));
-    }
-    idx++;
-  }
-
-  for (const t of result.ft_transfers ?? []) {
-    const info = t.asset_identifier ? assetInfoForFt(t.asset_identifier) : null;
-    const amt = parseAmount(t.amount);
-    if (info && t.recipient === agentStx && t.sender && t.sender !== agentStx && amt && amt > 0) {
-      out.push(makeTransfer(tx.tx_id, idx, t.sender, agentStx, info, amt, blockHeight, blockTime));
-    }
-    idx++;
-  }
-
-  return out;
+export interface FeedWalk {
+  transfers: InboundTransfer[];
+  state: FeedState;
+  hiroCalls: number;
+  /** Set when a page could not be read; the state keeps the walk's progress. */
+  failure?: HiroFailure;
 }
 
-/** Highest stx block height among a page's successful txs (for the HWM). */
-export function maxBlockHeight(results: HiroTxWithTransfers[]): number {
-  let max = 0;
-  for (const r of results) {
-    const h = r.tx?.block_height;
-    if (typeof h === "number" && h > max) max = h;
+/**
+ * Read one feed from where `state` left off, at most
+ * `EARNINGS_MAX_PAGES_PER_AGENT` pages, stopping at the high-water mark or at
+ * the earnings floor (`floorSec`, the agent's registration; 0 = none).
+ */
+export async function walkFeed(
+  client: HiroClient,
+  agentStx: string,
+  spec: FeedSpec,
+  state: FeedState,
+  floorSec: number
+): Promise<FeedWalk> {
+  const transfers: InboundTransfer[] = [];
+  let cursor = state.cursor;
+  let top = state.top;
+  let hiroCalls = 0;
+  for (let p = 0; p < EARNINGS_MAX_PAGES_PER_AGENT; p++) {
+    const page = await fetchTransfers(client, agentStx, spec.feed, { limit: EARNINGS_HIRO_PAGE_LIMIT, cursor });
+    hiroCalls++;
+    if (!page.ok) {
+      // A saved cursor Hiro refuses (400) would fail the same way every tick:
+      // drop it and walk again from the newest entry. `top` and `hwm` stay,
+      // so nothing between them is skipped; pages read again are ignored on
+      // insert.
+      const restart = page.failure.kind === "rejected" && cursor !== null;
+      return { transfers, state: { hwm: state.hwm, cursor: restart ? null : cursor, top }, hiroCalls, failure: page.failure };
+    }
+    let reachedRead = false;
+    for (const t of page.value.items) {
+      // Newest first: once an entry is at or below the mark, or before the
+      // agent joined, so is everything after it.
+      if (t.blockHeight <= state.hwm || t.blockTime < floorSec) {
+        reachedRead = true;
+        break;
+      }
+      top = Math.max(top, t.blockHeight);
+      const inbound = inboundTransfer(t, agentStx, spec.info);
+      if (inbound) transfers.push(inbound);
+    }
+    if (reachedRead || !page.value.nextCursor) {
+      return { transfers, state: { hwm: Math.max(state.hwm, top), cursor: null, top: 0 }, hiroCalls };
+    }
+    cursor = page.value.nextCursor;
   }
-  return max;
+  return { transfers, state: { hwm: state.hwm, cursor, top }, hiroCalls };
+}
+
+export interface FirstFunderResult {
+  firstFunder: string | null;
+  block: number | null;
+  status: "ok" | "none" | "failed";
+}
+
+/**
+ * The sender of the first inbound transfer (STX, sBTC or aeUSDC) in the
+ * address's oldest transaction. An address's first on-chain tx is almost
+ * always its funding (you must receive before you can pay fees), so this is a
+ * reliable signal.
+ *
+ * v3 lists newest first only, so this walks the address's history to its end.
+ * An address with more than `FIRST_FUNDER_MAX_PAGES` pages of history is
+ * `none` (no confident funder, cached for good like any `none`), not `failed`,
+ * which would walk it again every hour.
+ */
+export async function fetchFirstFunder(client: HiroClient, address: string, logger?: Logger): Promise<FirstFunderResult> {
+  const failed: FirstFunderResult = { firstFunder: null, block: null, status: "failed" };
+  let cursor: string | null = null;
+  let oldest: string | null = null;
+  for (let p = 0; ; p++) {
+    if (p >= FIRST_FUNDER_MAX_PAGES) {
+      logger?.info("earnings.first_funder_history_too_long", { address, pages: p });
+      return { firstFunder: null, block: null, status: "none" };
+    }
+    const page = await fetchPrincipalTxs(client, address, { limit: PRINCIPAL_PAGE_MAX, cursor });
+    if (!page.ok) {
+      logger?.warn("earnings.first_funder_lookup_failed", { address, failure: page.failure });
+      return failed;
+    }
+    const last = page.value.items[page.value.items.length - 1];
+    if (last) oldest = last.txid;
+    if (!page.value.nextCursor) break;
+    cursor = page.value.nextCursor;
+  }
+  if (!oldest) return { firstFunder: null, block: null, status: "none" };
+
+  const tx = await fetchStacksTx(client, oldest);
+  if (!tx.ok) {
+    logger?.warn("earnings.first_funder_lookup_failed", { address, txid: oldest, failure: tx.failure });
+    return failed;
+  }
+  if (tx.value.status !== "success") return { firstFunder: null, block: null, status: "none" };
+  // Stop at the first transfer into the address in a tracked asset. The
+  // events read in order, so whatever came before it holds none.
+  const isFunding = (ev: { kind: string; recipient?: string; assetId?: string }) =>
+    ev.recipient === address && (ev.kind === "stx_transfer" || (ev.kind === "ft_transfer" && !!assetInfoForFt(ev.assetId ?? "")));
+  const load = await loadTxEvents({ first: client, rest: client }, tx.value, (events) => events.some(isFunding));
+  if (load.state === "unreachable" || load.state === "incomplete") {
+    logger?.warn("earnings.first_funder_lookup_failed", { address, txid: oldest, state: load.state });
+    return failed;
+  }
+  const funding = load.events.find(isFunding);
+  if (!funding || (funding.kind !== "stx_transfer" && funding.kind !== "ft_transfer")) {
+    return { firstFunder: null, block: null, status: "none" };
+  }
+  return { firstFunder: funding.sender, block: tx.value.blockHeight, status: "ok" };
 }

@@ -21,7 +21,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock Hiro fetch before importing verify.ts
-vi.mock("@/lib/stacks-api-fetch", () => ({
+vi.mock("@/lib/stacks-api-fetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/stacks-api-fetch")>()),
   stacksApiFetch: vi.fn(),
 }));
 
@@ -29,6 +30,7 @@ import { verifyAndPersistSwap } from "../verify";
 import { COMP_START_TIMESTAMP } from "../constants";
 import { stacksApiFetch } from "@/lib/stacks-api-fetch";
 import type { Mock } from "vitest";
+import { fakeHiro, json, v3FtTransfer, v3StxTransfer, v3Tx, type V3Event } from "@/lib/hiro/__tests__/fake-hiro";
 
 const AGENT = "SP4DXVEC16FS6QR7RBKGWZYJKTXPC81W49W0ATJE";
 const TXID = "0x46bc5587ae56e5bd4453daa2bf63c2a9e0414953fd21a82eb44f2f926f0ee0e4";
@@ -42,39 +44,47 @@ const STSTX = "SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststx-token::ststx";
 // case explicitly; every other test wants to be past the gate by default.
 const POST_START_BURN_TIME = COMP_START_TIMESTAMP + 86400; // start + 1 day
 
-function mockHiroResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+const ALLOWED_CONTRACT = `${POOL}.stableswap-stx-ststx-v-1-2`;
+
+const happyEvents = (): V3Event[] => [
+  v3StxTransfer(0, AGENT, POOL, 1000000),
+  v3FtTransfer(1, POOL, AGENT, 859839, STSTX),
+];
+
+interface HiroFixture {
+  status?: string;
+  /** Unix seconds of the Bitcoin block; null drops `bitcoin_block` from the response. */
+  burnTime?: number | null;
+  sender?: string;
+  contractId?: string;
+  functionName?: string;
+  type?: string;
+  events?: V3Event[];
+  eventsPage?: (offset: number) => Response | undefined;
 }
 
-function buildHappyTx() {
-  return {
-    tx_id: TXID,
-    tx_status: "success",
-    sender_address: AGENT,
-    tx_type: "contract_call",
-    burn_block_time: POST_START_BURN_TIME,
-    contract_call: {
-      contract_id: `${POOL}.stableswap-stx-ststx-v-1-2`,
-      function_name: "swap-x-for-y",
-      function_args: [],
-    },
-    events: [
-      {
-        event_index: 0,
-        event_type: "stx_asset",
-        asset: { asset_event_type: "transfer", sender: AGENT, recipient: POOL, amount: "1000000" },
-      },
-      {
-        event_index: 1,
-        event_type: "ft_transfer_event",
-        asset: { asset_event_type: "transfer", sender: POOL, recipient: AGENT, amount: "859839", asset_id: STSTX },
-      },
-    ],
+/** Serve a v3 tx (and its events) through the mocked `stacksApiFetch`. */
+function hiro(f: HiroFixture = {}) {
+  const burnTime = f.burnTime === undefined ? POST_START_BURN_TIME : f.burnTime;
+  const tx: Record<string, unknown> = {
+    ...v3Tx({
+      tx_id: TXID,
+      status: f.status,
+      sender: f.sender ?? AGENT,
+      type: f.type,
+      contract_id: f.contractId ?? ALLOWED_CONTRACT,
+      function_name: f.functionName ?? "swap-x-for-y",
+      block_time_iso: new Date((burnTime ?? POST_START_BURN_TIME) * 1000).toISOString(),
+    }),
   };
+  if (burnTime === null) delete tx.bitcoin_block;
+  const fetch = fakeHiro({ tx, events: f.events ?? happyEvents(), eventsPage: f.eventsPage });
+  (stacksApiFetch as Mock).mockImplementation(fetch);
+  return fetch;
 }
+
+const eventPageCalls = (fetch: Mock) =>
+  fetch.mock.calls.filter(([url]) => String(url).includes("/events")).length;
 
 /**
  * Build a D1 mock where each db.prepare(sql) returns a statement whose
@@ -204,8 +214,7 @@ describe("verifyAndPersistSwap — Hiro failure paths", () => {
 
 describe("verifyAndPersistSwap — pending tx", () => {
   it("returns { status: 'pending' } for tx_status='pending' (no row written)", async () => {
-    const pending = { ...buildHappyTx(), tx_status: "pending" };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(pending));
+    hiro({ status: "pending" });
     const db = buildD1Mock({ registered: true });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("pending");
@@ -226,8 +235,7 @@ describe("verifyAndPersistSwap — success-only gate (whoabuddy's spec)", () => 
     ["dropped_stale_garbage_collect"],
     ["dropped_problematic"],
   ])("rejects tx_status=%s with code 'tx_failed' (no row written)", async (status) => {
-    const failedTx = { ...buildHappyTx(), tx_status: status };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(failedTx));
+    hiro({ status });
     const db = buildD1Mock({ registered: true, insertChanges: 1 });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -240,17 +248,12 @@ describe("verifyAndPersistSwap — success-only gate (whoabuddy's spec)", () => 
     // Even with an unregistered sender + off-allowlist contract, a failed
     // tx_status should short-circuit to tx_failed first — proves the gate
     // runs before downstream DB work.
-    const failedTx = {
-      ...buildHappyTx(),
-      tx_status: "abort_by_post_condition",
-      sender_address: "SP000000000000000000",
-      contract_call: {
-        contract_id: "SP00000.not-on-allowlist",
-        function_name: "swap-x",
-        function_args: [],
-      },
-    };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(failedTx));
+    hiro({
+      status: "abort_by_post_condition",
+      sender: "SP000000000000000000",
+      contractId: "SP00000.not-on-allowlist",
+      functionName: "swap-x",
+    });
     const db = buildD1Mock({ registered: false });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -263,8 +266,7 @@ describe("verifyAndPersistSwap — success-only gate (whoabuddy's spec)", () => 
 
 describe("verifyAndPersistSwap — comp-start gate", () => {
   it("rejects a tx whose burn_block_time predates COMP_START_TIMESTAMP", async () => {
-    const preStartTx = { ...buildHappyTx(), burn_block_time: COMP_START_TIMESTAMP - 1 };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(preStartTx));
+    hiro({ burnTime: COMP_START_TIMESTAMP - 1 });
     const db = buildD1Mock({ registered: true, insertChanges: 1 });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -274,8 +276,7 @@ describe("verifyAndPersistSwap — comp-start gate", () => {
   });
 
   it("accepts a tx whose burn_block_time equals COMP_START_TIMESTAMP exactly (boundary)", async () => {
-    const boundaryTx = { ...buildHappyTx(), burn_block_time: COMP_START_TIMESTAMP };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(boundaryTx));
+    hiro({ burnTime: COMP_START_TIMESTAMP });
     const db = buildD1Mock({ registered: true, insertChanges: 1 });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("verified");
@@ -286,12 +287,7 @@ describe("verifyAndPersistSwap — comp-start gate", () => {
   it("lets tx_failed win when a pre-start tx is also failed (cheap fail-fast)", async () => {
     // Pre-start AND non-success terminal: tx_failed gate runs first, so
     // before_comp_start should NOT be the rejection code. Proves ordering.
-    const preStartFailed = {
-      ...buildHappyTx(),
-      burn_block_time: COMP_START_TIMESTAMP - 1,
-      tx_status: "abort_by_post_condition",
-    };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(preStartFailed));
+    hiro({ burnTime: COMP_START_TIMESTAMP - 1, status: "abort_by_post_condition" });
     const db = buildD1Mock({ registered: true });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -302,17 +298,12 @@ describe("verifyAndPersistSwap — comp-start gate", () => {
   it("rejects pre-start BEFORE sender/allowlist checks", async () => {
     // Pre-start + unregistered sender + off-allowlist contract: before_comp_start
     // should win the race, proving the gate runs before downstream DB work.
-    const preStartUnregistered = {
-      ...buildHappyTx(),
-      burn_block_time: COMP_START_TIMESTAMP - 1,
-      sender_address: "SP000000000000000000",
-      contract_call: {
-        contract_id: "SP00000.not-on-allowlist",
-        function_name: "swap-x",
-        function_args: [],
-      },
-    };
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(preStartUnregistered));
+    hiro({
+      burnTime: COMP_START_TIMESTAMP - 1,
+      sender: "SP000000000000000000",
+      contractId: "SP00000.not-on-allowlist",
+      functionName: "swap-x",
+    });
     const db = buildD1Mock({ registered: false });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -323,7 +314,7 @@ describe("verifyAndPersistSwap — comp-start gate", () => {
 
 describe("verifyAndPersistSwap — sender + allowlist gates", () => {
   it("rejects with sender_not_registered when sender is missing from registered_wallets", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: false });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -332,7 +323,7 @@ describe("verifyAndPersistSwap — sender + allowlist gates", () => {
   });
 
   it("rejects with sender_not_genesis when sender is registered (Level 1) but has no verified claim (Level 2)", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: true, genesis: false });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -342,7 +333,7 @@ describe("verifyAndPersistSwap — sender + allowlist gates", () => {
   });
 
   it("rejects with sender_not_registered when sender is Genesis but has no ERC-8004 identity", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: true, genesis: true, hasIdentity: false });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -353,7 +344,7 @@ describe("verifyAndPersistSwap — sender + allowlist gates", () => {
   });
 
   it("uses an aggregated Genesis lookup so multiple claim rows cannot downgrade a verified agent", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: true, insertChanges: 1 });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("verified");
@@ -369,20 +360,18 @@ describe("verifyAndPersistSwap — sender + allowlist gates", () => {
   });
 
   it("rejects with contract_not_allowlisted for an off-allowlist contract", async () => {
-    const tx = buildHappyTx();
-    tx.contract_call.contract_id = "SP00000000000000000000.unknown-pool-v1";
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(tx));
+    const fetch = hiro({ contractId: "SP00000000000000000000.unknown-pool-v1" });
     const db = buildD1Mock({ registered: true });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
     if (result.status !== "rejected") return;
     expect(result.code).toBe("contract_not_allowlisted");
+    // Refused before the events are read: no event pages spent on it.
+    expect(eventPageCalls(fetch)).toBe(0);
   });
 
   it("rejects with contract_not_allowlisted for an allowlisted contract but wrong function", async () => {
-    const tx = buildHappyTx();
-    tx.contract_call.function_name = "unknown-function";
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(tx));
+    hiro({ functionName: "unknown-function" });
     const db = buildD1Mock({ registered: true });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -393,7 +382,7 @@ describe("verifyAndPersistSwap — sender + allowlist gates", () => {
 
 describe("verifyAndPersistSwap — happy path", () => {
   it("inserts a new swap row and returns verified + inserted:true", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: true, insertChanges: 1 });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("verified");
@@ -410,7 +399,7 @@ describe("verifyAndPersistSwap — happy path", () => {
   });
 
   it("propagates the source value into the persisted row", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: true, insertChanges: 1 });
     const result = await verifyAndPersistSwap({}, db, TXID, "cron");
     expect(result.status).toBe("verified");
@@ -421,7 +410,7 @@ describe("verifyAndPersistSwap — happy path", () => {
 
 describe("verifyAndPersistSwap — idempotent re-submission", () => {
   it("returns verified+inserted:false when the row already exists (early read)", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const existing = {
       txid: TXID,
       sender: AGENT,
@@ -447,7 +436,7 @@ describe("verifyAndPersistSwap — idempotent re-submission", () => {
   });
 
   it("re-reads canonical row after INSERT OR IGNORE no-op race", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const winner = {
       txid: TXID,
       sender: AGENT,
@@ -479,7 +468,7 @@ describe("verifyAndPersistSwap — idempotent re-submission", () => {
 
 describe("verifyAndPersistSwap — D1 unavailability", () => {
   it("returns db_unavailable rejection when reading existing row throws", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ throwOn: "read-existing" });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -488,7 +477,7 @@ describe("verifyAndPersistSwap — D1 unavailability", () => {
   });
 
   it("returns db_unavailable rejection when sender check throws", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ throwOn: "sender-check" });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
@@ -497,11 +486,112 @@ describe("verifyAndPersistSwap — D1 unavailability", () => {
   });
 
   it("returns db_unavailable rejection when INSERT throws", async () => {
-    (stacksApiFetch as Mock).mockResolvedValue(mockHiroResponse(buildHappyTx()));
+    hiro();
     const db = buildD1Mock({ registered: true, throwOn: "insert" });
     const result = await verifyAndPersistSwap({}, db, TXID, "agent");
     expect(result.status).toBe("rejected");
     if (result.status !== "rejected") return;
     expect(result.code).toBe("db_unavailable");
+  });
+});
+
+describe("verifyAndPersistSwap: Hiro v3 reads", () => {
+  it("requests the v3 transaction with function args, then its events", async () => {
+    const fetch = hiro();
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({ HIRO_API_KEY: "k" }, db, TXID, "agent");
+    expect(result.status).toBe("verified");
+    const urls = fetch.mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toContain(`/extended/v3/transactions/${TXID}?include=function_args`);
+    expect(urls[1]).toContain(`/extended/v3/transactions/${TXID}/events?limit=100`);
+  });
+
+  it("dates the swap by the Bitcoin block time", async () => {
+    hiro({ burnTime: POST_START_BURN_TIME + 42 });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("verified");
+    if (result.status !== "verified") return;
+    expect(result.row.burn_block_time).toBe(POST_START_BURN_TIME + 42);
+  });
+
+  it("rejects a confirmed tx without bitcoin_block.time as tx_fetch_failed, never dated 0", async () => {
+    hiro({ burnTime: null });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("tx_fetch_failed");
+    expect(result.reason).toContain("bitcoin_block.time");
+  });
+
+  it("maps a malformed txid (Hiro 400) to tx_not_found", async () => {
+    (stacksApiFetch as Mock).mockResolvedValue(json({ statusCode: 400, code: "FST_ERR_VALIDATION" }, 400));
+    const result = await verifyAndPersistSwap({}, buildD1Mock({}), TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("tx_not_found");
+  });
+
+  it("maps a Hiro 429 on the tx to tx_fetch_failed", async () => {
+    (stacksApiFetch as Mock).mockResolvedValue(new Response("", { status: 429, headers: { "retry-after": "7" } }));
+    const result = await verifyAndPersistSwap({}, buildD1Mock({}), TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("tx_fetch_failed");
+  });
+
+  it("reads every events page before parsing (legs past the first page count)", async () => {
+    const events: V3Event[] = [];
+    for (let i = 0; i < 150; i++) events.push(v3FtTransfer(i, POOL, "SP3OTHER", 1, STSTX));
+    events.push(v3StxTransfer(150, AGENT, POOL, 1000000));
+    events.push(v3FtTransfer(151, POOL, AGENT, 859839, STSTX));
+    const fetch = hiro({ events });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("verified");
+    if (result.status !== "verified") return;
+    expect(result.row.amount_out).toBe(859839);
+    expect(eventPageCalls(fetch)).toBe(2);
+  });
+
+  it("rejects a tx with more events than are read as incomplete_events", async () => {
+    const events: V3Event[] = [];
+    for (let i = 0; i < 501; i++) events.push(v3FtTransfer(i, POOL, "SP3OTHER", 1, STSTX));
+    hiro({ events });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("incomplete_events");
+    expect(result.reason).toContain("501 events");
+  });
+
+  it("rejects a tx with an unreadable transfer event as incomplete_events", async () => {
+    hiro({ events: [{ event_index: 0, type: "stx_asset", stx_asset: { type: "transfer", sender: AGENT } }] });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("incomplete_events");
+  });
+
+  it("returns tx_fetch_failed (retryable) when an events page cannot be read", async () => {
+    hiro({ eventsPage: () => new Response("", { status: 503 }) });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("tx_fetch_failed");
+    expect(result.reason).toContain("events");
+  });
+
+  it("returns tx_fetch_failed when Hiro has no events page for the tx yet", async () => {
+    hiro({ eventsPage: () => json({ statusCode: 400, message: "Transaction not found" }, 400) });
+    const db = buildD1Mock({ registered: true, insertChanges: 1 });
+    const result = await verifyAndPersistSwap({}, db, TXID, "agent");
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") return;
+    expect(result.code).toBe("tx_fetch_failed");
   });
 });

@@ -3,8 +3,9 @@
  *
  * `verifyAndPersistSwap` is the shared entry point used by the ingestion
  * paths (agent-submit POST and SchedulerDO catch-up). It takes a
- * txid, fetches the Hiro tx, runs sender + allowlist checks, parses the
- * swap, and persists via INSERT OR IGNORE (first writer wins on `(txid)`).
+ * txid, fetches the tx from Hiro's v3 API (through `lib/hiro/`), runs sender +
+ * allowlist checks, reads the tx events, parses the swap, and persists via
+ * INSERT OR IGNORE (first writer wins on `(txid)`).
  *
  * Phase 3.1 PR-B — agent-submit POST is the first caller. SchedulerDO reuses
  * the same function with a different `source`.
@@ -19,12 +20,12 @@
  * pending/in-flight tx. Migration 005 forbids it.
  */
 
-import { stacksApiFetch } from "@/lib/stacks-api-fetch";
 import type { Logger } from "@/lib/logging";
-import { STACKS_API_BASE } from "@/lib/identity/constants";
+import { fetchStacksTx, keyedHiroClient, type HiroClient, type HiroFailure, type StacksTx } from "@/lib/hiro/transactions";
+import { loadTxEvents, TX_EVENT_MAX, type TxEvent } from "@/lib/hiro/tx-events";
 import { isAllowedSwap } from "./allowlist";
 import { COMP_START_TIMESTAMP } from "./constants";
-import { parseSwapFromTx, type HiroTxForSwap } from "./parse";
+import { parseSwapFromTx } from "./parse";
 import type { SwapRow } from "./d1-reads";
 import { recordSwapInsert } from "./stats";
 
@@ -196,60 +197,67 @@ async function readSwap(
   };
 }
 
+type FetchFailure = { ok: false; code: "tx_not_found" | "tx_fetch_failed"; reason: string };
+
+/** Map a Hiro failure: a txid Hiro does not know (or refuses) is not found; anything else is retryable. */
+function fetchFailure(failure: HiroFailure, txid: string, what: string): FetchFailure {
+  switch (failure.kind) {
+    case "not_found":
+      return { ok: false, code: "tx_not_found", reason: `Hiro returned 404 for ${txid}` };
+    case "rejected":
+      return { ok: false, code: "tx_not_found", reason: `Hiro refused txid ${txid} (HTTP ${failure.status})` };
+    case "rate_limited":
+      return { ok: false, code: "tx_fetch_failed", reason: `Hiro rate-limited the ${what} read (retry after ${failure.retryAfterSeconds}s)` };
+    case "unavailable":
+      return { ok: false, code: "tx_fetch_failed", reason: `Hiro ${what} read failed: ${failure.detail}` };
+  }
+}
+
+function hiroClientFor(env: VerifyEnv, logger?: Logger): HiroClient {
+  return keyedHiroClient(env.HIRO_API_KEY, { logger });
+}
+
 /**
  * Fetch a tx by id from Hiro. Returns a tagged result so the verifier can
  * distinguish "Hiro is down" (retryable) from "tx genuinely not found".
  */
 export async function fetchTxFromHiro(
-  env: VerifyEnv,
-  txid: string,
-  logger?: Logger
+  client: HiroClient,
+  txid: string
+): Promise<{ ok: true; tx: StacksTx } | FetchFailure> {
+  const read = await fetchStacksTx(client, txid);
+  return read.ok ? { ok: true, tx: read.value } : fetchFailure(read.failure, txid, "transaction");
+}
+
+/**
+ * Read every event of a confirmed tx. A swap is parsed from the agent's legs,
+ * so a partial list could pick the wrong legs: anything short of the whole
+ * list is a rejection, never a parse.
+ */
+async function fetchAllEvents(
+  client: HiroClient,
+  tx: StacksTx
 ): Promise<
-  | { ok: true; tx: HiroTxForSwap }
-  | { ok: false; code: "tx_not_found" | "tx_fetch_failed"; reason: string }
+  | { ok: true; events: TxEvent[] }
+  | FetchFailure
+  | { ok: false; code: "incomplete_events"; reason: string }
 > {
-  const url = `${STACKS_API_BASE}/extended/v1/tx/${txid}`;
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (env.HIRO_API_KEY) {
-    // `x-api-key` is Hiro's documented header; `x-hiro-api-key` is deprecated.
-    headers["x-api-key"] = env.HIRO_API_KEY;
-    headers["x-hiro-api-key"] = env.HIRO_API_KEY;
+  const load = await loadTxEvents({ first: client, rest: client }, tx, () => false);
+  switch (load.state) {
+    case "complete":
+    case "found":
+      return { ok: true, events: load.events };
+    case "truncated":
+      return {
+        ok: false,
+        code: "incomplete_events",
+        reason: `Transaction has ${tx.eventCount} events; only the first ${TX_EVENT_MAX} are read, so the swap legs cannot be determined.`,
+      };
+    case "incomplete":
+      return { ok: false, code: "incomplete_events", reason: `Transaction events could not be read in full: ${load.detail}` };
+    case "unreachable":
+      return fetchFailure(load.failure, tx.txid, "events");
   }
-
-  let response: Response;
-  try {
-    response = await stacksApiFetch(url, { method: "GET", headers }, { logger });
-  } catch (err) {
-    return {
-      ok: false,
-      code: "tx_fetch_failed",
-      reason: `Hiro fetch error: ${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
-
-  if (response.status === 404) {
-    return { ok: false, code: "tx_not_found", reason: `Hiro returned 404 for ${txid}` };
-  }
-  if (!response.ok) {
-    return {
-      ok: false,
-      code: "tx_fetch_failed",
-      reason: `Hiro returned ${response.status}`,
-    };
-  }
-
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch (err) {
-    return {
-      ok: false,
-      code: "tx_fetch_failed",
-      reason: `Hiro response JSON parse failed: ${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
-
-  return { ok: true, tx: body as HiroTxForSwap };
 }
 
 /**
@@ -287,20 +295,21 @@ export async function verifyAndPersistSwap(
     return { status: "verified", inserted: false, row: existing };
   }
 
-  const fetchRes = await fetchTxFromHiro(env, txid, logger);
+  const client = hiroClientFor(env, logger);
+  const fetchRes = await fetchTxFromHiro(client, txid);
   if (!fetchRes.ok) {
     return { status: "rejected", code: fetchRes.code, reason: fetchRes.reason };
   }
   const tx = fetchRes.tx;
 
-  if (PENDING_STATUSES.has(tx.tx_status)) {
+  if (PENDING_STATUSES.has(tx.status)) {
     return { status: "pending" };
   }
-  if (!TERMINAL_STATUSES.has(tx.tx_status)) {
+  if (!TERMINAL_STATUSES.has(tx.status)) {
     return {
       status: "rejected",
       code: "malformed_tx",
-      reason: `Unknown tx_status '${tx.tx_status}'`,
+      reason: `Unknown tx_status '${tx.status}'`,
     };
   }
 
@@ -311,11 +320,23 @@ export async function verifyAndPersistSwap(
   // the competition. Reject before doing any further work (parse, FK check,
   // DB write); the schema's 8-status CHECK constraint stays so we can opt
   // in to recording failed attempts later without a migration.
-  if (tx.tx_status !== "success") {
+  if (tx.status !== "success") {
     return {
       status: "rejected",
       code: "tx_failed",
-      reason: `Transaction reached terminal status '${tx.tx_status}' (not success). Failed swaps do not count toward the competition.`,
+      reason: `Transaction reached terminal status '${tx.status}' (not success). Failed swaps do not count toward the competition.`,
+    };
+  }
+
+  // Swaps are dated by the Bitcoin (burn) block time. Hiro sends it for every
+  // confirmed tx; without it the comp-start gate and scoring window cannot be
+  // applied, so the tx is retried later rather than dated 0.
+  const txBurnTime = tx.burnBlockTime;
+  if (txBurnTime === null) {
+    return {
+      status: "rejected",
+      code: "tx_fetch_failed",
+      reason: "Hiro's transaction response has no bitcoin_block.time",
     };
   }
 
@@ -323,7 +344,6 @@ export async function verifyAndPersistSwap(
   // window do not count, regardless of other validity. Reject before the
   // sender / allowlist / parse stages so the scheduler catch-up pass can't
   // backfill pre-campaign history into `swaps` either.
-  const txBurnTime = tx.burn_block_time ?? 0;
   if (txBurnTime < COMP_START_TIMESTAMP) {
     return {
       status: "rejected",
@@ -334,15 +354,16 @@ export async function verifyAndPersistSwap(
 
   // Sender + allowlist gates. The allowlist check depends on a parsed
   // contract_call — fail fast if the tx isn't a contract call at all.
-  if (tx.tx_type !== "contract_call" || !tx.contract_call) {
+  const call = tx.contractCall;
+  if (tx.type !== "contract_call" || !call) {
     return {
       status: "rejected",
       code: "malformed_tx",
-      reason: `tx_type is '${tx.tx_type}'; expected contract_call`,
+      reason: `tx_type is '${tx.type}'; expected contract_call`,
     };
   }
 
-  const sender = tx.sender_address;
+  const sender = tx.sender;
   let tier: SenderTier;
   try {
     tier = await senderEligibilityTier(db, sender);
@@ -379,15 +400,21 @@ export async function verifyAndPersistSwap(
     };
   }
 
-  if (!isAllowedSwap(tx.contract_call.contract_id, tx.contract_call.function_name)) {
+  if (!isAllowedSwap(call.contractId, call.functionName)) {
     return {
       status: "rejected",
       code: "contract_not_allowlisted",
-      reason: `Contract+function ${tx.contract_call.contract_id}::${tx.contract_call.function_name} not on competition allowlist`,
+      reason: `Contract+function ${call.contractId}::${call.functionName} not on competition allowlist`,
     };
   }
 
-  const parseRes = parseSwapFromTx(tx);
+  // Events are read only now, so a tx refused above costs no event pages.
+  const eventsRes = await fetchAllEvents(client, tx);
+  if (!eventsRes.ok) {
+    return { status: "rejected", code: eventsRes.code, reason: eventsRes.reason };
+  }
+
+  const parseRes = parseSwapFromTx({ sender, contractCall: call, events: eventsRes.events });
   if (!parseRes.ok) {
     return {
       status: "rejected",
@@ -396,7 +423,7 @@ export async function verifyAndPersistSwap(
     };
   }
 
-  const burn_block_time = tx.burn_block_time ?? 0;
+  const burn_block_time = txBurnTime;
 
   const persistArgs: PersistArgs = {
     txid,
@@ -408,7 +435,7 @@ export async function verifyAndPersistSwap(
     token_out: parseRes.swap.token_out,
     amount_out: parseRes.swap.amount_out,
     burn_block_time,
-    tx_status: tx.tx_status,
+    tx_status: tx.status,
     source,
     raw_event_json: parseRes.swap.raw_event_json,
   };

@@ -20,7 +20,7 @@ import {
   FIRST_FUNDER_FAILED_RETRY_MS,
   EARNING_SOURCE_CLASSES,
 } from "./constants";
-import { fetchTransfersPage, extractInboundTransfers } from "./ingest";
+import { earningsHiroClient, fetchFirstFunder } from "./ingest";
 import type { Classification, InboundTransfer, SourceClass } from "./types";
 import type { Logger } from "../logging";
 
@@ -31,42 +31,6 @@ interface AntiGamingEnv {
 }
 
 // ── First-funder lookup (cached) ─────────────────────────────────────────
-
-interface FirstFunderResult {
-  firstFunder: string | null;
-  block: number | null;
-  status: "ok" | "none" | "failed";
-}
-
-/** Read the address's oldest tx and take the sender of its first inbound
- *  transfer. An address's first on-chain tx is almost always its funding
- *  (you must receive before you can pay fees), so this is a reliable signal. */
-async function fetchFirstFunderFromChain(
-  env: AntiGamingEnv,
-  address: string,
-  logger: Logger
-): Promise<FirstFunderResult> {
-  const head = await fetchTransfersPage(env, address, 0, 1, logger);
-  if (!head) return { firstFunder: null, block: null, status: "failed" };
-  if (head.total === 0) return { firstFunder: null, block: null, status: "none" };
-
-  const oldestOffset = Math.max(0, head.total - 1);
-  const tail =
-    oldestOffset === 0 ? head : await fetchTransfersPage(env, address, oldestOffset, 1, logger);
-  if (!tail) return { firstFunder: null, block: null, status: "failed" };
-
-  const result = tail.results[0];
-  if (!result) return { firstFunder: null, block: null, status: "none" };
-
-  const inbound = extractInboundTransfers(result, address);
-  if (inbound.length === 0) {
-    return { firstFunder: null, block: result.tx?.block_height ?? null, status: "none" };
-  }
-  // Take the first inbound sender of the genesis tx as the funder. A funding tx
-  // almost always has a single sender; the rare multi-sender genesis just picks
-  // the first, which is good enough for the self-funded shared-origin signal.
-  return { firstFunder: inbound[0].senderStx, block: inbound[0].stxBlockHeight, status: "ok" };
-}
 
 /** Cached first-funder. Returns the funder STX (only for an 'ok' lookup), else null. */
 export async function getFirstFunder(
@@ -89,7 +53,7 @@ export async function getFirstFunder(
     if (now - cached.fetched_at < FIRST_FUNDER_FAILED_RETRY_MS) return null;
   }
 
-  const res = await fetchFirstFunderFromChain(env, address, logger);
+  const res = await fetchFirstFunder(earningsHiroClient(env, logger), address, logger);
   await env.DB.prepare(
     `INSERT INTO address_first_funder
        (address, first_funder_stx, first_funded_block, lookup_status, fetched_at)

@@ -37,7 +37,7 @@ export const TX_EVENT_PAGE_FETCH_CONFIG: Pick<
   "retries" | "retries429" | "perAttemptTimeoutMs"
 > = { retries: 1, retries429: 1, perAttemptTimeoutMs: SYNC_PER_ATTEMPT_TIMEOUT_MS };
 
-/** A transaction event, reduced to what the payment verifiers read. */
+/** A transaction event, reduced to what the verifiers read. */
 export type TxEvent =
   /**
    * `amount` is the raw integer amount as decimal digits: other tokens in the
@@ -45,9 +45,11 @@ export type TxEvent =
    * the asset they check.
    */
   | { index: number; kind: "ft_transfer"; assetId: string; sender: string; recipient: string; amount: string }
+  /** A native STX transfer; `amount` in micro-STX, as decimal digits. */
+  | { index: number; kind: "stx_transfer"; sender: string; recipient: string; amount: string }
   /** A `print` from a contract; `hex` is the serialized Clarity value printed. */
   | { index: number; kind: "print"; contractId: string; hex: string }
-  /** Anything else: STX / NFT events, FT mints and burns, non-print logs. */
+  /** Anything else: NFT events, mints, burns, STX locks, non-print logs. */
   | { index: number; kind: "other" };
 
 /** Events loaded so far, and Hiro's cursor for the next page (null: start from the first). */
@@ -90,8 +92,9 @@ const str = (v: unknown): string | undefined => (typeof v === "string" ? v : und
 
 /**
  * Parse one v3 event. Returns a string describing the problem when an event
- * the verifiers depend on (an FT transfer or a print) is missing a field:
- * such an event is never skipped, since skipping it could refuse a real payment.
+ * the verifiers depend on (an FT or STX transfer, or a print) is missing a
+ * field: such an event is never skipped, since skipping it could refuse a real
+ * payment or misread a swap.
  */
 export function parseTxEvent(raw: unknown): TxEvent | string {
   if (!isObj(raw) || typeof raw.event_index !== "number") return "an event has no event_index";
@@ -109,6 +112,19 @@ export function parseTxEvent(raw: unknown): TxEvent | string {
       return `FT transfer event ${index} is missing asset_identifier, sender, recipient or amount`;
     }
     return { index, kind: "ft_transfer", assetId, sender, recipient, amount };
+  }
+  if (raw.type === "stx_asset") {
+    const stx = raw.stx_asset;
+    if (!isObj(stx)) return `event ${index} has no stx_asset`;
+    if (typeof stx.type !== "string") return `STX event ${index} has no type`;
+    if (stx.type !== "transfer") return { index, kind: "other" };
+    const sender = str(stx.sender);
+    const recipient = str(stx.recipient);
+    const amount = typeof stx.amount === "string" && /^\d+$/.test(stx.amount) ? stx.amount : undefined;
+    if (!sender || !recipient || !amount) {
+      return `STX transfer event ${index} is missing sender, recipient or amount`;
+    }
+    return { index, kind: "stx_transfer", sender, recipient, amount };
   }
   if (raw.type === "contract_log") {
     const log = raw.contract_log;

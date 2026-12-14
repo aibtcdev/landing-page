@@ -6,7 +6,8 @@
  * by (txid, event_index).
  *
  * One ingest source only. A chainhook delivery and Hiro's
- * `/extended/v1/contract/{id}/events` number the same print DIFFERENTLY, so a
+ * contract events list (v1 `/contract/{id}/events`, now v2
+ * `/smart-contracts/{id}/logs`) number the same print DIFFERENTLY, so a
  * backfill that read the events API would land every event twice under the
  * primary key and double-count every vote. Past blocks are replayed through the
  * hook itself (`scripts/legion-chainhook.sh evaluate <block>`).

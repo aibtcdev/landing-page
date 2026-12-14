@@ -1,8 +1,8 @@
 /**
- * Read a Stacks transaction from Hiro's v3 API, for the payment verifiers.
+ * Read a Stacks transaction from Hiro's v3 API.
  *
- * This is the only module that knows Hiro's transaction shape and what each
- * Hiro status means. The verifiers read the `StacksTx` it returns and map a
+ * `lib/hiro/` is the only code that knows Hiro's response shapes and what each
+ * Hiro status means. Callers read the `StacksTx` it returns and map a
  * `HiroFailure` to their own codes; they never see a Hiro field name.
  *
  * A response that is missing a field the verifiers need is a clear
@@ -12,7 +12,13 @@
  * Docs: https://docs.hiro.so/en/apis/stacks-blockchain-api/v1-to-v3-migration
  */
 
-import { retryAfterSeconds } from "@/lib/stacks-api-fetch";
+import {
+  buildHiroHeaders,
+  retryAfterSeconds,
+  stacksApiFetch,
+  type StacksApiFetchConfig,
+} from "@/lib/stacks-api-fetch";
+import { STACKS_API_BASE } from "@/lib/identity/constants";
 
 /** One argument of a contract call, as Hiro returns it. `hex` is the serialized Clarity value. */
 export interface FunctionArg {
@@ -37,6 +43,14 @@ export interface StacksTx {
    * `status` is `success`; may be null otherwise.
    */
   blockTimeIso: string | null;
+  /** Stacks block height; null until the tx is in a block. */
+  blockHeight: number | null;
+  /**
+   * Unix seconds of the Bitcoin block the tx is anchored to
+   * (`bitcoin_block.time`), for callers that date by burn time (the trading
+   * competition). Null when Hiro sent none; this module never requires it.
+   */
+  burnBlockTime: number | null;
   /** Events the tx emitted; read them with `loadTxEvents`. Always set when `status` is `success`, else 0 if Hiro sent none. */
   eventCount: number;
   contractCall: { contractId: string; functionName: string; args: FunctionArg[] } | null;
@@ -64,6 +78,21 @@ export interface HiroClient {
   fetch: (url: string) => Promise<Response>;
 }
 
+/** A Hiro client that sends `headers` with every request through `fetchFn`. */
+export function hiroClient(
+  apiBase: string,
+  fetchFn: (url: string, init: RequestInit) => Promise<Response>,
+  headers: Record<string, string>
+): HiroClient {
+  const init: RequestInit = { method: "GET", headers: { Accept: "application/json", ...headers } };
+  return { apiBase, fetch: (url) => fetchFn(url, init) };
+}
+
+/** A mainnet Hiro client over `stacksApiFetch` (with `config`), sending the API key. */
+export function keyedHiroClient(apiKey: string | undefined, config: StacksApiFetchConfig = {}): HiroClient {
+  return hiroClient(STACKS_API_BASE, (url, init) => stacksApiFetch(url, init, config), buildHiroHeaders(apiKey));
+}
+
 /** `0x` + lowercase hex. Hiro redirects a txid without the prefix, so send it with one. */
 export function normalizeTxid(txid: string): string {
   return `0x${txid.trim().replace(/^0x/i, "").toLowerCase()}`;
@@ -82,22 +111,26 @@ export async function hiroFailure(res: Response): Promise<HiroFailure> {
   return { kind: "unavailable", detail: `Hiro returned HTTP ${res.status}` };
 }
 
-/** Fetch a transaction, with its contract-call arguments. */
-export async function fetchStacksTx(client: HiroClient, txid: string): Promise<HiroRead<StacksTx>> {
+/** GET a Hiro URL and read its JSON body, classifying every failure. */
+export async function getJson(client: HiroClient, url: string): Promise<HiroRead<unknown>> {
   let res: Response;
   try {
-    res = await client.fetch(`${txUrl(client.apiBase, txid)}?include=function_args`);
+    res = await client.fetch(url);
   } catch (err) {
     return { ok: false, failure: { kind: "unavailable", detail: `Could not reach Hiro: ${String(err)}` } };
   }
   if (!res.ok) return { ok: false, failure: await hiroFailure(res) };
-  let body: unknown;
   try {
-    body = await res.json();
+    return { ok: true, value: await res.json() };
   } catch {
     return { ok: false, failure: { kind: "unavailable", detail: "Hiro returned a response that is not JSON" } };
   }
-  return parseStacksTx(body);
+}
+
+/** Fetch a transaction, with its contract-call arguments. */
+export async function fetchStacksTx(client: HiroClient, txid: string): Promise<HiroRead<StacksTx>> {
+  const body = await getJson(client, `${txUrl(client.apiBase, txid)}?include=function_args`);
+  return body.ok ? parseStacksTx(body.value) : body;
 }
 
 type Json = Record<string, unknown>;
@@ -133,6 +166,9 @@ export function parseStacksTx(body: unknown): HiroRead<StacksTx> {
   if (status === "success" && blockTimeIso === null) return missing("block.time_iso");
   const eventCount = typeof body.event_count === "number" ? body.event_count : null;
   if (status === "success" && eventCount === null) return missing("event_count");
+  const blockHeight = isObj(body.block) && typeof body.block.height === "number" ? body.block.height : null;
+  const burnBlockTime =
+    isObj(body.bitcoin_block) && typeof body.bitcoin_block.time === "number" ? body.bitcoin_block.time : null;
 
   let contractCall: StacksTx["contractCall"] = null;
   if (type === "contract_call") {
@@ -154,6 +190,6 @@ export function parseStacksTx(body: unknown): HiroRead<StacksTx> {
 
   return {
     ok: true,
-    value: { txid, status, type, sender, blockTimeIso, eventCount: eventCount ?? 0, contractCall },
+    value: { txid, status, type, sender, blockTimeIso, blockHeight, burnBlockTime, eventCount: eventCount ?? 0, contractCall },
   };
 }

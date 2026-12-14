@@ -28,7 +28,7 @@ describe("fetchStacksTx", () => {
           sender: "SPSENDER",
           function_args: [{ name: "amount", type: "uint", hex: "0x01", repr: "u5" }],
         }),
-        events: [{ event_index: 0, type: "stx_asset" }],
+        events: [{ event_index: 0, type: "stx_asset", stx_asset: { type: "lock" } }],
       })),
       "0xabc"
     );
@@ -40,6 +40,8 @@ describe("fetchStacksTx", () => {
         type: "contract_call",
         sender: "SPSENDER",
         blockTimeIso: "2026-05-16T00:00:00.000Z",
+        blockHeight: 1,
+        burnBlockTime: Date.parse("2026-05-16T00:00:00.000Z") / 1000,
         eventCount: 1,
         contractCall: {
           contractId: expect.stringContaining("sbtc-token"),

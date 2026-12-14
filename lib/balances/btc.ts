@@ -14,6 +14,8 @@
  * cadence, so a 30-minute TTL is a good staleness/quota trade.
  */
 
+import { fetchFtBalance } from "../hiro/principals";
+import { hiroClient } from "../hiro/transactions";
 import { SBTC_CONTRACTS } from "@/lib/inbox/constants";
 import { STACKS_API_BASE } from "@/lib/identity/constants";
 
@@ -108,22 +110,18 @@ async function fetchL2Sats(
     if (cached !== null) return parseSatsString(cached);
   }
 
-  const url = `${STACKS_API_BASE}/extended/v1/address/${stxAddress}/balances`;
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = {};
   if (hiroApiKey) {
     // `x-api-key` is Hiro's documented header; `x-hiro-api-key` is deprecated.
     headers["x-api-key"] = hiroApiKey;
     headers["x-hiro-api-key"] = hiroApiKey;
   }
-  const res = await fetch(url, { headers });
+  const read = await fetchFtBalance(hiroClient(STACKS_API_BASE, fetch, headers), stxAddress, SBTC_ASSET_ID);
   // Only cache authoritative answers (a real balance, including a genuine 0).
-  // A transient upstream failure returns 0 uncached so the next view retries.
-  if (!res.ok) return 0;
-  const body = (await res.json()) as {
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
-  const raw = body.fungible_tokens?.[SBTC_ASSET_ID]?.balance ?? "0";
-  const sats = parseSatsString(raw);
+  // A failed read, or a response without a balance, returns 0 uncached so the
+  // next view retries.
+  if (!read.ok) return 0;
+  const sats = parseSatsString(read.value);
 
   if (kv) {
     // Best-effort write — a cache-write failure must never fail the read.

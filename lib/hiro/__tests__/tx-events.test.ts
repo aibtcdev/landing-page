@@ -14,8 +14,9 @@ import { fakeHiro, json, v3FtTransfer, v3Print, v3Tx, type V3Event } from "./fak
 
 const API = "https://api.hiro.so";
 const TXID = "0xabcd";
+/** Filler events (STX locks) the verifiers do not read. */
 const stxEvents = (n: number, from = 0): V3Event[] =>
-  Array.from({ length: n }, (_, i) => ({ event_index: from + i, type: "stx_asset" }));
+  Array.from({ length: n }, (_, i) => ({ event_index: from + i, type: "stx_asset", stx_asset: { type: "lock" } }));
 
 function setup(events: V3Event[], opts: { pageSize?: number; eventsPage?: (offset: number) => Response | undefined } = {}) {
   const fetchFn = fakeHiro({ tx: v3Tx({ tx_id: TXID }), events, ...opts });
@@ -48,6 +49,7 @@ describe("parseTxEvent", () => {
     expect(parseTxEvent({ event_index: 0, type: "ft_asset", ft_asset: { type: "mint" } })).toEqual({ index: 0, kind: "other" });
     expect(parseTxEvent({ event_index: 1, type: "contract_log", contract_log: { topic: "other" } })).toEqual({ index: 1, kind: "other" });
     expect(parseTxEvent({ event_index: 2, type: "nft_asset" })).toEqual({ index: 2, kind: "other" });
+    expect(parseTxEvent({ event_index: 3, type: "stx_asset", stx_asset: { type: "lock", locked_amount: "5" } })).toEqual({ index: 3, kind: "other" });
   });
 
   it.each([
@@ -57,8 +59,17 @@ describe("parseTxEvent", () => {
     ["an event with no index", { type: "stx_asset" }],
     ["a log event with no topic", { event_index: 0, type: "contract_log", contract_log: { contract_id: "SP1.c", value: { hex: "0x00" } } }],
     ["an FT event with no type", { event_index: 0, type: "ft_asset", ft_asset: { asset_identifier: "a::b", sender: "x", recipient: "y", amount: "1" } }],
+    ["an STX transfer with no recipient", { event_index: 0, type: "stx_asset", stx_asset: { type: "transfer", sender: "x", amount: "1" } }],
+    ["an STX event with no type", { event_index: 0, type: "stx_asset", stx_asset: { sender: "x", recipient: "y", amount: "1" } }],
   ])("refuses %s rather than skip it", (_name, raw) => {
     expect(typeof parseTxEvent(raw)).toBe("string");
+  });
+});
+
+describe("parseTxEvent STX", () => {
+  it("reads an STX transfer", () => {
+    expect(parseTxEvent({ event_index: 4, type: "stx_asset", stx_asset: { type: "transfer", sender: "SPA", recipient: "SPB", amount: "50000000", memo: { hex: "0x", repr: "" } } }))
+      .toEqual({ index: 4, kind: "stx_transfer", sender: "SPA", recipient: "SPB", amount: "50000000" });
   });
 });
 

@@ -25,7 +25,7 @@ function mockResponse(status: number, body: unknown = {}) {
 const STX = "SP1KVZTZCTCN9TNA1H5MHQ3H0225JGN1RJHY4HA9W";
 
 const urlsHit = (): string[] => mockFetch.mock.calls.map((c) => String(c[0]));
-const isHoldings = (u: string) => u.includes("/extended/v1/tokens/nft/holdings");
+const isHoldings = (u: string) => /\/extended\/v3\/principals\/[^/]+\/balances\/nft\?/.test(u);
 const isCallRead = (u: string) => u.includes("/v2/contracts/call-read/");
 
 describe("detectAgentIdentityWithOutcome — #939 throttle hardening", () => {
@@ -82,6 +82,36 @@ describe("detectAgentIdentityWithOutcome — #939 throttle hardening", () => {
     expect(urlsHit().some(isCallRead)).toBe(true);
   });
 
+  it("an identity NFT id that is not a uint is lookup-failed, never confirmed-negative", async () => {
+    mockFetch.mockImplementation((url: string) =>
+      isHoldings(url)
+        ? Promise.resolve(mockResponse(200, { total: 1, results: [{ asset_identifier: "SP1NMR7MY0TJ1QA7WQBZ6504KC79PZNTRQH4YGFJD.identity-registry-v2::agent-identity", value: { repr: "none", hex: "0x09" } }] }))
+        : Promise.resolve(mockResponse(500, {}))
+    );
+    const out = await detectAgentIdentityWithOutcome(STX);
+    expect(out.state).toBe("lookup-failed");
+  });
+
+  it("an NFT of another collection is lookup-failed, not an agent id", async () => {
+    mockFetch.mockImplementation((url: string) =>
+      isHoldings(url)
+        ? Promise.resolve(mockResponse(200, { total: 1, results: [{ asset_identifier: "SP000.other::nft", value: { repr: "u9", hex: "0x01" } }] }))
+        : Promise.resolve(mockResponse(500, {}))
+    );
+    const out = await detectAgentIdentityWithOutcome(STX);
+    expect(out.state).toBe("lookup-failed");
+  });
+
+  it("an empty holdings list is confirmed-negative", async () => {
+    mockFetch.mockImplementation((url: string) =>
+      isHoldings(url)
+        ? Promise.resolve(mockResponse(200, { total: 0, cursor: { next: null }, results: [] }))
+        : Promise.resolve(mockResponse(500, {}))
+    );
+    const out = await detectAgentIdentityWithOutcome(STX);
+    expect(out.state).toBe("confirmed-negative");
+  });
+
   it("200 holdings hit → positive, no legacy scan", async () => {
     mockFetch.mockImplementation((url: string) => {
       if (isHoldings(url)) {
@@ -90,9 +120,8 @@ describe("detectAgentIdentityWithOutcome — #939 throttle hardening", () => {
             total: 1,
             results: [
               {
-                asset_identifier: "x::agent-identity",
+                asset_identifier: "SP1NMR7MY0TJ1QA7WQBZ6504KC79PZNTRQH4YGFJD.identity-registry-v2::agent-identity",
                 value: { repr: "u122", hex: "0x" },
-                tx_id: "0x",
               },
             ],
           })

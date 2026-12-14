@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { requireAdmin } from "@/lib/admin/auth";
 import type { AgentRecord } from "@/lib/types";
-import { IDENTITY_REGISTRY_CONTRACT, STACKS_API_BASE } from "@/lib/identity/constants";
-import { stacksApiFetch, buildHiroHeaders } from "@/lib/stacks-api-fetch";
+import { identityHiroClient, readIdentityAgentId } from "@/lib/identity/detection";
 import { getCachedIdentity, setCachedIdentity, setCachedIdentityNegative } from "@/lib/identity/kv-cache";
 import { updateAgentInD1 } from "@/lib/d1/agents-mirror";
 import {
@@ -56,10 +55,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(Math.max(1, isNaN(limitParam) ? 50 : limitParam), 200);
     const dryRun = searchParams.get("dry_run") === "true";
 
-    const [contractAddress, contractName] = IDENTITY_REGISTRY_CONTRACT.split(".");
-    const assetId = `${contractAddress}.${contractName}::agent-identity`;
-
-    const hiroHeaders = buildHiroHeaders(hiroApiKey);
+    const hiroClient = identityHiroClient(hiroApiKey, { logger });
 
     let processed = 0;
     let updated = 0;
@@ -111,28 +107,18 @@ export async function GET(request: NextRequest) {
         }
 
         try {
-          const url = `${STACKS_API_BASE}/extended/v1/tokens/nft/holdings?principal=${agent.stxAddress}&asset_identifiers=${encodeURIComponent(assetId)}&limit=1`;
-          const resp = await stacksApiFetch(
-            url,
-            { headers: hiroHeaders },
-            { logger }
-          );
-
-          if (!resp.ok) {
+          const held = await readIdentityAgentId(hiroClient, agent.stxAddress);
+          if (!held.ok) {
             logger.warn("backfill.hiro_error", {
               stxAddress: agent.stxAddress,
-              status: resp.status,
+              failure: held.failure,
             });
             errors++;
             // Still rate-space on error to avoid hammering a degraded endpoint
             await sleep(BACKFILL_INTER_CALL_DELAY_MS);
             continue;
           }
-
-          const data = await resp.json() as { results?: Array<{ value: { repr: string } }> };
-          const repr = data.results?.[0]?.value?.repr;
-          const tokenMatch = repr?.match(/^u(\d+)$/);
-          const agentId = tokenMatch ? Number(tokenMatch[1]) : null;
+          const agentId = held.value;
 
           if (!dryRun) {
             if (agentId != null) {
