@@ -32,7 +32,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { verifyBitcoinSignature } from "@/lib/bitcoin-verify";
 import { DEFAULT_RETRY_AFTER_SECONDS } from "@/lib/stacks-api-fetch";
-import { TX_EVENT_MAX } from "@/lib/stacks-tx-events";
+import { TX_EVENT_MAX } from "@/lib/hiro/tx-events";
 import { stripHexPrefix } from "@/lib/validation/signature";
 import { createLogger, createConsoleLogger, isLogsRPC } from "@/lib/logging";
 import {
