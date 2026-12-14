@@ -62,6 +62,9 @@ function parseBatchSize(raw: string | null): number {
   return Math.max(10, Math.min(500, n));
 }
 
+/** Reply-pass page cap; see the reply pass in backfillInboxMessages. */
+const REPLY_PASS_MAX_BATCH = 150;
+
 /**
  * Generate a unique 6-character referral code and write it to both KV keys
  * (referral-code:{btcAddress} and referral-lookup:{CODE}). Retries up to 3
@@ -579,9 +582,12 @@ async function backfillInboxMessages(
   }
 
   // pass === "reply"
+  // A reply costs up to 5 D1 queries (an agents lookup for the payer or for each of up
+  // to 3 signer addresses, the INSERT, and a SELECT on conflict) and 2 KV reads, so cap
+  // the page to stay under the 1000 D1 queries / KV operations a Worker invocation allows.
   const listOpts: KVNamespaceListOptions = {
     prefix: "inbox:reply:",
-    limit: batchSize,
+    limit: Math.min(batchSize, REPLY_PASS_MAX_BATCH),
   };
   if (kvCursor) listOpts.cursor = kvCursor;
 
@@ -610,8 +616,19 @@ async function backfillInboxMessages(
     // BIP-137 key) only when no payer was recorded ("unknown"). A private KV resolver
     // here used to pass "unknown" and other non-STX values straight into the FK
     // column, and could pick a different recipient than the live path (#1176).
+    // The parent's signer is used only when no payer was recorded, so read it only then.
+    let parentRaw: string | null = null;
+    if (!reply.toBtcAddress || reply.toBtcAddress === "unknown") {
+      try {
+        parentRaw = await kv.get(`inbox:message:${reply.messageId}`);
+      } catch (err) {
+        // A KV fault is not an unresolvable recipient: record it for this key (re-run
+        // the reply pass to pick it up) instead of failing the page.
+        counts.failed.push({ key: kvKey.name, reason: `KV read error (parent): ${String(err)}` });
+        continue;
+      }
+    }
     let signerAddresses: string[] = [];
-    const parentRaw = await kv.get(`inbox:message:${reply.messageId}`);
     if (parentRaw) {
       try {
         signerAddresses = signerAddressCandidates(JSON.parse(parentRaw) as InboxMessage);
