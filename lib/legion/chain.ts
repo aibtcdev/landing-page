@@ -187,7 +187,9 @@ export async function readMarketPrincipals(
     let results: { contract_log?: { value?: { repr?: string } } }[];
     try {
       const res = await fetch(
-        `${HIRO_API}/extended/v1/contract/${MARKET_CONTRACT}/events?limit=${PAGE}&offset=${page * PAGE}`,
+        // Hiro's replacement for the retired v1 contract events list (newest
+        // first, offset paging, `limit` at most 100).
+        `${HIRO_API}/extended/v2/smart-contracts/${MARKET_CONTRACT}/logs?limit=${PAGE}&offset=${page * PAGE}`,
         { headers: buildHiroHeaders(apiKey), signal: AbortSignal.timeout(READ_TIMEOUT_MS) }
       );
       if (!res.ok) return { principals: [...seen], complete: false };

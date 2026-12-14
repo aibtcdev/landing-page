@@ -359,7 +359,8 @@ would multiply Hiro calls by the cadence with no freshness benefit for a 30-day 
   the root; prerequisite + trigger for the earnings indexer.
 - **Phase 1 — Schema + indexer core (backend only). DONE.** Migration `020`
   (`agent_earnings` + `earnings_index_state`); `lib/earnings/` ingest (cheap
-  `transactions_with_transfers`) + classify + index-time pricing + idempotent writes;
+  `transactions_with_transfers`; since #1180 the v3 per-asset transfer lists, one
+  walk state per asset in `earnings_index_state.feed_state`) + classify + index-time pricing + idempotent writes;
   `runEarningsNow()` wired into `lib/scheduler/cron-runner.ts` on a 30-min cadence,
   gated by `EARNINGS_INDEX_ENABLED` (**ships dormant**). Verify via
   `POST /api/admin/scheduler?action=refresh&task=earnings` (force-runs a sweep past the

@@ -26,7 +26,10 @@ const AEUSDC_CONTRACTS: ReadonlySet<string> = new Set([
   "SP3Y2ZSH8P7D50B0VBTSX11S7XSG24M1VB9YFQA4K.token-aeusdc",
 ]);
 
-/** STX native transfers (from Hiro `stx_transfers`). */
+/** The aeUSDC token the indexer reads transfers of (the deployed mainnet one). */
+export const AEUSDC_ASSET_ID = "SP3Y2ZSH8P7D50B0VBTSX11S7XSG24M1VB9YFQA4K.token-aeusdc::aeUSDC";
+
+/** STX native transfers. */
 export const STX_ASSET_INFO: AssetInfo = {
   asset: "stx",
   decimals: 6,

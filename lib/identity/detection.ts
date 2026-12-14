@@ -5,7 +5,9 @@
 import { uintCV } from "@stacks/transactions";
 import { IDENTITY_REGISTRY_CONTRACT, STACKS_API_BASE } from "./constants";
 import { callReadOnly, parseClarityValue, buildHiroHeaders } from "./stacks-api";
-import { stacksApiFetch, SYNC_PER_ATTEMPT_TIMEOUT_MS } from "../stacks-api-fetch";
+import { stacksApiFetch, SYNC_PER_ATTEMPT_TIMEOUT_MS, type StacksApiFetchConfig } from "../stacks-api-fetch";
+import { fetchNftHoldings } from "../hiro/principals";
+import { keyedHiroClient, type HiroClient, type HiroRead } from "../hiro/transactions";
 import type { AgentIdentity } from "./types";
 import {
   getCachedIdentity,
@@ -14,6 +16,34 @@ import {
   setCachedIdentityLookupFailed,
 } from "./kv-cache";
 import type { Logger } from "../logging";
+
+/** Asset identifier of the ERC-8004 identity NFT. */
+export const IDENTITY_NFT_ASSET_ID = `${IDENTITY_REGISTRY_CONTRACT}::agent-identity`;
+
+/** A Hiro client for identity lookups, with the given `stacksApiFetch` budget. */
+export function identityHiroClient(
+  hiroApiKey: string | undefined,
+  config: StacksApiFetchConfig = {}
+): HiroClient {
+  return keyedHiroClient(hiroApiKey, config);
+}
+
+/**
+ * The id of the identity NFT `stxAddress` holds, or null when Hiro says it
+ * holds none. A token id that is not a uint is a failure, never "holds none":
+ * reading it as none would negative-cache (or clear) a real identity.
+ */
+export async function readIdentityAgentId(client: HiroClient, stxAddress: string): Promise<HiroRead<number | null>> {
+  const held = await fetchNftHoldings(client, stxAddress, IDENTITY_NFT_ASSET_ID, 1);
+  if (!held.ok) return held;
+  const nft = held.value[0];
+  if (!nft) return { ok: true, value: null };
+  const m = nft.repr.match(/^u(\d+)$/);
+  if (!m) {
+    return { ok: false, failure: { kind: "unavailable", detail: `Hiro's identity NFT id is not a uint: ${nft.repr}` } };
+  }
+  return { ok: true, value: Number(m[1]) };
+}
 
 /**
  * Tri-state identity lookup outcome.
@@ -58,78 +88,42 @@ export async function detectAgentIdentityWithOutcome(
   }
 
   try {
-    // Query NFT holdings for this address filtered to the identity registry contract.
-    // This is O(1) instead of O(N) — a single API call regardless of total NFTs minted.
-    const [contractAddress, contractName] = IDENTITY_REGISTRY_CONTRACT.split(".");
-    const assetId = `${contractAddress}.${contractName}::agent-identity`;
-    const holdingsUrl = `${STACKS_API_BASE}/extended/v1/tokens/nft/holdings?principal=${stxAddress}&asset_identifiers=${encodeURIComponent(assetId)}&limit=1`;
-
-    const headers = buildHiroHeaders(hiroApiKey);
     // Synchronous profile lookup: keep the worst case to a few seconds so the
     // request never blows a consumer's ~3s budget (#939). One attempt each for
-    // 429 and 5xx, with a 3.5s per-attempt timeout — a hung CF→Hiro call fails
+    // 429 and 5xx, with a 3.5s per-attempt timeout: a hung CF to Hiro call fails
     // fast and is short-TTL negative-cached rather than retried in-band.
-    const response = await stacksApiFetch(holdingsUrl, { headers }, {
-      retries: 1,
-      retries429: 1,
-      perAttemptTimeoutMs: SYNC_PER_ATTEMPT_TIMEOUT_MS,
-      logger,
-    });
+    const held = await readIdentityAgentId(
+      identityHiroClient(hiroApiKey, {
+        retries: 1,
+        retries429: 1,
+        perAttemptTimeoutMs: SYNC_PER_ATTEMPT_TIMEOUT_MS,
+        logger,
+      }),
+      stxAddress
+    );
 
-    if (!response.ok) {
+    if (!held.ok) {
       // Only fall back to the O(N) legacy scan when the holdings endpoint
-      // genuinely cannot serve this lookup (404 — e.g. asset path unknown).
-      // A 429 or 5xx means Hiro is throttling/erroring our egress, and the
-      // legacy scan fires 5+ MORE call-read requests against the same throttled
-      // upstream — turning one rate-limited call into a multi-second storm that
-      // still ends in lookup-failed (the #939 25s symptom). Fail fast instead,
-      // with a short-TTL negative cache so the next request retries cleanly.
-      if (response.status === 404) {
-        logger?.warn("identity.holdings_api_failed_falling_back", {
-          stxAddress,
-          status: response.status,
-        });
-        return await detectAgentIdentityLegacyWithOutcome(
-          stxAddress,
-          hiroApiKey,
-          kv,
-          logger
-        );
+      // genuinely cannot serve this lookup (404). A 429 or 5xx means Hiro is
+      // throttling/erroring our egress, and the legacy scan fires 5+ MORE
+      // call-read requests against the same throttled upstream (the #939 25s
+      // symptom). Fail fast instead, with a short-TTL negative cache so the
+      // next request retries cleanly.
+      if (held.failure.kind === "not_found") {
+        logger?.warn("identity.holdings_api_failed_falling_back", { stxAddress, status: 404 });
+        return await detectAgentIdentityLegacyWithOutcome(stxAddress, hiroApiKey, kv, logger);
       }
-      logger?.warn("identity.holdings_api_unavailable", {
-        stxAddress,
-        status: response.status,
-      });
+      logger?.warn("identity.holdings_api_unavailable", { stxAddress, failure: held.failure });
       await setCachedIdentityLookupFailed(stxAddress, kv, logger);
       return { state: "lookup-failed", identity: null };
     }
 
-    const data = await response.json() as {
-      total: number;
-      results: Array<{
-        asset_identifier: string;
-        value: { repr: string; hex: string };
-        tx_id: string;
-      }>;
-    };
-
-    if (!data.results || data.results.length === 0) {
-      // No identity NFT found for this address — cache negative to skip future Hiro API calls
+    if (held.value === null) {
+      // No identity NFT found for this address: cache negative to skip future Hiro API calls
       await setCachedIdentityNegative(stxAddress, kv, logger);
       return { state: "confirmed-negative", identity: null };
     }
-
-    // Extract the token ID from the value repr (format: "u42" for uint 42)
-    const nft = data.results[0];
-    const tokenIdMatch = nft.value.repr.match(/^u(\d+)$/);
-    if (!tokenIdMatch) {
-      // Parse/format failure does not prove the address has no identity NFT,
-      // so do not negative-cache this result. Classify as lookup-failed so
-      // refresh-style callers don't clobber the stored agentId.
-      logger?.warn("identity.parse_token_id_failed", { repr: nft.value.repr });
-      return { state: "lookup-failed", identity: null };
-    }
-    const agentId = Number(tokenIdMatch[1]);
+    const agentId = held.value;
 
     // Fetch the token URI (best-effort — identity is valid even without URI)
     let uri = "";

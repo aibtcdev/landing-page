@@ -76,6 +76,10 @@ export function v3FtTransfer(
   };
 }
 
+export function v3StxTransfer(event_index: number, sender: string, recipient: string, amount: number): V3Event {
+  return { event_index, type: "stx_asset", stx_asset: { type: "transfer", sender, recipient, amount: String(amount) } };
+}
+
 export function v3Print(event_index: number, contract_id: string, hex: string, repr = ""): V3Event {
   return { event_index, type: "contract_log", contract_log: { contract_id, topic: "print", value: { hex, repr } } };
 }
@@ -103,7 +107,7 @@ export function v3Tx(f: V3TxFields = {}): Record<string, unknown> {
     sender: { address: f.sender ?? "SP000000000000000000002Q6VF78", nonce: 1 },
     ...(status !== "pending" && blockTime !== null && {
       block: { height: 1, time_iso: blockTime },
-      bitcoin_block: { height: 1, time_iso: blockTime },
+      bitcoin_block: { height: 1, time: Math.floor(Date.parse(blockTime) / 1000), time_iso: blockTime },
     }),
     ...(type === "contract_call" && {
       contract_call: {

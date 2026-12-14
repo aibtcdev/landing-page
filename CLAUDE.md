@@ -556,7 +556,7 @@ Full design doc: `docs/earnings-ledger-architecture.md`.
 
 ### Indexer-only, never self-reported
 
-Agents cannot submit earnings. Every row originates from a Hiro `transactions_with_transfers` walk, so the ledger is sybil-resistant by construction: faking a number requires a real on-chain payment from a counterparty that classifies as an earning.
+Agents cannot submit earnings. Every row originates from a walk of Hiro's v3 per-asset transfer lists (`/extended/v3/principals/{agent}/transfers/stx/inbound` and `/transfers/ft/{asset}` for sBTC and aeUSDC), so the ledger is sybil-resistant by construction: faking a number requires a real on-chain payment from a counterparty that classifies as an earning.
 
 ### Scope
 
@@ -584,7 +584,7 @@ Three assets only, resolved in `lib/earnings/assets.ts`: **sBTC** (`{SBTC_CONTRA
 `lib/earnings/anti-gaming.ts:applyAntiGaming()`. A manual override wins over everything; the heuristics then apply **only to `agent_peer` earnings** (an inbox payment or paid bounty is already counterparty-proven).
 
 - **Alt-address** → `self_funded`. Sender and recipient share an owner per public agent metadata.
-- **Self-funded** → `self_funded`. Sender and recipient share a first funder. Only excludes on two confident `ok` lookups, so a failed lookup never causes a false exclusion. First-funder is immutable once set, so `address_first_funder` caches it forever (failed lookups retry after `FIRST_FUNDER_FAILED_RETRY_MS`, 1h). Cost is a couple of Hiro calls per address ever, not per transfer.
+- **Self-funded** → `self_funded`. Sender and recipient share a first funder. Only excludes on two confident `ok` lookups, so a failed lookup never causes a false exclusion. First-funder is immutable once set, so `address_first_funder` caches it forever (failed lookups retry after `FIRST_FUNDER_FAILED_RETRY_MS`, 1h). v3 lists newest first only, so the lookup walks the address's tx history to its oldest tx (up to `FIRST_FUNDER_MAX_PAGES` pages of 50 txs; a longer history is `none`) and reads that tx's events. Cost is a few Hiro calls per address ever, not per transfer.
 - **Ring** → `ring`. An `A→B→A` reverse leg within `EARNINGS_RING_WINDOW_SECONDS` (14d) at ±`EARNINGS_RING_AMOUNT_TOLERANCE` (10%) amount. **Both legs are excluded** — the prior leg is retro-flagged via `markRing()`.
 - **Operator override** — `earnings_manual_override` keyed on `(tx_id, event_index)`, action `exclude` / `include` / `reclassify`. The escape hatch for heuristic misses.
 
@@ -602,7 +602,9 @@ Driven by `runEarningsNow()` (`lib/scheduler/cron-runner.ts:283`), gated by the 
 | `EARNINGS_MAX_AGENTS_PER_RUN` | 25 | Round-robin cursor slice; keeps a tick cheap and bounded |
 | `EARNINGS_FETCH_CONCURRENCY` | 5 | **Must stay ≤ 5** — Cloudflare caps a Worker at 6 simultaneous outgoing connections |
 | `EARNINGS_HIRO_PAGE_LIMIT` | 50 | Hiro page size |
-| `EARNINGS_MAX_PAGES_PER_AGENT` | 4 | Bounds the day-one backfill burst; deep history fills over many ticks |
+| `EARNINGS_MAX_PAGES_PER_AGENT` | 4 | Per feed. Bounds the day-one backfill burst; deep history fills over many ticks |
+
+**Walk state (#1180).** Each agent has three feeds (STX inbound, sBTC, aeUSDC), each with its own high-water mark, stored as JSON in `earnings_index_state.feed_state` (migration `034`): `{hwm, cursor, top}` per feed. A walk reads newest first down to `hwm` (or the agent's join date); a walk deeper than the page cap saves `cursor` and resumes next tick, and `hwm` moves to `top` (the newest block that walk saw) only once it reaches the old mark. A failed page keeps the walk's progress and moves no mark, so a Hiro error never skips transfers. Rows carry Hiro's event index (`(tx_id, event_index)` is unique per transfer); rows indexed on v1 before this keep their v1 index, and no walk reaches them again. Steady state is 3 Hiro calls per agent per tick. Apply `034` before deploying code that includes it, after checking that no agent is mid v1 backfill (`backfill_complete = 0 AND backfill_offset > 0`), whose rows the v3 walk would read again under a new index.
 
 The round-robin cursor lives in D1 (`competition_state`, key `earnings_scheduler_cursor`) so it resumes across ticks. `earnings_index_state` holds a per-agent high-water mark, so steady-state cost decays to the rate of new on-chain activity rather than re-walking history.
 
@@ -615,7 +617,7 @@ The round-robin cursor lives in D1 (`competition_state`, key `earnings_scheduler
 | `address_first_funder` | `address` | Immutable first-funder cache for the self-funded heuristic |
 | `earnings_manual_override` | `(tx_id, event_index)` | Operator override on a ledger line item |
 
-Migrations `020_agent_earnings.sql` (ledger + index state), `021_earnings_anti_gaming.sql` (both anti-gaming tables + ring index), `022_earnings_leaderboard_index.sql` (read-path partial index).
+Migrations `020_agent_earnings.sql` (ledger + index state), `021_earnings_anti_gaming.sql` (both anti-gaming tables + ring index), `022_earnings_leaderboard_index.sql` (read-path partial index), `034_earnings_feed_state.sql` (per-feed walk state for Hiro v3).
 
 **Index note:** migration `022`'s `(recipient_agent_stx, block_time) WHERE is_earning = 1` serves the read path (leaderboard GROUP BY needs no transient B-tree; per-agent rollups seek straight to earning rows). Migration `020`'s non-partial index stays for the indexer's own reads. Migration `021`'s composite serves `findReverseLeg()`, which filters on sender + asset and would otherwise scan a recipient's full history on every `agent_peer` transfer.
 
@@ -634,7 +636,7 @@ Rollup shape is `{ earnings_7d_usd, earnings_30d_usd, earnings_lifetime_usd, uni
 - `lib/earnings/constants.ts` — cadence, concurrency, and anti-gaming thresholds
 - `lib/earnings/types.ts` — `InboundTransfer`, `Classification`, `EarningRow`, `EarningsSweepSummary`
 - `lib/earnings/indexer.ts` — `runEarningsSweep()` — one cron tick: cursor slice, backfill-or-incremental per agent, classify + price + persist
-- `lib/earnings/ingest.ts` — Hiro `transactions_with_transfers` fetch + `extractInboundTransfers()`
+- `lib/earnings/ingest.ts`: Hiro v3 transfer-list walk (`walkFeed()`, `EARNINGS_FEEDS`) + first-funder lookup (`fetchFirstFunder()`)
 - `lib/earnings/classify.ts` — `classifyTransfer()` — txid-based counterparty classification
 - `lib/earnings/anti-gaming.ts` — `applyAntiGaming()`, `getFirstFunder()`, ring detection
 - `lib/earnings/price.ts` — `priceTransfer()` — index-time USD pricing
@@ -658,7 +660,7 @@ Contract source and agent skill: `github.com/aibtcdev/legions/tree/main/stake`. 
 
 ### Event-driven, no cron
 
-Hiro Chainhooks 2.0 → `POST /api/legions/chainhook` → D1 `legion_events` (migration `028`). That route is the only writer. `propose` does not print its description, so the route reads `get-proposal-meta` once per new proposal and stores it in the payload. Reads fold the events (`lib/legion/state.ts`) plus a few live reads (burn tip, market, vaults, settlement, live weight of up to 20 proposers per side for the "proposer still holds" gate). Each side also reports `eligible` (#1088): principals holding at least `minPosition` of that side right now, found by walking the market contract's print events for standard principals and reading `get-weight` for each (capped by `MAX_MARKET_EVENT_PAGES` / `MAX_ELIGIBLE_WEIGHT_READS`, 5 reads in flight). `members` stays activity-derived; the gap between the two is holders who could vote and have not. Only those chain reads are edge-cached (5 min, purged on delivery); events are read from D1 on every request, and the response is `no-store` because the zone's Browser Cache TTL rewrites `max-age=0` to 4 hours. A hook only streams blocks after it is enabled: after creating or re-enabling one, `evaluate` every block that already carried a legion event. Do not backfill from `/extended/v1/contract/{id}/events`: it numbers `event_index` differently from the hook, so every event would land twice. Replay past blocks through the hook instead.
+Hiro Chainhooks 2.0 → `POST /api/legions/chainhook` → D1 `legion_events` (migration `028`). That route is the only writer. `propose` does not print its description, so the route reads `get-proposal-meta` once per new proposal and stores it in the payload. Reads fold the events (`lib/legion/state.ts`) plus a few live reads (burn tip, market, vaults, settlement, live weight of up to 20 proposers per side for the "proposer still holds" gate). Each side also reports `eligible` (#1088): principals holding at least `minPosition` of that side right now, found by walking the market contract's print events for standard principals and reading `get-weight` for each (capped by `MAX_MARKET_EVENT_PAGES` / `MAX_ELIGIBLE_WEIGHT_READS`, 5 reads in flight). `members` stays activity-derived; the gap between the two is holders who could vote and have not. Only those chain reads are edge-cached (5 min, purged on delivery); events are read from D1 on every request, and the response is `no-store` because the zone's Browser Cache TTL rewrites `max-age=0` to 4 hours. A hook only streams blocks after it is enabled: after creating or re-enabling one, `evaluate` every block that already carried a legion event. Do not backfill from Hiro's contract events list (`/extended/v2/smart-contracts/{id}/logs`, formerly v1 `/contract/{id}/events`): it numbers `event_index` differently from the hook, so every event would land twice. Replay past blocks through the hook instead.
 
 **Chainhook ops:** `scripts/legion-chainhook.sh` (mirrors news-legion's `chainhook/register.sh`). Hook name `aibtc-legions-mainnet`. Needs `HIRO_API_KEY` plus the account consumer secret; `VARS=<news-legion>/.dev.vars.mainnet` works as-is. The site authenticates deliveries with the same secret as the `LEGION_CHAINHOOK_SECRET` wrangler secret.
 
@@ -724,6 +726,7 @@ Both `stx:` and `btc:` keys point to identical records and must be updated toget
 - `lib/identity/` — ERC-8004 identity + reputation (types, constants, detection, reputation) — see Identity & Reputation System above
 - `lib/vouch/` — Vouch (referral) system (types, constants, kv-helpers) — see Vouch System above
 - `lib/logging.ts` — worker-logs integration (createLogger, LogsRPC interface)
+- `lib/hiro/`: the only reader of Hiro's Stacks API (v3): transactions + their events, and per-principal balances, NFT holdings, tx history and transfer lists. Every Hiro status is classified once into a `HiroFailure`; a response missing a needed field is an explicit failure, never a default
 
 ### Components (UX)
 - `app/components/AnimatedBackground.tsx` — Animated gradient background

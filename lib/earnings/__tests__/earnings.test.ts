@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import { assetInfoForFt, assetInfoForAsset } from "../assets";
-import { extractInboundTransfers } from "../ingest";
 import { classifyTransfer } from "../classify";
 import { priceTransfer } from "../price";
 import type { InboundTransfer } from "../types";
@@ -46,53 +45,6 @@ describe("assetInfoForAsset", () => {
 });
 
 // ─────────────────────────── ingest ───────────────────────────
-
-describe("extractInboundTransfers", () => {
-  it("extracts inbound STX + sBTC with stable event_index, skips outbound", () => {
-    const tx = {
-      tx: { tx_id: "0xabc", tx_status: "success", block_height: 100, burn_block_time: 1700 },
-      stx_transfers: [
-        { amount: "1000000", sender: PEER, recipient: AGENT }, // inbound, idx 0
-        { amount: "500", sender: AGENT, recipient: PEER }, // outbound, idx 1 (skip)
-      ],
-      ft_transfers: [
-        { amount: "42000", sender: PEER, recipient: AGENT, asset_identifier: SBTC_ASSET_ID }, // inbound, idx 2
-      ],
-    };
-    const out = extractInboundTransfers(tx, AGENT);
-    expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ asset: "stx", eventIndex: 0, amountRaw: 1000000, senderStx: PEER });
-    expect(out[1]).toMatchObject({ asset: "sbtc", eventIndex: 2, amountRaw: 42000 });
-    expect(out.every((t) => t.recipientAgentStx === AGENT && t.blockTime === 1700)).toBe(true);
-  });
-
-  it("skips non-success, unanchored, self-transfers, and untracked assets", () => {
-    expect(
-      extractInboundTransfers(
-        { tx: { tx_id: "0x1", tx_status: "abort_by_response", block_height: 1, burn_block_time: 1 },
-          stx_transfers: [{ amount: "1", sender: PEER, recipient: AGENT }] },
-        AGENT
-      )
-    ).toHaveLength(0);
-
-    expect(
-      extractInboundTransfers(
-        { tx: { tx_id: "0x2", tx_status: "success", is_unanchored: true, block_height: 1, burn_block_time: 1 },
-          stx_transfers: [{ amount: "1", sender: PEER, recipient: AGENT }] },
-        AGENT
-      )
-    ).toHaveLength(0);
-
-    expect(
-      extractInboundTransfers(
-        { tx: { tx_id: "0x3", tx_status: "success", block_height: 1, burn_block_time: 1 },
-          stx_transfers: [{ amount: "1", sender: AGENT, recipient: AGENT }],
-          ft_transfers: [{ amount: "1", sender: PEER, recipient: AGENT, asset_identifier: "SP.unknown::x" }] },
-        AGENT
-      )
-    ).toHaveLength(0);
-  });
-});
 
 // ─────────────────────────── classify ───────────────────────────
 

@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { lookupAgent } from "@/lib/agent-lookup";
 import { updateAgentInD1 } from "@/lib/d1/agents-mirror";
-import { stacksApiFetch, buildHiroHeaders } from "@/lib/stacks-api-fetch";
-import { STACKS_API_BASE, IDENTITY_REGISTRY_CONTRACT } from "@/lib/identity/constants";
+import { identityHiroClient, readIdentityAgentId } from "@/lib/identity/detection";
 import {
   getCachedIdentity,
   setCachedIdentity,
@@ -116,35 +115,21 @@ export async function GET(
       );
     }
 
-    // Fetch from Hiro
-    const [contractAddress, contractName] = IDENTITY_REGISTRY_CONTRACT.split(".");
-    const assetId = `${contractAddress}.${contractName}::agent-identity`;
-    const url = `${STACKS_API_BASE}/extended/v1/tokens/nft/holdings?principal=${agent.stxAddress}&asset_identifiers=${encodeURIComponent(assetId)}&limit=1`;
-
-    // Browser-facing endpoint — reduced retry budget so sustained Hiro 429s
-    // cannot block the identity badge render for tens of seconds.
-    const resp = await stacksApiFetch(
-      url,
-      { headers: buildHiroHeaders(env.HIRO_API_KEY) },
-      { retries: 2, retries429: 1, logger }
+    // Fetch from Hiro. Browser-facing endpoint: reduced retry budget so
+    // sustained Hiro 429s cannot block the identity badge render for tens of
+    // seconds.
+    const held = await readIdentityAgentId(
+      identityHiroClient(env.HIRO_API_KEY, { retries: 2, retries429: 1, logger }),
+      agent.stxAddress
     );
-    if (!resp.ok) {
+    if (!held.ok) {
       // Short-TTL lookup-failed cache so concurrent badge renders don't each
       // re-hit Hiro while the upstream is degraded.
       await setCachedIdentityLookupFailed(agent.stxAddress, kv, logger);
-      return NextResponse.json(
-        { error: `Hiro API error: ${resp.status}` },
-        { status: 502 }
-      );
+      const why = held.failure.kind === "unavailable" ? held.failure.detail : held.failure.kind;
+      return NextResponse.json({ error: `Hiro API error: ${why}` }, { status: 502 });
     }
-
-    const data = await resp.json() as {
-      results?: Array<{ value: { repr: string } }>;
-    };
-
-    const repr = data.results?.[0]?.value?.repr;
-    const match = repr?.match(/^u(\d+)$/);
-    const agentId = match ? Number(match[1]) : null;
+    const agentId = held.value;
 
     // Persist to KV if changed, and keep the three-state identity cache in
     // sync so other paths (SSR, backfill, refresh endpoint) don't serve a

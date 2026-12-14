@@ -24,7 +24,11 @@ export type PriceSource = "tenero" | "stablecoin" | "last_good" | "none";
 /** One confirmed inbound transfer to an agent, as read from Hiro. */
 export interface InboundTransfer {
   txId: string;
-  /** Index of this transfer within the tx (stx + ft transfers, stable order). */
+  /**
+   * Hiro's event index of this transfer in its tx. Rows indexed before the v3
+   * move (#1180) hold the transfer's position among the tx's STX then FT
+   * transfers involving the agent instead; both are stable per row.
+   */
   eventIndex: number;
   senderStx: string;
   recipientAgentStx: string;

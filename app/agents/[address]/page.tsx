@@ -7,9 +7,8 @@ import { getAgentLevel, computeLevel, formatLevelTitleSuffix } from "@/lib/level
 import { generateName } from "@/lib/name-generator";
 import { lookupOwnerByBnsName } from "@/lib/bns";
 import { X_HANDLE } from "@/lib/constants";
-import { stacksApiFetch, buildHiroHeaders } from "@/lib/stacks-api-fetch";
 import { updateAgentInD1 } from "@/lib/d1/agents-mirror";
-import { STACKS_API_BASE, IDENTITY_REGISTRY_CONTRACT } from "@/lib/identity/constants";
+import { identityHiroClient, readIdentityAgentId } from "@/lib/identity/detection";
 import {
   getCachedIdentity,
   setCachedIdentity,
@@ -155,27 +154,15 @@ async function resolveIdentity(
 
   // Cache miss — fetch from Hiro through the keyed wrapper
   try {
-    const [contractAddress, contractName] = IDENTITY_REGISTRY_CONTRACT.split(".");
-    const assetId = `${contractAddress}.${contractName}::agent-identity`;
-    const url = `${STACKS_API_BASE}/extended/v1/tokens/nft/holdings?principal=${agent.stxAddress}&asset_identifiers=${encodeURIComponent(assetId)}&limit=1`;
-
-    const resp = await stacksApiFetch(
-      url,
-      { headers: buildHiroHeaders(hiroApiKey) },
-      { retries: 2, retries429: 1 }
+    const held = await readIdentityAgentId(
+      identityHiroClient(hiroApiKey, { retries: 2, retries429: 1 }),
+      agent.stxAddress
     );
-    if (!resp.ok) {
+    if (!held.ok) {
       await setCachedIdentityLookupFailed(agent.stxAddress, kv);
       return agent;
     }
-
-    const data = await resp.json() as {
-      results?: Array<{ value: { repr: string } }>;
-    };
-
-    const repr = data.results?.[0]?.value?.repr;
-    const match = repr?.match(/^u(\d+)$/);
-    const newAgentId = match ? Number(match[1]) : null;
+    const newAgentId = held.value;
 
     if (newAgentId != null) {
       agent.erc8004AgentId = newAgentId;

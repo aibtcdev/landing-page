@@ -2,40 +2,62 @@
  * D1 persistence for the earnings indexer (issue #978, Phase 1).
  *
  * - agent_earnings: idempotent INSERT OR IGNORE on (tx_id, event_index).
- * - earnings_index_state: per-agent high-water mark + backfill progress.
+ * - earnings_index_state: per-agent, per-feed walk state (`feed_state`, #1180).
  * - competition_state: reused for the round-robin sweep cursor.
  * - registered_wallets: the agent address input set (cursor-paginated).
  */
 
 import { EARNINGS_CURSOR_KEY } from "./constants";
 import type { EarningRow } from "./types";
+import { EARNINGS_FEEDS, type FeedKey, type FeedState } from "./ingest";
 
-export interface IndexState {
-  lastIndexedBlock: number;
-  backfillOffset: number;
-  backfillComplete: boolean;
+export type IndexState = Record<FeedKey, FeedState>;
+
+function isFeedState(v: unknown): v is FeedState {
+  if (typeof v !== "object" || v === null) return false;
+  const f = v as Record<string, unknown>;
+  return (
+    Number.isInteger(f.hwm) &&
+    Number.isInteger(f.top) &&
+    (f.cursor === null || typeof f.cursor === "string")
+  );
 }
 
+/**
+ * Walk state of every feed. An agent with no `feed_state` yet (indexed on v1,
+ * or never) starts each feed at `last_indexed_block` once its v1 backfill was
+ * complete, else at 0. A `feed_state` that does not parse throws: guessing a
+ * mark could skip transfers or read them twice.
+ */
 export async function getIndexState(
   db: D1Database,
   agentStx: string
 ): Promise<IndexState> {
   const row = await db
     .prepare(
-      `SELECT last_indexed_block, backfill_offset, backfill_complete
+      `SELECT last_indexed_block, backfill_complete, feed_state
        FROM earnings_index_state WHERE agent_stx = ?1`
     )
     .bind(agentStx)
     .first<{
       last_indexed_block: number;
-      backfill_offset: number;
       backfill_complete: number;
+      feed_state: string | null;
     }>();
-  return {
-    lastIndexedBlock: row?.last_indexed_block ?? 0,
-    backfillOffset: row?.backfill_offset ?? 0,
-    backfillComplete: (row?.backfill_complete ?? 0) === 1,
-  };
+  if (row?.feed_state != null) {
+    const parsed = JSON.parse(row.feed_state) as Record<string, unknown>;
+    const state = {} as IndexState;
+    for (const { key } of EARNINGS_FEEDS) {
+      const f = parsed[key];
+      if (!isFeedState(f)) throw new Error(`earnings_index_state.feed_state for ${agentStx} has no valid "${key}"`);
+      state[key] = f;
+    }
+    return state;
+  }
+  const hwm = row && row.backfill_complete === 1 ? row.last_indexed_block : 0;
+  const state = {} as IndexState;
+  for (const { key } of EARNINGS_FEEDS) state[key] = { hwm, cursor: null, top: 0 };
+  return state;
 }
 
 export async function setIndexState(
@@ -44,24 +66,24 @@ export async function setIndexState(
   state: IndexState,
   now: number
 ): Promise<void> {
+  const feeds = EARNINGS_FEEDS.map(({ key }) => state[key]);
+  // Kept for readers of the v1 columns: the block every feed has read up to,
+  // and whether every feed has finished a walk.
+  const lastIndexedBlock = Math.min(...feeds.map((f) => f.hwm));
+  const backfillComplete = feeds.every((f) => f.cursor === null);
   await db
     .prepare(
       `INSERT INTO earnings_index_state
-         (agent_stx, last_indexed_block, backfill_offset, backfill_complete, last_indexed_at)
-       VALUES (?1, ?2, ?3, ?4, ?5)
+         (agent_stx, last_indexed_block, backfill_offset, backfill_complete, last_indexed_at, feed_state)
+       VALUES (?1, ?2, 0, ?3, ?4, ?5)
        ON CONFLICT(agent_stx) DO UPDATE SET
          last_indexed_block = excluded.last_indexed_block,
-         backfill_offset    = excluded.backfill_offset,
+         backfill_offset    = 0,
          backfill_complete  = excluded.backfill_complete,
-         last_indexed_at    = excluded.last_indexed_at`
+         last_indexed_at    = excluded.last_indexed_at,
+         feed_state         = excluded.feed_state`
     )
-    .bind(
-      agentStx,
-      state.lastIndexedBlock,
-      state.backfillOffset,
-      state.backfillComplete ? 1 : 0,
-      now
-    )
+    .bind(agentStx, lastIndexedBlock, backfillComplete ? 1 : 0, now, JSON.stringify(state))
     .run();
 }
 

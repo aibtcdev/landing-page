@@ -16,11 +16,12 @@ export const EARNINGS_MAX_AGENTS_PER_RUN = 25;
  *  simultaneous outgoing connections waiting for response headers. */
 export const EARNINGS_FETCH_CONCURRENCY = 5;
 
-/** Hiro `transactions_with_transfers` page size. */
+/** Page size of the Hiro v3 transfer lists the indexer reads (Hiro allows at most 50 on some). */
 export const EARNINGS_HIRO_PAGE_LIMIT = 50;
 
-/** Max pages walked per agent per tick. Bounds the first-run backfill burst so
- *  day-one indexing can't spike Hiro usage; deep history fills over many ticks. */
+/** Max pages walked per feed (asset) per agent per tick. Bounds the first-run
+ *  backfill burst so day-one indexing can't spike Hiro usage; deep history
+ *  fills over many ticks, resuming from the saved cursor. */
 export const EARNINGS_MAX_PAGES_PER_AGENT = 4;
 
 // How often the earnings sweep is due (ms). 30 min in steady state — the full
@@ -52,3 +53,8 @@ export const EARNINGS_RING_AMOUNT_TOLERANCE = 0.1;
 /** A failed first-funder lookup is re-attempted after this long (ms); 'ok' and
  *  'none' results are cached permanently (first-funder is immutable). */
 export const FIRST_FUNDER_FAILED_RETRY_MS = 60 * 60 * 1000;
+
+/** Pages (of 50 txs) of an address's history walked to find its oldest tx.
+ *  Hiro v3 lists newest first only, so a longer history is recorded as 'none'
+ *  (no confident funder) instead of being walked on every retry. */
+export const FIRST_FUNDER_MAX_PAGES = 20;

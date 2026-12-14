@@ -35,17 +35,14 @@ function l1Ok(sats: number) {
     json: async () => ({ chain_stats: { funded_txo_sum: sats, spent_txo_sum: 0 } }),
   };
 }
-/** Hiro (L2) /balances response with the given sBTC balance string. */
+/** Hiro v3 (L2) sBTC balance response with the given balance string. */
 function l2Ok(sbtcBalance: string) {
   return {
     ok: true,
     json: async () => ({
-      fungible_tokens: {
-        // Must match SBTC_ASSET_ID built in btc.ts from SBTC_CONTRACTS.mainnet.
-        "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token": {
-          balance: sbtcBalance,
-        },
-      },
+      // Must match SBTC_ASSET_ID built in btc.ts from SBTC_CONTRACTS.mainnet.
+      asset_identifier: "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token",
+      balance: sbtcBalance,
     }),
   };
 }
@@ -59,7 +56,7 @@ const FAIL = { ok: false, json: async () => ({}) };
 function stubFetch(opts: { l1?: unknown; l2?: unknown }) {
   const spy = vi.fn(async (url: string) => {
     if (url.includes("mempool.space")) return opts.l1 ?? FAIL;
-    return opts.l2 ?? FAIL; // Hiro /balances
+    return opts.l2 ?? FAIL; // Hiro v3 FT balance
   });
   vi.stubGlobal("fetch", spy);
   return spy;
@@ -92,6 +89,29 @@ describe("fetchBtcBalance — L2 (sBTC / Hiro) cache", () => {
     const bal = await fetchBtcBalance(BTC, STX, "hiro-key", kv);
     expect(bal.l2Sats).toBe(0);
     expect(kv.put).toHaveBeenCalledWith(L2_KEY, "0", { expirationTtl: 1800 });
+  });
+
+  it("reads the sBTC balance from Hiro's v3 FT balance endpoint", async () => {
+    const kv = mockKv();
+    const fetchSpy = stubFetch({ l1: FAIL, l2: l2Ok("4200") });
+
+    const bal = await fetchBtcBalance(BTC, STX, "hiro-key", kv);
+    expect(bal.l2Sats).toBe(4200);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `/extended/v3/principals/${STX}/balances/ft/${encodeURIComponent("SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token")}`
+      ),
+      expect.anything(),
+    );
+  });
+
+  it("does NOT cache a response without a balance", async () => {
+    const kv = mockKv();
+    stubFetch({ l1: FAIL, l2: { ok: true, json: async () => ({ asset_identifier: "x" }) } });
+
+    const bal = await fetchBtcBalance(BTC, STX, "hiro-key", kv);
+    expect(bal.l2Sats).toBe(0);
+    expect(kv.put).not.toHaveBeenCalledWith(L2_KEY, expect.anything(), expect.anything());
   });
 
   it("does NOT cache a transient Hiro failure", async () => {

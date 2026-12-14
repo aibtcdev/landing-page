@@ -11,11 +11,18 @@ vi.mock("../verify", () => ({
   verifyAndPersistSwap: vi.fn(),
 }));
 
+vi.mock("@/lib/stacks-api-fetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/stacks-api-fetch")>()),
+  stacksApiFetch: vi.fn(),
+}));
+
 import {
   runCompetitionScheduler,
   COMPETITION_SCHEDULER_MAX_ADDRESSES_PER_RUN,
 } from "../scheduler";
 import { verifyAndPersistSwap } from "../verify";
+import { stacksApiFetch } from "@/lib/stacks-api-fetch";
+import { json } from "@/lib/hiro/__tests__/fake-hiro";
 import type { Mock } from "vitest";
 
 const POOL = "SPQC38PW542EQJ5M11CR25P7BS1CA6QT4TBXGB3M";
@@ -105,9 +112,9 @@ describe("runCompetitionScheduler — walk + dispatch", () => {
 
     const fetchAddressTxsImpl = vi.fn().mockResolvedValue([
       {
-        tx_id: "0xaaa",
-        tx_type: "contract_call",
-        contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN },
+        txid: "0xaaa", status: "success",
+        type: "contract_call",
+        contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN },
       },
     ]);
 
@@ -146,9 +153,9 @@ describe("runCompetitionScheduler — walk + dispatch", () => {
     const { db } = makeDb(["SP_ADDR_001"]);
     const fetchAddressTxsImpl = vi.fn().mockResolvedValue([
       {
-        tx_id: "0xaaa",
-        tx_type: "contract_call",
-        contract_call: { contract_id: "SP00000.unknown-pool", function_name: "swap" },
+        txid: "0xaaa", status: "success",
+        type: "contract_call",
+        contractCall: { contractId: "SP00000.unknown-pool", functionName: "swap" },
       },
     ]);
 
@@ -165,7 +172,7 @@ describe("runCompetitionScheduler — walk + dispatch", () => {
   it("skips non-contract_call txs without dispatch", async () => {
     const { db } = makeDb(["SP_ADDR_001"]);
     const fetchAddressTxsImpl = vi.fn().mockResolvedValue([
-      { tx_id: "0xaaa", tx_type: "token_transfer" },
+      { txid: "0xaaa", status: "success", type: "token_transfer", contractCall: null },
     ]);
 
     const summary = await runCompetitionScheduler(
@@ -186,10 +193,10 @@ describe("runCompetitionScheduler — walk + dispatch", () => {
       .mockResolvedValueOnce({ status: "rejected", code: "sender_not_registered", reason: "x" });
 
     const fetchAddressTxsImpl = vi.fn().mockResolvedValue([
-      { tx_id: "0xaaa", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
-      { tx_id: "0xbbb", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
-      { tx_id: "0xccc", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
-      { tx_id: "0xddd", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
+      { txid: "0xaaa", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
+      { txid: "0xbbb", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
+      { txid: "0xccc", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
+      { txid: "0xddd", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
     ]);
 
     const summary = await runCompetitionScheduler(
@@ -218,8 +225,8 @@ describe("runCompetitionScheduler — walk + dispatch", () => {
       .mockResolvedValueOnce({ status: "rejected", code: "tx_failed", reason: "x" });
 
     const fetchAddressTxsImpl = vi.fn().mockResolvedValue([
-      { tx_id: "0xaaa", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
-      { tx_id: "0xbbb", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
+      { txid: "0xaaa", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
+      { txid: "0xbbb", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
     ]);
 
     const summary = await runCompetitionScheduler(
@@ -309,7 +316,7 @@ describe("runCompetitionScheduler — fault tolerance", () => {
     (verifyAndPersistSwap as Mock).mockRejectedValueOnce(new Error("boom"));
 
     const fetchAddressTxsImpl = vi.fn().mockResolvedValue([
-      { tx_id: "0xaaa", tx_type: "contract_call", contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN } },
+      { txid: "0xaaa", status: "success", type: "contract_call", contractCall: { contractId: ALLOWED_CONTRACT, functionName: ALLOWED_FN } },
     ]);
 
     const summary = await runCompetitionScheduler(
@@ -321,5 +328,53 @@ describe("runCompetitionScheduler — fault tolerance", () => {
     expect(summary.rejected).toBe(1);
     expect(summary.rejectionReasons.verify_threw).toBe(1);
     expect(summary.inserted).toBe(0);
+  });
+});
+
+describe("runCompetitionScheduler: default Hiro v3 fetcher", () => {
+  it("reads the address history from /extended/v3/principals and dispatches allowlisted calls", async () => {
+    const { db } = makeDb(["SP_ADDR_001"]);
+    (verifyAndPersistSwap as Mock).mockResolvedValue({ status: "verified", inserted: true, row: {} });
+    (stacksApiFetch as Mock).mockResolvedValue(
+      json({
+        total: 2,
+        limit: 25,
+        cursor: { next: null, previous: null, current: "1" },
+        results: [
+          {
+            transaction: {
+              tx_id: "0xaaa",
+              status: "success",
+              type: "contract_call",
+              contract_call: { contract_id: ALLOWED_CONTRACT, function_name: ALLOWED_FN },
+            },
+          },
+          { transaction: { tx_id: "0xbbb", status: "success", type: "token_transfer" } },
+        ],
+      })
+    );
+
+    const summary = await runCompetitionScheduler({ DB: db, HIRO_API_KEY: "k" });
+
+    const url = (stacksApiFetch as Mock).mock.calls[0][0] as string;
+    expect(url).toContain("/extended/v3/principals/SP_ADDR_001/transactions?limit=25");
+    expect(summary.found).toBe(1);
+    expect(verifyAndPersistSwap).toHaveBeenCalledWith(expect.anything(), db, "0xaaa", "cron", undefined);
+  });
+
+  it("skips an address whose history Hiro cannot serve, and logs why", async () => {
+    const { db } = makeDb(["SP_ADDR_001"]);
+    (stacksApiFetch as Mock).mockResolvedValue(new Response("", { status: 503 }));
+    const warn = vi.fn();
+    const logger = { warn, info: vi.fn() } as unknown as Parameters<typeof runCompetitionScheduler>[1];
+
+    const summary = await runCompetitionScheduler({ DB: db }, logger);
+
+    expect(summary.found).toBe(0);
+    expect(verifyAndPersistSwap).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "competition.scheduler.hiro_read_failed",
+      expect.objectContaining({ failure: "unavailable", detail: "Hiro returned HTTP 503" })
+    );
   });
 });

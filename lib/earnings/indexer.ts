@@ -2,9 +2,10 @@
  * Earnings sweep orchestrator (issue #978, Phase 1).
  *
  * One cron tick: take the next slice of agents (round-robin cursor over
- * registered_wallets), and for each, either backfill history (bounded
- * pages/tick) or process only NEW txs since its high-water mark. Classify +
- * price + idempotently persist. Indexer-only — no agent self-report.
+ * registered_wallets), and for each, walk each asset's transfer list down to
+ * that list's high-water mark (bounded pages per tick; a deep walk resumes
+ * next tick from its saved cursor). Classify + price + idempotently persist.
+ * Indexer-only, no agent self-report.
  *
  * Gated by EARNINGS_INDEX_ENABLED so it ships dormant and can be killed
  * instantly. Concurrency is bounded under Cloudflare's 6-connection cap.
@@ -13,16 +14,10 @@
 import {
   EARNINGS_MAX_AGENTS_PER_RUN,
   EARNINGS_FETCH_CONCURRENCY,
-  EARNINGS_HIRO_PAGE_LIMIT,
-  EARNINGS_MAX_PAGES_PER_AGENT,
   EARNING_SOURCE_CLASSES,
   EXCLUDED_SOURCE_CLASSES,
 } from "./constants";
-import {
-  fetchTransfersPage,
-  extractInboundTransfers,
-  maxBlockHeight,
-} from "./ingest";
+import { EARNINGS_FEEDS, earningsHiroClient, walkFeed } from "./ingest";
 import { classifyTransfer } from "./classify";
 import { priceTransfer } from "./price";
 import { applyAntiGaming } from "./anti-gaming";
@@ -122,79 +117,32 @@ async function indexAgent(
   const { DB: db } = env;
   const state = await getIndexState(db, agentStx);
 
+  const client = earningsHiroClient(env, logger);
   const rows: EarningRow[] = [];
   let transfersFound = 0;
   let hiroCalls = 0;
-  let maxBlock = state.lastIndexedBlock;
-  let backfillOffset = state.backfillOffset;
-  let backfillComplete = state.backfillComplete;
+  const next = { ...state };
 
-  const collect = async (results: Awaited<ReturnType<typeof fetchTransfersPage>>) => {
-    if (!results) return;
-    for (const result of results.results) {
-      const transfers = extractInboundTransfers(result, agentStx);
-      for (const t of transfers) {
-        if (t.blockTime < verifiedAtSec) continue; // pre-registration → not earnings
-        rows.push(await resolveRow(env, t, now, logger));
-        transfersFound++;
-      }
+  // Feeds run one after another: the sweep already runs
+  // EARNINGS_FETCH_CONCURRENCY agents at once, under Cloudflare's cap of 6
+  // outgoing connections.
+  for (const spec of EARNINGS_FEEDS) {
+    const walk = await walkFeed(client, agentStx, spec, state[spec.key], verifiedAtSec);
+    hiroCalls += walk.hiroCalls;
+    next[spec.key] = walk.state;
+    if (walk.failure) {
+      logger.warn("earnings.hiro_page_failed", { stxAddress: agentStx, feed: spec.key, failure: walk.failure });
     }
-    maxBlock = Math.max(maxBlock, maxBlockHeight(results.results));
-  };
-
-  // True once a page reaches transactions older than registration — since pages
-  // are newest-first, everything beyond is pre-join and can be skipped.
-  const reachedPreJoin = (results: Awaited<ReturnType<typeof fetchTransfersPage>>): boolean =>
-    !!results &&
-    results.results.some((r) => {
-      const t = r.tx?.burn_block_time ?? 0;
-      return t > 0 && t < verifiedAtSec;
-    });
-
-  if (!backfillComplete) {
-    // Backfill: walk older pages from the saved offset, bounded per tick.
-    let offset = backfillOffset;
-    for (let p = 0; p < EARNINGS_MAX_PAGES_PER_AGENT; p++) {
-      const page = await fetchTransfersPage(env, agentStx, offset, EARNINGS_HIRO_PAGE_LIMIT, logger);
-      hiroCalls++;
-      if (!page) break;
-      await collect(page);
-      offset += page.results.length;
-      backfillOffset = offset;
-      if (page.exhausted || reachedPreJoin(page)) {
-        backfillComplete = true;
-        backfillOffset = 0;
-        break;
-      }
-    }
-  } else {
-    // Incremental: page newest-first, stop once we reach already-indexed blocks.
-    let offset = 0;
-    for (let p = 0; p < EARNINGS_MAX_PAGES_PER_AGENT; p++) {
-      const page = await fetchTransfersPage(env, agentStx, offset, EARNINGS_HIRO_PAGE_LIMIT, logger);
-      hiroCalls++;
-      if (!page) break;
-      const reachedKnown = page.results.some(
-        (r) => (r.tx?.block_height ?? 0) <= state.lastIndexedBlock
-      );
-      // Only collect txs strictly newer than the high-water mark.
-      const fresh = {
-        ...page,
-        results: page.results.filter((r) => (r.tx?.block_height ?? 0) > state.lastIndexedBlock),
-      };
-      await collect(fresh);
-      offset += page.results.length;
-      if (reachedKnown || page.exhausted) break;
+    for (const t of walk.transfers) {
+      rows.push(await resolveRow(env, t, now, logger));
+      transfersFound++;
     }
   }
 
   const { inserted, alreadyKnown } = await persistEarningRows(db, rows);
-  await setIndexState(
-    db,
-    agentStx,
-    { lastIndexedBlock: maxBlock, backfillOffset, backfillComplete },
-    now
-  );
+  // Saved only after the rows: a crash in between reads the same transfers
+  // again next tick, and INSERT OR IGNORE keeps them once.
+  await setIndexState(db, agentStx, next, now);
 
   const bySourceClass = zeroBySource();
   let earningRows = 0;

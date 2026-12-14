@@ -1,6 +1,6 @@
 /**
  * Competition scheduler catch-up sweep — walks registered_wallets and
- * re-verifies recent Hiro tx history. `verifyAndPersistSwap` applies the
+ * re-verifies recent Hiro tx history (v3, through `lib/hiro/`). `verifyAndPersistSwap` applies the
  * full competition eligibility gate: registered + Genesis + ERC-8004
  * identity. Phase 3.1 PR-D.
  *
@@ -27,8 +27,8 @@
  */
 
 import type { Logger } from "@/lib/logging";
-import { stacksApiFetch } from "@/lib/stacks-api-fetch";
-import { STACKS_API_BASE } from "@/lib/identity/constants";
+import { fetchPrincipalTxs, type PrincipalTx } from "@/lib/hiro/principals";
+import { keyedHiroClient } from "@/lib/hiro/transactions";
 import { verifyAndPersistSwap, type VerifyFailureCode } from "./verify";
 import { isAllowedSwap } from "./allowlist";
 import {
@@ -68,15 +68,6 @@ export interface CompetitionSchedulerSummary {
   pending: number;
   /** Next address (stx_address) to resume from, or null if the walk wrapped. */
   cursor: string | null;
-}
-
-interface AddressTxEntry {
-  tx_id?: string;
-  tx_type?: string;
-  contract_call?: {
-    contract_id?: string;
-    function_name?: string;
-  };
 }
 
 /**
@@ -122,39 +113,34 @@ function recordRejection(
   summary.rejectionReasons[reason]++;
 }
 
+/**
+ * The newest `HIRO_TX_PAGE_LIMIT` transactions an address was involved in. A
+ * failed read is logged and skipped: the next sweep reads the address again.
+ */
 async function fetchAddressTxs(
   env: { HIRO_API_KEY?: string },
   stxAddress: string,
   logger?: Logger
-): Promise<AddressTxEntry[]> {
-  const url = `${STACKS_API_BASE}/extended/v1/address/${stxAddress}/transactions?limit=${HIRO_TX_PAGE_LIMIT}`;
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (env.HIRO_API_KEY) {
-    // `x-api-key` is Hiro's documented header; `x-hiro-api-key` is deprecated
-    // and stopped authenticating — sending only it makes the sweep anonymous,
-    // which gets 429-rate-limited on the shared Worker IP and stalls the cron.
-    headers["x-api-key"] = env.HIRO_API_KEY;
-    headers["x-hiro-api-key"] = env.HIRO_API_KEY;
-  }
+): Promise<PrincipalTx[]> {
+  const client = keyedHiroClient(env.HIRO_API_KEY, { logger });
 
-  try {
-    const response = await stacksApiFetch(url, { method: "GET", headers }, { logger });
-    if (!response.ok) {
-      logger?.warn?.("competition.scheduler.hiro_non_ok", {
-        stxAddress,
-        status: response.status,
-      });
-      return [];
-    }
-    const body = (await response.json()) as { results?: AddressTxEntry[] };
-    return body.results ?? [];
-  } catch (err) {
-    logger?.warn?.("competition.scheduler.hiro_threw", {
+  const read = await fetchPrincipalTxs(client, stxAddress, { limit: HIRO_TX_PAGE_LIMIT });
+  if (!read.ok) {
+    logger?.warn?.("competition.scheduler.hiro_read_failed", {
       stxAddress,
-      error: String(err),
+      failure: read.failure.kind,
+      detail:
+        read.failure.kind === "unavailable"
+          ? read.failure.detail
+          : read.failure.kind === "rejected"
+            ? `HTTP ${read.failure.status}`
+            : read.failure.kind === "rate_limited"
+              ? `retry after ${read.failure.retryAfterSeconds}s`
+              : "not found",
     });
     return [];
   }
+  return read.value.items;
 }
 
 /**
@@ -220,13 +206,11 @@ export async function runCompetitionScheduler(
   for (const { stx_address } of rows) {
     const txs = await txsFetcher(env, stx_address, logger);
     for (const tx of txs) {
-      if (tx.tx_type !== "contract_call") continue;
-      if (!tx.contract_call?.contract_id || !tx.contract_call.function_name) continue;
-      if (!isAllowedSwap(tx.contract_call.contract_id, tx.contract_call.function_name)) continue;
-      if (!tx.tx_id) continue;
+      if (tx.type !== "contract_call" || !tx.contractCall) continue;
+      if (!isAllowedSwap(tx.contractCall.contractId, tx.contractCall.functionName)) continue;
       summary.found++;
       try {
-        const result = await verifyAndPersistSwap(env, env.DB, tx.tx_id, "cron", logger);
+        const result = await verifyAndPersistSwap(env, env.DB, tx.txid, "cron", logger);
         if (result.status === "verified") {
           if (result.inserted) summary.inserted++;
           else summary.alreadyKnown++;
@@ -239,7 +223,7 @@ export async function runCompetitionScheduler(
         recordRejection(summary, "verify_threw");
         logger?.warn?.("competition.scheduler.verify_threw", {
           stxAddress: stx_address,
-          txid: tx.tx_id,
+          txid: tx.txid,
           error: String(err),
         });
       }
