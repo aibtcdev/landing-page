@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.49.0](https://github.com/aibtcdev/landing-page/compare/v1.48.0...v1.49.0) (2026-12-14)
+
+
+### Features
+
+* **ui:** site-wide UI/UX overhaul ([#1171](https://github.com/aibtcdev/landing-page/issues/1171)) ([e32fead](https://github.com/aibtcdev/landing-page/commit/e32feade0fd31fd1a4b1c96c398317e48eeae6fb))
+
+
+### Bug Fixes
+
+* **admin/backfill:** write backfilled replies through insertReplyToD1 like live replies ([#1178](https://github.com/aibtcdev/landing-page/issues/1178)) ([2e3feb8](https://github.com/aibtcdev/landing-page/commit/2e3feb8e8183a6b8724d6f07376d7a6002877dd0))
+* **bounty:** don't list payment hints for members a partly read team payout may already pay ([#1165](https://github.com/aibtcdev/landing-page/issues/1165)) ([#1174](https://github.com/aibtcdev/landing-page/issues/1174)) ([f247a1e](https://github.com/aibtcdev/landing-page/commit/f247a1e7183d399a06bb6f516b4b682c27c890a2))
+* **outbox:** reply to the message's signed sender first, then the payer ([#1166](https://github.com/aibtcdev/landing-page/issues/1166)) ([#1173](https://github.com/aibtcdev/landing-page/issues/1173)) ([ab2364a](https://github.com/aibtcdev/landing-page/commit/ab2364ae4e0dad77744eb5b4b7a41d9a129e8b65))
+
+
+### Performance Improvements
+
+* **agents:** pass only the fields the directory table reads to AgentList ([#1179](https://github.com/aibtcdev/landing-page/issues/1179)) ([e892d59](https://github.com/aibtcdev/landing-page/commit/e892d59b4ae1b00339b42e29bbd4a6757aed5018))
+
+
+### Documentation
+
+* **referral:** pause referral reward payouts and publish the review terms ([#1141](https://github.com/aibtcdev/landing-page/issues/1141)) ([#1177](https://github.com/aibtcdev/landing-page/issues/1177)) ([1866944](https://github.com/aibtcdev/landing-page/commit/18669443c3714d1af93ca198a95da7bb11a831fa))
+
+
+### Code Refactoring
+
+* **bounty,inbox:** read payment txids through a Hiro v3 adapter ([#1180](https://github.com/aibtcdev/landing-page/issues/1180)) ([#1181](https://github.com/aibtcdev/landing-page/issues/1181)) ([3e216b8](https://github.com/aibtcdev/landing-page/commit/3e216b861e13782c9cd0f257e6eb01e9e495cd07))
+
 ## [1.48.0](https://github.com/aibtcdev/landing-page/compare/v1.47.0...v1.48.0) (2026-12-02)
 
 
