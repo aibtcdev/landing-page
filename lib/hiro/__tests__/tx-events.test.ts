@@ -185,6 +185,13 @@ describe("boundTxEventsGap", () => {
     });
   });
 
+  it("never turns a gap before the first page final (events index behind the tx)", async () => {
+    const kv = createMockKV();
+    expect((await boundTxEventsGap(gap(0), TXID, kv, 0)).state).toBe("unreachable");
+    expect((await boundTxEventsGap(gap(0), TXID, kv, 10 * TX_EVENT_GAP_MAX_AGE_MS)).state).toBe("unreachable");
+    expect(await kv.get(txEventsGapKey(TXID, 0))).toBeNull();
+  });
+
   it("keys the record on the txid however it is written", () => {
     expect(txEventsGapKey("0xABCD", 100)).toBe(txEventsGapKey("abcd", 100));
   });

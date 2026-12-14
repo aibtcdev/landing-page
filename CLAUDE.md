@@ -264,7 +264,8 @@ or an event that cannot be read -> final 400 `EVENTS_TRUNCATED`, whose message t
 again. Any other failure is retryable (429 `RATE_LIMITED` / 502 `API_ERROR`). A 404, a 400 (Hiro's answer
 for a tx its events index has not caught up with), an empty page, or no cursor while events are missing is
 index lag, so `boundTxEventsGap()` caps it: retryable for 15 minutes from the first hit (KV
-`tx-events-gap:`), then final `EVENTS_TRUNCATED`. `/paid` uses the same cap. Event pages use
+`tx-events-gap:`), then final `EVENTS_TRUNCATED`; a gap before any page was served (the events index behind the
+tx itself) stays retryable and is never made final. `/paid` uses the same cap. Event pages use
 `TX_EVENT_PAGE_FETCH_CONFIG` (one attempt per page, no retry, 3.5s timeout) so the request path fails fast
 and the client retries instead. `cache:tx:{txid}` holds `{ schema: "hiro-v3", tx, events, nextCursor }`; an
 entry in any other shape is a miss.

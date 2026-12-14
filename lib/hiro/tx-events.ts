@@ -243,6 +243,8 @@ export function txEventsGapKey(txid: string, offset: number): string {
  * message. The bound depends on time only, not on how often clients retry, and
  * the record is never rewritten, so concurrent requests cannot move it.
  *
+ * A gap before the first page (offset 0) is not bounded: see below.
+ *
  * A page read at an offset clears any record there, so a gap that healed does
  * not make a later lag at that offset final at once. Without KV, or when KV
  * fails, the load is returned as is: a gap is never made final on a guess.
@@ -265,7 +267,11 @@ export async function boundTxEventsGap(
   } catch {
     // A record left behind only shortens a later gap's window: carry on.
   }
-  if (load.state !== "unreachable" || load.gapOffset == null) return load;
+  // A gap at offset 0 means Hiro has served no events page for a tx it did
+  // find: its events index is behind the tx itself. That says nothing about
+  // the events, so it is never made final (a direct payout would otherwise be
+  // held as unreadable for good). Only a gap after served pages is bounded.
+  if (load.state !== "unreachable" || !load.gapOffset) return load;
   const key = txEventsGapKey(txid, load.gapOffset);
   try {
     const prev = await kv.get(key);
