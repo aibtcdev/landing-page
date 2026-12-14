@@ -9,7 +9,8 @@ import {
 } from "@stacks/transactions";
 import { buildExpectedMemo, verifyPayoutTxid, type PayoutRecipient } from "../txid-verify";
 import { SBTC_CONTRACT_MAINNET } from "../constants";
-import { TX_EVENT_MAX, TX_EVENT_PAGE_SIZE } from "@/lib/stacks-tx-events";
+import { TX_EVENT_MAX, TX_EVENT_PAGE_SIZE } from "@/lib/hiro/tx-events";
+import { fakeHiro, json, v3FtTransfer, v3Print, v3Tx, type V3Event } from "@/lib/hiro/__tests__/fake-hiro";
 import type { BountyRecord, BountySubmission } from "../types";
 import { createMockKV } from "@/lib/inbox/__tests__/kv-mock";
 
@@ -66,62 +67,84 @@ function memoArg(bountyId: string = BOUNTY_ID) {
   };
 }
 
-function makeHiroTx(overrides: Record<string, unknown> = {}) {
+function principalArg(name: string, address: string) {
+  return { name, type: "principal", hex: argHex(standardPrincipalCV(address)), repr: `'${address}` };
+}
+
+// ---------------------------------------------------------------------------
+// v3 fixtures: a tx body (served at /extended/v3/transactions/{id}) and the
+// events Hiro serves from .../events. `args` is the very array inside
+// `tx.contract_call.function_args`, so a test can swap an argument.
+// ---------------------------------------------------------------------------
+
+interface Spec {
+  tx: Record<string, unknown>;
+  events: V3Event[];
+  args: Record<string, unknown>[];
+}
+
+function ftEvent(event_index: number, sender: string, recipient: string, amount: number): V3Event {
+  return v3FtTransfer(event_index, sender, recipient, amount);
+}
+
+function memoPrint(event_index: number, contract_id: string, bountyId: string = BOUNTY_ID): V3Event {
+  const expected = buildExpectedMemo(bountyId);
+  return v3Print(event_index, contract_id, argHex(bufferCV(expected.bytes)), expected.hex);
+}
+
+function makeHiroTx(
+  o: {
+    status?: string;
+    sender?: string;
+    blockTime?: string | null;
+    contractId?: string;
+    functionName?: string;
+    args?: Record<string, unknown>[];
+    events?: V3Event[];
+  } = {}
+): Spec {
+  const args = o.args ?? [
+    { name: "amount", type: "uint", hex: argHex(uintCV(5000)), repr: "u5000" },
+    principalArg("sender", POSTER_STX),
+    principalArg("recipient", SUBMITTER_STX),
+    memoArg(),
+  ];
   return {
-    tx_id: "0xabc123",
-    tx_status: "success",
-    tx_type: "contract_call",
-    sender_address: POSTER_STX,
-    is_unanchored: false,
-    burn_block_time_iso: "2026-05-16T00:00:00Z",
-    contract_call: {
-      contract_id: SBTC_CONTRACT_MAINNET,
-      function_name: "transfer",
-      function_args: [
-        {
-          name: "amount",
-          type: "uint",
-          hex: argHex(uintCV(5000)),
-          repr: "u5000",
-        },
-        {
-          name: "sender",
-          type: "principal",
-          hex: argHex(standardPrincipalCV(POSTER_STX)),
-          repr: `'${POSTER_STX}`,
-        },
-        {
-          name: "recipient",
-          type: "principal",
-          hex: argHex(standardPrincipalCV(SUBMITTER_STX)),
-          repr: `'${SUBMITTER_STX}`,
-        },
-        memoArg(),
-      ],
-    },
-    events: [
-      {
-        event_type: "fungible_token_asset",
-        asset: {
-          asset_event_type: "transfer",
-          asset_id: `${SBTC_CONTRACT_MAINNET}::sbtc-token`,
-          sender: POSTER_STX,
-          recipient: SUBMITTER_STX,
-          amount: "5000",
-        },
-      },
-    ],
-    ...overrides,
+    tx: v3Tx({
+      tx_id: "0xabc123",
+      status: o.status,
+      sender: o.sender ?? POSTER_STX,
+      block_time_iso: o.blockTime === undefined ? "2026-05-16T00:00:00Z" : o.blockTime,
+      contract_id: o.contractId,
+      function_name: o.functionName,
+      function_args: args,
+    }),
+    events: o.events ?? [ftEvent(0, POSTER_STX, SUBMITTER_STX, 5000), memoPrint(1, SBTC_CONTRACT_MAINNET)],
+    args,
   };
 }
 
-function mockFetch(response: { status?: number; json: () => unknown }): typeof fetch {
-  return vi.fn(async () => ({
-    status: response.status ?? 200,
-    ok: (response.status ?? 200) < 400,
-    json: async () => response.json(),
-  })) as unknown as typeof fetch;
+type LaterPage = "fail" | "empty" | "rate-limited";
+
+/** Serve a spec. `laterPage` replaces every events page after the first. */
+function serve(spec: Spec, opts: { pageSize?: number; laterPage?: LaterPage } = {}) {
+  return fakeHiro({
+    tx: spec.tx,
+    events: spec.events,
+    pageSize: opts.pageSize,
+    eventsPage: (offset) => {
+      if (offset === 0 || !opts.laterPage) return undefined;
+      if (opts.laterPage === "fail") return new Response("{}", { status: 503 });
+      if (opts.laterPage === "rate-limited") {
+        return new Response("{}", { status: 429, headers: { "Retry-After": "7" } });
+      }
+      return json({ total: spec.events.length, limit: 100, cursor: { next: null }, results: [] });
+    },
+  });
 }
+
+/** Answer every request with `status`. */
+const statusFetch = (status: number) => vi.fn(async () => new Response("{}", { status }));
 
 // A payout routed through a contract that forwards to `sbtc-token.transfer`.
 // Event order modeled on a mainnet gasless transfer: fee to the wrapper, the
@@ -129,50 +152,16 @@ function mockFetch(response: { status?: number; json: () => unknown }): typeof f
 // `sbtc-token` right after it.
 const WRAPPER = "SP229F3KDGJJ79DMAPHKYQD6KF6DXM2NPAKHZ51HR.gasless-transfer";
 
-function ftEvent(event_index: number, sender: string, recipient: string, amount: number) {
-  return {
-    event_index,
-    event_type: "fungible_token_asset",
-    asset: {
-      asset_event_type: "transfer",
-      asset_id: `${SBTC_CONTRACT_MAINNET}::sbtc-token`,
-      sender,
-      recipient,
-      amount: String(amount),
-    },
-  };
-}
-
-function memoPrint(event_index: number, contract_id: string, bountyId: string = BOUNTY_ID) {
-  const expected = buildExpectedMemo(bountyId);
-  return {
-    event_index,
-    event_type: "smart_contract_log",
-    contract_log: {
-      contract_id,
-      topic: "print",
-      value: { hex: argHex(bufferCV(expected.bytes)), repr: expected.hex },
-    },
-  };
-}
-
-function makeRoutedTx(events?: unknown[]) {
+function makeRoutedTx(events?: V3Event[]): Spec {
   return makeHiroTx({
-    contract_call: {
-      contract_id: WRAPPER,
-      function_name: "transfer-stacks-to-stacks",
-      function_args: [
-        { name: "amount", type: "uint", hex: argHex(uintCV(5000)), repr: "u5000" },
-        {
-          name: "recipient",
-          type: "principal",
-          hex: argHex(standardPrincipalCV(SUBMITTER_STX)),
-          repr: `'${SUBMITTER_STX}`,
-        },
-        memoArg(),
-        { name: "fee", type: "uint", hex: argHex(uintCV(10)), repr: "u10" },
-      ],
-    },
+    contractId: WRAPPER,
+    functionName: "transfer-stacks-to-stacks",
+    args: [
+      { name: "amount", type: "uint", hex: argHex(uintCV(5000)), repr: "u5000" },
+      principalArg("recipient", SUBMITTER_STX),
+      memoArg(),
+      { name: "fee", type: "uint", hex: argHex(uintCV(10)), repr: "u10" },
+    ],
     events: events ?? [
       ftEvent(0, POSTER_STX, WRAPPER, 10),
       memoPrint(1, WRAPPER, "fee-receipt"),
@@ -183,100 +172,46 @@ function makeRoutedTx(events?: unknown[]) {
   });
 }
 
-async function verifyRouted(events?: unknown[], bounty: BountyRecord = makeBounty()) {
+function verify(
+  fetchFn: ReturnType<typeof fakeHiro> | ReturnType<typeof statusFetch>,
+  overrides: Partial<Parameters<typeof verifyPayoutTxid>[0]> = {}
+) {
   return verifyPayoutTxid({
-    txid: "0xabc",
-    bounty,
-    recipients: [winnerRecipient(bounty.rewardSats)],
-    fetchFn: mockFetch({ json: () => makeRoutedTx(events) }),
-  });
-}
-
-// Hiro pages the events: the first response carries `firstPage` of them and
-// `event_count` the total, and `event_offset` asks for the rest. Like Hiro, it
-// refuses an `event_limit` above 100. `pageSize` shrinks the later pages;
-// `cancel` records a non-ok page body being cancelled.
-function pagedFetch(
-  tx: { events: unknown[] },
-  firstPage: number,
-  laterPage?: "fail" | "empty" | "rate-limited",
-  opts: { pageSize?: number; cancel?: ReturnType<typeof vi.fn> } = {}
-) {
-  return vi.fn(async (url: string) => {
-    const params = new URL(url).searchParams;
-    const offset = Number(params.get("event_offset") ?? 0);
-    if (!(Number(params.get("event_limit")) <= 100)) {
-      return { status: 400, ok: false, json: async () => ({}) };
-    }
-    if (offset > 0 && (laterPage === "fail" || laterPage === "rate-limited")) {
-      const limited = laterPage === "rate-limited";
-      return {
-        status: limited ? 429 : 503,
-        ok: false,
-        headers: new Headers(limited ? { "Retry-After": "7" } : {}),
-        body: { cancel: opts.cancel ?? (async () => {}) },
-        json: async () => ({}),
-      };
-    }
-    const events =
-      offset > 0 && laterPage === "empty"
-        ? []
-        : tx.events.slice(offset, offset + (offset === 0 ? firstPage : (opts.pageSize ?? TX_EVENT_PAGE_SIZE)));
-    return {
-      status: 200,
-      ok: true,
-      json: async () => ({ ...tx, event_count: tx.events.length, events }),
-    };
-  }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
-}
-
-async function verifyPaged(firstPage: number, laterPage?: "fail" | "empty" | "rate-limited") {
-  const fetchFn = pagedFetch(makeRoutedTx() as { events: unknown[] }, firstPage, laterPage);
-  const r = await verifyPayoutTxid({
-    txid: "0xabc",
-    bounty: makeBounty(),
-    recipients: [winnerRecipient()],
-    fetchFn,
-  });
-  return { r, fetchFn };
-}
-
-// Events that matter to no check, so a long transaction can bury the payout.
-function noise(index: number) {
-  return {
-    event_index: index,
-    event_type: "smart_contract_log",
-    contract_log: { contract_id: "SP000.noise", topic: "print", value: { hex: "0x00" } },
-  };
-}
-
-// A `count`-event transaction of noise with `placed` events at their indexes.
-function longTx(
-  count: number,
-  placed: Record<number, unknown>,
-  make: (events: unknown[]) => { events: unknown[] } = (events) => makeHiroTx({ events })
-) {
-  const events = Array.from({ length: count }, (_, i) => placed[i] ?? noise(i));
-  return make(events);
-}
-
-const longRouted = (count: number, placed: Record<number, unknown>) =>
-  longTx(count, placed, (events) => makeRoutedTx(events) as { events: unknown[] });
-
-async function verifyLong(
-  tx: { events: unknown[] },
-  overrides: Partial<Parameters<typeof verifyPayoutTxid>[0]> = {},
-  laterPage?: "fail" | "empty" | "rate-limited"
-) {
-  const fetchFn = pagedFetch(tx, TX_EVENT_PAGE_SIZE, laterPage);
-  const r = await verifyPayoutTxid({
     txid: "0xabc",
     bounty: makeBounty(),
     recipients: [winnerRecipient()],
     fetchFn,
     ...overrides,
   });
-  return { r, fetchFn };
+}
+
+async function verifyRouted(events?: V3Event[], bounty: BountyRecord = makeBounty()) {
+  return verify(serve(makeRoutedTx(events)), { bounty, recipients: [winnerRecipient(bounty.rewardSats)] });
+}
+
+/** The routed tx, served `pageSize` events a page. */
+async function verifyPaged(pageSize: number, laterPage?: LaterPage) {
+  const fetchFn = serve(makeRoutedTx(), { pageSize, laterPage });
+  return { r: await verify(fetchFn), fetchFn };
+}
+
+// Events that matter to no check, so a long transaction can bury the payout.
+const noise = (index: number) => v3Print(index, "SP000.noise", "0x00");
+
+/** A `count`-event direct transaction of noise with `placed` events at their indexes. */
+function longTx(count: number, placed: Record<number, V3Event>, make: (events: V3Event[]) => Spec = (events) => makeHiroTx({ events })) {
+  return make(Array.from({ length: count }, (_, i) => placed[i] ?? noise(i)));
+}
+
+const longRouted = (count: number, placed: Record<number, V3Event>) => longTx(count, placed, makeRoutedTx);
+
+async function verifyLong(
+  spec: Spec,
+  overrides: Partial<Parameters<typeof verifyPayoutTxid>[0]> = {},
+  laterPage?: LaterPage
+) {
+  const fetchFn = serve(spec, { laterPage });
+  return { r: await verify(fetchFn, overrides), fetchFn };
 }
 
 describe("buildExpectedMemo", () => {
@@ -296,12 +231,7 @@ describe("buildExpectedMemo", () => {
 
 describe("verifyPayoutTxid", () => {
   it("returns ok with canonicalTxid for a valid sBTC transfer", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc123",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({ json: () => makeHiroTx() }),
-    });
+    const r = await verify(serve(makeHiroTx()), { txid: "0xabc123" });
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.canonicalTxid).toBe("0xabc123");
@@ -309,13 +239,30 @@ describe("verifyPayoutTxid", () => {
     }
   });
 
+  it("asks Hiro v3 for the tx with its function args, under a 0x-prefixed lowercase txid", async () => {
+    const fetchFn = serve(makeHiroTx());
+    const r = await verify(fetchFn, { txid: "ABC123" });
+    expect(r.ok).toBe(true);
+    const urls = (fetchFn.mock.calls as unknown as [string][]).map(([u]) => new URL(u));
+    expect(urls[0].pathname).toBe("/extended/v3/transactions/0xabc123");
+    expect(urls[0].searchParams.get("include")).toBe("function_args");
+    // The events are a request of their own: the v3 tx carries none.
+    expect(urls[1].pathname).toBe("/extended/v3/transactions/0xabc123/events");
+    expect(urls[1].searchParams.get("limit")).toBe(String(TX_EVENT_PAGE_SIZE));
+    expect(urls[1].searchParams.has("cursor")).toBe(false);
+  });
+
+  it("asks for each later events page with Hiro's cursor", async () => {
+    const { fetchFn } = await verifyPaged(2);
+    const cursors = (fetchFn.mock.calls as unknown as [string][])
+      .map(([u]) => new URL(u))
+      .filter((u) => u.pathname.endsWith("/events"))
+      .map((u) => u.searchParams.get("cursor"));
+    expect(cursors).toEqual([null, "2"]);
+  });
+
   it("returns TX_NOT_FOUND on Hiro 404", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xdead",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({ status: 404, json: () => ({}) }),
-    });
+    const r = await verify(statusFetch(404), { txid: "0xdead" });
     expect(r).toEqual({
       ok: false,
       code: "TX_NOT_FOUND",
@@ -323,68 +270,34 @@ describe("verifyPayoutTxid", () => {
     });
   });
 
-  it("returns TX_NOT_CONFIRMED when is_unanchored is true", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({ json: () => makeHiroTx({ is_unanchored: true }) }),
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("TX_NOT_CONFIRMED");
-  });
-
   it("returns TX_NOT_CONFIRMED when status is pending", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({ json: () => makeHiroTx({ tx_status: "pending" }) }),
-    });
+    const r = await verify(serve(makeHiroTx({ status: "pending", blockTime: null })));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("TX_NOT_CONFIRMED");
   });
 
   it("returns TX_FAILED on aborted transactions", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({ json: () => makeHiroTx({ tx_status: "abort_by_post_condition" }) }),
-    });
+    const r = await verify(serve(makeHiroTx({ status: "abort_by_post_condition" })));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("TX_FAILED");
   });
 
+  it("returns HIRO_UNREACHABLE, naming the field, when a confirmed tx has no block time", async () => {
+    const r = await verify(serve(makeHiroTx({ blockTime: null })));
+    expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
+    if (!r.ok) expect(r.message).toContain("block.time_iso");
+  });
+
   it("returns WRONG_CONTRACT on a non-sBTC contract that moves no sBTC", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () =>
-          makeHiroTx({
-            contract_call: { contract_id: "SP000.other", function_name: "transfer", function_args: [] },
-            events: [],
-          }),
-      }),
-    });
+    const r = await verify(serve(makeHiroTx({ contractId: "SP000.other", args: [], events: [] })));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_CONTRACT");
   });
 
   it("returns MEMO_MISMATCH on a non-sBTC contract whose sBTC transfer carries no memo", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () =>
-          makeHiroTx({
-            contract_call: { contract_id: "SP000.other", function_name: "transfer", function_args: [] },
-          }),
-      }),
-    });
+    const r = await verify(
+      serve(makeHiroTx({ contractId: "SP000.other", args: [], events: [ftEvent(0, POSTER_STX, SUBMITTER_STX, 5000)] }))
+    );
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("MEMO_MISMATCH");
   });
@@ -415,10 +328,7 @@ describe("verifyPayoutTxid", () => {
   });
 
   it("routed: returns WRONG_RECIPIENT when the wrapper pays from its own balance", async () => {
-    const r = await verifyRouted([
-      ftEvent(0, WRAPPER, SUBMITTER_STX, 5000),
-      memoPrint(1, SBTC_CONTRACT_MAINNET),
-    ]);
+    const r = await verifyRouted([ftEvent(0, WRAPPER, SUBMITTER_STX, 5000), memoPrint(1, SBTC_CONTRACT_MAINNET)]);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_RECIPIENT");
   });
@@ -445,15 +355,13 @@ describe("verifyPayoutTxid", () => {
     if (!r.ok) expect(r.code).toBe("HIRO_UNREACHABLE");
   });
 
-  it("accepts a payout at the start of a 600-event tx without reading another page", async () => {
-    const { r, fetchFn } = await verifyLong(
-      longTx(600, { 3: ftEvent(3, POSTER_STX, SUBMITTER_STX, 5000) })
-    );
+  it("accepts a payout at the start of a 600-event tx without reading a second page", async () => {
+    const { r, fetchFn } = await verifyLong(longTx(600, { 3: ftEvent(3, POSTER_STX, SUBMITTER_STX, 5000) }));
     expect(r).toMatchObject({ ok: true, canonicalTxid: "0xabc123" });
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2); // the tx + the first events page
   });
 
-  it("accepts a routed payout at the start of a 600-event tx without reading another page", async () => {
+  it("accepts a routed payout at the start of a 600-event tx without reading a second page", async () => {
     const { r, fetchFn } = await verifyLong(
       longRouted(600, {
         3: ftEvent(3, POSTER_STX, SUBMITTER_STX, 5000),
@@ -461,7 +369,7 @@ describe("verifyPayoutTxid", () => {
       })
     );
     expect(r).toMatchObject({ ok: true });
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it("accepts a payout on the first page when a later page would fail or be rate-limited", async () => {
@@ -469,7 +377,7 @@ describe("verifyPayoutTxid", () => {
     for (const mode of ["fail", "rate-limited"] as const) {
       const { r, fetchFn } = await verifyLong(tx, {}, mode);
       expect(r).toMatchObject({ ok: true });
-      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(fetchFn).toHaveBeenCalledTimes(2);
     }
   });
 
@@ -481,7 +389,7 @@ describe("verifyPayoutTxid", () => {
       })
     );
     expect(r).toMatchObject({ ok: true });
-    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 
   it("routed: loads the next page when the payout ends page 1 and its memo starts page 2", async () => {
@@ -492,16 +400,14 @@ describe("verifyPayoutTxid", () => {
       })
     );
     expect(r).toMatchObject({ ok: true });
-    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 
   it("returns EVENTS_TRUNCATED after the first 500 events hold no payout", async () => {
-    const { r, fetchFn } = await verifyLong(
-      longTx(600, { 550: ftEvent(550, POSTER_STX, SUBMITTER_STX, 5000) })
-    );
+    const { r, fetchFn } = await verifyLong(longTx(600, { 550: ftEvent(550, POSTER_STX, SUBMITTER_STX, 5000) }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("EVENTS_TRUNCATED");
-    expect(fetchFn).toHaveBeenCalledTimes(1 + 4);
+    expect(fetchFn).toHaveBeenCalledTimes(1 + TX_EVENT_MAX / TX_EVENT_PAGE_SIZE);
   });
 
   it("routed EVENTS_TRUNCATED with nothing tied to the bounty in the read events is not linked", async () => {
@@ -550,14 +456,20 @@ describe("verifyPayoutTxid", () => {
   });
 
   it("a tx lookup failure is not an events read failure", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: vi.fn(async () => new Response("{}", { status: 503 })) as unknown as typeof fetch,
-    });
+    const r = await verify(statusFetch(503));
     expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
     expect(r).not.toHaveProperty("eventsUnread");
+  });
+
+  it("an events index behind the tx (first events page 404) is a retryable events read failure", async () => {
+    const spec = makeRoutedTx();
+    const fetchFn = fakeHiro({
+      tx: spec.tx,
+      events: spec.events,
+      eventsPage: () => new Response("{}", { status: 404 }),
+    });
+    const r = await verify(fetchFn);
+    expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE", eventsUnread: true });
   });
 
   it("EVENTS_TRUNCATED tells the poster not to pay again", async () => {
@@ -574,206 +486,132 @@ describe("verifyPayoutTxid", () => {
       [400, "TX_NOT_FOUND"],
       [503, "HIRO_UNREACHABLE"],
     ] as const) {
-      const fetchFn = vi.fn(async () => ({ status, ok: false, json: async () => ({}) }));
-      const r = await verifyPayoutTxid({
-        txid: "not-hex",
-        bounty: makeBounty(),
-        recipients: [winnerRecipient()],
-        fetchFn: fetchFn as unknown as typeof fetch,
-      });
+      const r = await verify(statusFetch(status), { txid: "not-hex" });
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.code).toBe(code);
     }
   });
 
-  it("accepts an FT event in the alternative shape that carries no asset_event_type", async () => {
-    const legacy = {
+  it("an FT transfer event missing a field ends the read as EVENTS_TRUNCATED, never skipped", async () => {
+    const broken: V3Event = {
       event_index: 0,
-      event_type: "fungible_token_asset",
-      asset_id: `${SBTC_CONTRACT_MAINNET}::sbtc-token`,
-      sender: POSTER_STX,
-      recipient: SUBMITTER_STX,
-      amount: "5000",
+      type: "ft_asset",
+      ft_asset: { type: "transfer", asset_identifier: `${SBTC_CONTRACT_MAINNET}::sbtc-token`, sender: POSTER_STX, recipient: SUBMITTER_STX },
     };
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: (async () => ({
-        status: 200,
-        ok: true,
-        json: async () => makeHiroTx({ events: [legacy] }),
-      })) as unknown as typeof fetch,
-    });
-    expect(r).toMatchObject({ ok: true });
+    const r = await verifyRouted([broken, memoPrint(1, SBTC_CONTRACT_MAINNET)]);
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", eventsUnread: true, linked: true });
+  });
+
+  it("a print event missing its value ends the read as EVENTS_TRUNCATED", async () => {
+    const broken: V3Event = {
+      event_index: 1,
+      type: "contract_log",
+      contract_log: { contract_id: SBTC_CONTRACT_MAINNET, topic: "print" },
+    };
+    const r = await verifyRouted([ftEvent(0, POSTER_STX, SUBMITTER_STX, 5000), broken]);
+    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", eventsUnread: true });
   });
 
   it("returns RATE_LIMITED with Retry-After when a later page is rate-limited before any payout", async () => {
-    const cancel = vi.fn(async () => {});
-    const fetchFn = pagedFetch(longTx(150, {}), TX_EVENT_PAGE_SIZE, "rate-limited", { cancel });
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn,
-    });
+    const res = new Response("{}", { status: 429, headers: { "Retry-After": "7" } });
+    const cancel = vi.spyOn(res.body!, "cancel");
+    const spec = longTx(150, {});
+    const fetchFn = fakeHiro({ tx: spec.tx, events: spec.events, eventsPage: (offset) => (offset > 0 ? res : undefined) });
+    const r = await verify(fetchFn);
     expect(r).toMatchObject({ ok: false, code: "RATE_LIMITED", retryAfterSeconds: 7 });
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it("returns RATE_LIMITED with a 30 second default when the first fetch is rate-limited", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: vi.fn(async () => new Response("{}", { status: 429 })) as unknown as typeof fetch,
-    });
+    const r = await verify(statusFetch(429));
     expect(r).toMatchObject({ ok: false, code: "RATE_LIMITED", retryAfterSeconds: 30 });
   });
 
   it("stops at the page request cap when Hiro serves one event per page", async () => {
-    const fetchFn = pagedFetch(longTx(600, {}), 1, undefined, { pageSize: 1 });
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn,
-    });
+    const fetchFn = serve(longTx(600, {}), { pageSize: 1 });
+    const r = await verify(fetchFn);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("EVENTS_TRUNCATED");
     expect(fetchFn).toHaveBeenCalledTimes(1 + Math.ceil(TX_EVENT_MAX / TX_EVENT_PAGE_SIZE));
   });
 
-  it("returns WRONG_SENDER from a 450-event tx without reading another page", async () => {
-    const { r, fetchFn } = await verifyLong(
-      makeHiroTx({ sender_address: OTHER_STX, events: longTx(450, {}).events }) as { events: unknown[] }
-    );
+  it("returns WRONG_SENDER from a 450-event tx without reading any events", async () => {
+    const spec = longTx(450, {}, (events) => makeHiroTx({ sender: OTHER_STX, events }));
+    const { r, fetchFn } = await verifyLong(spec);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_SENDER");
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
-  it("returns WRONG_RECIPIENT from the transfer args of a 450-event tx without reading another page", async () => {
-    const tx = makeHiroTx({ events: longTx(450, {}).events });
-    tx.contract_call.function_args[2] = {
-      name: "recipient",
-      type: "principal",
-      hex: argHex(standardPrincipalCV(OTHER_STX)),
-      repr: `'${OTHER_STX}`,
-    };
-    const { r, fetchFn } = await verifyLong(tx as { events: unknown[] });
+  it("returns WRONG_RECIPIENT from the transfer args of a 450-event tx without reading any events", async () => {
+    const spec = longTx(450, {});
+    spec.args[2] = principalArg("recipient", OTHER_STX);
+    const { r, fetchFn } = await verifyLong(spec);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_RECIPIENT");
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
-  it("returns TX_TOO_OLD from a 450-event tx without reading another page", async () => {
-    const { r, fetchFn } = await verifyLong(
-      makeHiroTx({
-        burn_block_time_iso: "2026-05-10T00:00:00Z",
-        events: longTx(450, {}).events,
-      }) as { events: unknown[] },
-      { bounty: makeBounty({ acceptedAt: "2026-05-20T00:00:00Z" }) }
-    );
+  it("returns TX_TOO_OLD from a 450-event tx without reading any events", async () => {
+    const spec = longTx(450, {}, (events) => makeHiroTx({ blockTime: "2026-05-10T00:00:00Z", events }));
+    const { r, fetchFn } = await verifyLong(spec, { bounty: makeBounty({ acceptedAt: "2026-05-20T00:00:00Z" }) });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("TX_TOO_OLD");
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
-  it("returns MEMO_MISMATCH from the transfer args of a 450-event direct tx without reading another page", async () => {
-    const tx = makeHiroTx({ events: longTx(450, {}).events });
-    tx.contract_call.function_args[3] = memoArg("DIFFERENT_BOUNTY");
-    const { r, fetchFn } = await verifyLong(tx as { events: unknown[] });
+  it("returns MEMO_MISMATCH from the transfer args of a 450-event direct tx without reading any events", async () => {
+    const spec = longTx(450, {});
+    spec.args[3] = memoArg("DIFFERENT_BOUNTY");
+    const { r, fetchFn } = await verifyLong(spec);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("MEMO_MISMATCH");
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   // Hiro gives a mint no sender, so this event shape does not occur; the test
-  // pins the explicit `asset_event_type` check.
+  // pins the explicit transfer-type check.
   it("routed: ignores an sBTC FT event that is not a transfer", async () => {
     const mint = ftEvent(0, POSTER_STX, SUBMITTER_STX, 5000);
-    mint.asset.asset_event_type = "mint";
+    (mint.ft_asset as Record<string, unknown>).type = "mint";
     const r = await verifyRouted([mint, memoPrint(1, SBTC_CONTRACT_MAINNET)]);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_CONTRACT");
   });
 
   it("returns WRONG_FUNCTION when function_name is not 'transfer'", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () => {
-          const tx = makeHiroTx();
-          tx.contract_call.function_name = "mint";
-          return tx;
-        },
-      }),
-    });
+    const r = await verify(serve(makeHiroTx({ functionName: "mint" })));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_FUNCTION");
   });
 
-  it("returns WRONG_SENDER when sender_address doesn't match poster", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({ json: () => makeHiroTx({ sender_address: OTHER_STX }) }),
-    });
+  it("returns WRONG_SENDER when the tx sender doesn't match poster", async () => {
+    const r = await verify(serve(makeHiroTx({ sender: OTHER_STX })));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_SENDER");
   });
 
   it("returns WRONG_RECIPIENT when recipient principal doesn't match winner", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () => {
-          const tx = makeHiroTx();
-          // Mutate recipient
-          tx.contract_call.function_args[2] = {
-            name: "recipient",
-            type: "principal",
-            hex: argHex(standardPrincipalCV(OTHER_STX)),
-            repr: `'${OTHER_STX}`,
-          };
-          return tx;
-        },
-      }),
-    });
+    const spec = makeHiroTx();
+    spec.args[2] = principalArg("recipient", OTHER_STX);
+    const r = await verify(serve(spec));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("WRONG_RECIPIENT");
   });
 
   it("returns AMOUNT_TOO_LOW when amount < rewardSats", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
+    const r = await verify(serve(makeHiroTx()), {
       bounty: makeBounty({ rewardSats: 10000 }),
       recipients: [winnerRecipient(10000)],
-      fetchFn: mockFetch({ json: () => makeHiroTx() }),
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("AMOUNT_TOO_LOW");
   });
 
   it("returns MEMO_MISMATCH when memo doesn't bind to this bountyId", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () => {
-          const tx = makeHiroTx();
-          tx.contract_call.function_args[3] = memoArg("DIFFERENT_BOUNTY");
-          return tx;
-        },
-      }),
-    });
+    const spec = makeHiroTx();
+    spec.args[3] = memoArg("DIFFERENT_BOUNTY");
+    const r = await verify(serve(spec));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("MEMO_MISMATCH");
   });
@@ -782,61 +620,38 @@ describe("verifyPayoutTxid", () => {
     // Some wallets fill (buff 34) up to its max length with trailing zeros
     // instead of sending the exact 31 bytes. The verifier must reject this
     // so the byte-exact memo contract stays crisp.
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () => {
-          const tx = makeHiroTx();
-          const expected = buildExpectedMemo(BOUNTY_ID);
-          const padded = new Uint8Array(34);
-          padded.set(expected.bytes, 0);
-          tx.contract_call.function_args[3] = {
-            name: "memo",
-            type: "(optional (buff 34))",
-            hex: argHex(someCV(bufferCV(padded))),
-            repr: "(some padded)",
-          };
-          return tx;
-        },
-      }),
-    });
+    const spec = makeHiroTx();
+    const expected = buildExpectedMemo(BOUNTY_ID);
+    const padded = new Uint8Array(34);
+    padded.set(expected.bytes, 0);
+    spec.args[3] = {
+      name: "memo",
+      type: "(optional (buff 34))",
+      hex: argHex(someCV(bufferCV(padded))),
+      repr: "(some padded)",
+    };
+    const r = await verify(serve(spec));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("MEMO_MISMATCH");
   });
 
   it("returns TX_TOO_OLD when tx happened before acceptance", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
+    const r = await verify(serve(makeHiroTx({ blockTime: "2026-05-10T00:00:00Z" })), {
       bounty: makeBounty({ acceptedAt: "2026-05-20T00:00:00Z" }),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () => makeHiroTx({ burn_block_time_iso: "2026-05-10T00:00:00Z" }),
-      }),
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("TX_TOO_OLD");
   });
 
-  it("prefers Stacks block_time_iso over older burn_block_time_iso", async () => {
+  it("prefers the Stacks block time over an older Bitcoin block time", async () => {
     // Real-world scenario: a Stacks tx broadcast after the bounty was
     // accepted lands in a Stacks block whose burn anchor (Bitcoin block)
-    // started ~10 min earlier. Using burn_block_time falsely rejects
-    // legitimate payouts. The verifier must prefer block_time_iso (the
-    // Stacks block time — when the tx actually landed).
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty({ acceptedAt: "2026-05-16T13:01:58Z" }),
-      recipients: [winnerRecipient()],
-      fetchFn: mockFetch({
-        json: () =>
-          makeHiroTx({
-            burn_block_time_iso: "2026-05-16T12:56:29Z", // 5 min before accept
-            block_time_iso: "2026-05-16T13:05:16Z", // 3 min after accept
-          }),
-      }),
-    });
+    // started ~10 min earlier. Using the Bitcoin block time falsely rejects
+    // legitimate payouts. The verifier must use the Stacks block time.
+    const spec = makeHiroTx();
+    spec.tx.block = { height: 1, time_iso: "2026-05-16T13:05:16Z" }; // 3 min after accept
+    spec.tx.bitcoin_block = { height: 1, time_iso: "2026-05-16T12:56:29Z" }; // 5 min before accept
+    const r = await verify(serve(spec), { bounty: makeBounty({ acceptedAt: "2026-05-16T13:01:58Z" }) });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.blockTimeIso).toBe("2026-05-16T13:05:16Z");
   });
@@ -856,105 +671,77 @@ describe("verifyPayoutTxid", () => {
 });
 
 describe("verifyPayoutTxid: which Hiro answers are final (#1146)", () => {
-  const laterPageStatus = (status: number) =>
-    vi.fn(async (url: string) => {
-      const offset = Number(new URL(url).searchParams.get("event_offset") ?? 0);
-      if (offset > 0) {
-        return { status, ok: false, headers: new Headers(), body: { cancel: async () => {} }, json: async () => ({}) };
-      }
-      const tx = longTx(150, {});
-      return { status: 200, ok: true, json: async () => ({ ...tx, event_count: 150, events: tx.events.slice(0, 100) }) };
-    }) as unknown as typeof fetch;
+  const laterPageStatus = (status: number, spec: Spec = longTx(150, {})) =>
+    fakeHiro({
+      tx: spec.tx,
+      events: spec.events,
+      eventsPage: (offset) => (offset > 0 ? new Response("{}", { status }) : undefined),
+    });
 
   it("keeps a later page that is empty retryable (HIRO_UNREACHABLE)", async () => {
     const { r } = await verifyPaged(2, "empty");
     expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
   });
 
-  it.each([401, 403, 404, 408])("keeps a later page %i retryable (HIRO_UNREACHABLE)", async (status) => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: laterPageStatus(status),
-    });
-    expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
-  });
-
-  it.each([400, 422])("routed: a later page %i (incomplete read of 100 events) counts as linked", async (status) => {
-    const fetchFn = vi.fn(async (url: string) => {
-      const offset = Number(new URL(url).searchParams.get("event_offset") ?? 0);
-      if (offset > 0) {
-        return { status, ok: false, headers: new Headers(), body: { cancel: async () => {} }, json: async () => ({}) };
-      }
-      const tx = longRouted(150, {});
-      return { status: 200, ok: true, json: async () => ({ ...tx, event_count: 150, events: tx.events.slice(0, 100) }) };
-    }) as unknown as typeof fetch;
-    const r = await verifyPayoutTxid({ txid: "0xabc", bounty: makeBounty(), recipients: [winnerRecipient()], fetchFn });
-    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED", eventsUnread: true, linked: true });
-  });
-
-  it.each([400, 422])("treats a later page %i as final (EVENTS_TRUNCATED)", async (status) => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: laterPageStatus(status),
-    });
-    expect(r).toMatchObject({ ok: false, code: "EVENTS_TRUNCATED" });
+  // The tx was found, so Hiro having no events page (400 "Transaction not
+  // found", 404, 422) is its index catching up, not a final answer.
+  it.each([400, 401, 403, 404, 408, 422])("keeps a later page %i retryable (HIRO_UNREACHABLE)", async (status) => {
+    const r = await verify(laterPageStatus(status));
+    expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE", eventsUnread: true });
   });
 
   it.each([401, 403, 408])("maps a %i on the txid to HIRO_UNREACHABLE, not TX_NOT_FOUND", async (status) => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: vi.fn(async () => ({ status, ok: false, json: async () => ({}) })) as unknown as typeof fetch,
-    });
+    const r = await verify(statusFetch(status));
     expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
   });
 
   it("sends the Hiro API key on every request", async () => {
-    const fetchFn = pagedFetch(makeRoutedTx() as { events: unknown[] }, 2);
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn,
-      hiroApiKey: "test-key",
-    });
+    const fetchFn = serve(makeRoutedTx(), { pageSize: 2 });
+    const r = await verify(fetchFn, { hiroApiKey: "test-key" });
     expect(r).toMatchObject({ ok: true });
     expect(fetchFn.mock.calls.length).toBeGreaterThan(1);
-    for (const [, init] of fetchFn.mock.calls as [string, RequestInit][]) {
+    for (const [, init] of fetchFn.mock.calls as unknown as [string, RequestInit][]) {
       expect(new Headers(init.headers).get("x-api-key")).toBe("test-key");
     }
   });
 });
 
 describe("verifyPayoutTxid: a gap that never heals still ends (#1146 follow-up)", () => {
-  const verifyAt = (laterPage: "empty" | "fail", kv: KVNamespace, at: string) =>
-    verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [winnerRecipient()],
-      fetchFn: pagedFetch(longTx(150, {}), TX_EVENT_PAGE_SIZE, laterPage),
-      kv,
-      now: new Date(at),
-    });
+  const verifyAt = (fetchFn: ReturnType<typeof fakeHiro>, kv: KVNamespace, at: string) =>
+    verify(fetchFn, { kv, now: new Date(at) });
+  const withLaterPage = (laterPage: LaterPage) => serve(longTx(150, {}), { laterPage });
 
   it("keeps an empty later page retryable for 15 minutes, then returns EVENTS_TRUNCATED", async () => {
     const kv = createMockKV();
-    expect(await verifyAt("empty", kv, "2026-05-16T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
-    expect(await verifyAt("empty", kv, "2026-05-16T00:14:30Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
-    const r = await verifyAt("empty", kv, "2026-05-16T00:15:00Z");
+    expect(await verifyAt(withLaterPage("empty"), kv, "2026-05-16T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
+    expect(await verifyAt(withLaterPage("empty"), kv, "2026-05-16T00:14:30Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
+    const r = await verifyAt(withLaterPage("empty"), kv, "2026-05-16T00:15:00Z");
     expect(r).toMatchObject({ code: "EVENTS_TRUNCATED" });
     if (!r.ok) expect(r.message).toMatch(/Do not pay the winner again/);
   });
 
+  it("keeps a routed later page 400 retryable for 15 minutes, then a linked EVENTS_TRUNCATED", async () => {
+    const kv = createMockKV();
+    const spec = longRouted(150, {});
+    const fetchFn = () =>
+      fakeHiro({
+        tx: spec.tx,
+        events: spec.events,
+        eventsPage: (offset) => (offset > 0 ? new Response("{}", { status: 400 }) : undefined),
+      });
+    expect(await verifyAt(fetchFn(), kv, "2026-05-16T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
+    expect(await verifyAt(fetchFn(), kv, "2026-05-16T00:15:00Z")).toMatchObject({
+      ok: false,
+      code: "EVENTS_TRUNCATED",
+      eventsUnread: true,
+      linked: true,
+    });
+  });
+
   it("never turns a later-page 5xx final", async () => {
     const kv = createMockKV();
-    expect(await verifyAt("fail", kv, "2026-05-16T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
-    expect(await verifyAt("fail", kv, "2026-05-17T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
+    expect(await verifyAt(withLaterPage("fail"), kv, "2026-05-16T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
+    expect(await verifyAt(withLaterPage("fail"), kv, "2026-05-17T00:00:00Z")).toMatchObject({ code: "HIRO_UNREACHABLE" });
   });
 });
 
@@ -967,13 +754,8 @@ describe("verifyPayoutTxid team payouts", () => {
   const lead: PayoutRecipient = { btcAddress: "bc1qlead", stxAddress: SUBMITTER_STX, amountSats: 2500 };
   const partner: PayoutRecipient = { btcAddress: "bc1qpartner", stxAddress: OTHER_STX, amountSats: 2500 };
 
-  function verifyTeam(events: unknown[], recipients: PayoutRecipient[] = [lead, partner]) {
-    return verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients,
-      fetchFn: mockFetch({ json: () => makeRoutedTx(events) }),
-    });
+  function verifyTeam(events: V3Event[], recipients: PayoutRecipient[] = [lead, partner]) {
+    return verify(serve(makeRoutedTx(events)), { recipients });
   }
 
   it("one batch tx pays both members, each with its own bound memo", async () => {
@@ -994,10 +776,7 @@ describe("verifyPayoutTxid team payouts", () => {
   });
 
   it("paying the lead the whole reward pays only the lead, never the partner", async () => {
-    const r = await verifyTeam([
-      ftEvent(0, POSTER_STX, SUBMITTER_STX, 5000),
-      memoPrint(1, SBTC_CONTRACT_MAINNET),
-    ]);
+    const r = await verifyTeam([ftEvent(0, POSTER_STX, SUBMITTER_STX, 5000), memoPrint(1, SBTC_CONTRACT_MAINNET)]);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.matched.map((m) => m.btcAddress)).toEqual(["bc1qlead"]);
   });
@@ -1017,49 +796,29 @@ describe("verifyPayoutTxid team payouts", () => {
   });
 
   it("does not count a member transfer whose memo is not bound to it", async () => {
-    const r = await verifyTeam(
-      [ftEvent(0, POSTER_STX, OTHER_STX, 2500), memoPrint(1, WRAPPER)],
-      [partner]
-    );
+    const r = await verifyTeam([ftEvent(0, POSTER_STX, OTHER_STX, 2500), memoPrint(1, WRAPPER)], [partner]);
     expect(r).toMatchObject({ ok: false, code: "MEMO_MISMATCH" });
   });
 
   it("refuses AMOUNT_TOO_LOW when the only member transfer is short of their share", async () => {
-    const r = await verifyTeam(
-      [ftEvent(0, POSTER_STX, OTHER_STX, 1000), memoPrint(1, SBTC_CONTRACT_MAINNET)],
-      [partner]
-    );
+    const r = await verifyTeam([ftEvent(0, POSTER_STX, OTHER_STX, 1000), memoPrint(1, SBTC_CONTRACT_MAINNET)], [partner]);
     expect(r).toMatchObject({ ok: false, code: "AMOUNT_TOO_LOW" });
   });
 
   it("refuses a transfer to an address that is not an unpaid member", async () => {
     // Lead already paid, so only the partner is still owed.
-    const r = await verifyTeam(
-      [ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500), memoPrint(1, SBTC_CONTRACT_MAINNET)],
-      [partner]
-    );
+    const r = await verifyTeam([ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500), memoPrint(1, SBTC_CONTRACT_MAINNET)], [partner]);
     expect(r).toMatchObject({ ok: false, code: "WRONG_RECIPIENT" });
   });
 
   it("refuses a team payment sent by someone other than the poster", async () => {
-    const r = await verifyTeam([
-      ftEvent(0, OTHER_STX, SUBMITTER_STX, 2500),
-      memoPrint(1, SBTC_CONTRACT_MAINNET),
-    ]);
+    const r = await verifyTeam([ftEvent(0, OTHER_STX, SUBMITTER_STX, 2500), memoPrint(1, SBTC_CONTRACT_MAINNET)]);
     expect(r).toMatchObject({ ok: false, code: "WRONG_RECIPIENT" });
   });
 
   it("a direct transfer pays exactly the member it names, checked against that member's share", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
+    const r = await verify(serve(makeHiroTx({ events: [ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500)] })), {
       recipients: [lead, partner],
-      fetchFn: mockFetch({
-        json: () =>
-          makeHiroTx({
-            events: [{ ...ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500) }],
-          }),
-      }),
     });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.matched.map((m) => m.btcAddress)).toEqual(["bc1qlead"]);
@@ -1069,18 +828,10 @@ describe("verifyPayoutTxid team payouts", () => {
 describe("verifyPayoutTxid underpaid only counts this bounty's transfers", () => {
   it("a smaller transfer to a member for ANOTHER bounty is not reported as underpaid here", async () => {
     const partner: PayoutRecipient = { btcAddress: "bc1qpartner", stxAddress: OTHER_STX, amountSats: 2500 };
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [partner],
-      fetchFn: mockFetch({
-        json: () =>
-          makeRoutedTx([
-            ftEvent(0, POSTER_STX, OTHER_STX, 1000),
-            memoPrint(1, SBTC_CONTRACT_MAINNET, "01HNX7OTHER"),
-          ]),
-      }),
-    });
+    const r = await verify(
+      serve(makeRoutedTx([ftEvent(0, POSTER_STX, OTHER_STX, 1000), memoPrint(1, SBTC_CONTRACT_MAINNET, "01HNX7OTHER")])),
+      { recipients: [partner] }
+    );
     // Not AMOUNT_TOO_LOW: the only transfer to the partner is bound to another bounty.
     expect(r).toMatchObject({ ok: false, code: "MEMO_MISMATCH" });
   });
@@ -1089,50 +840,36 @@ describe("verifyPayoutTxid underpaid only counts this bounty's transfers", () =>
 describe("verifyPayoutTxid records proven team payouts when a later page fails", () => {
   const lead: PayoutRecipient = { btcAddress: "bc1qlead", stxAddress: SUBMITTER_STX, amountSats: 2500 };
   const partner: PayoutRecipient = { btcAddress: "bc1qpartner", stxAddress: OTHER_STX, amountSats: 2500 };
-  // The lead's payout is on page 0; the tx says it has 150 events, so the
-  // verifier keeps paging for the partner, and page 1 keeps failing.
-  const filler = Array.from({ length: 146 }, (_, i) => ({
-    event_index: i + 4,
-    event_type: "smart_contract_log",
-    contract_log: { contract_id: WRAPPER, topic: "print", value: { hex: "0x00" } },
-  }));
+  // The lead's payout is on page 0; the tx has 150 events, so the verifier
+  // keeps paging for the partner, and page 1 keeps failing.
+  const filler = Array.from({ length: 146 }, (_, i) => v3Print(i + 4, WRAPPER, "0x00"));
   const tx = makeRoutedTx([
     ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500),
     memoPrint(1, SBTC_CONTRACT_MAINNET),
     ftEvent(2, POSTER_STX, WRAPPER, 10),
     memoPrint(3, WRAPPER, "fee"),
     ...filler,
-  ]) as { events: unknown[] };
+  ]);
 
   it("returns the payout proven on the loaded page instead of HIRO_UNREACHABLE", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [lead, partner],
-      fetchFn: pagedFetch(tx, 100, "fail"),
-    });
+    const r = await verify(serve(tx, { laterPage: "fail" }), { recipients: [lead, partner] });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.matched.map((m) => m.btcAddress)).toEqual(["bc1qlead"]);
   });
 
   it("stays retryable when nothing is proven yet", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [partner],
-      fetchFn: pagedFetch(tx, 100, "fail"),
-    });
+    const r = await verify(serve(tx, { laterPage: "fail" }), { recipients: [partner] });
     expect(r).toMatchObject({ ok: false, code: "HIRO_UNREACHABLE" });
   });
 
   it("flags the proven result as incomplete, so the partner is not reported as unpaid (#1157)", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [lead, partner],
-      fetchFn: pagedFetch(tx, 100, "fail"),
-    });
+    const r = await verify(serve(tx, { laterPage: "fail" }), { recipients: [lead, partner] });
     expect(r).toMatchObject({ ok: true, eventsIncomplete: "retryable" });
+  });
+
+  it("carries Hiro's Retry-After on a proven result when the later page was rate-limited", async () => {
+    const r = await verify(serve(tx, { laterPage: "rate-limited" }), { recipients: [lead, partner] });
+    expect(r).toMatchObject({ ok: true, eventsIncomplete: "retryable", retryAfterSeconds: 7 });
   });
 
   it("flags a truncated read as final, since retrying reads the same events", async () => {
@@ -1140,34 +877,22 @@ describe("verifyPayoutTxid records proven team payouts when a later page fails",
       0: ftEvent(0, POSTER_STX, SUBMITTER_STX, 2500),
       1: memoPrint(1, SBTC_CONTRACT_MAINNET),
     });
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [lead, partner],
-      fetchFn: pagedFetch(long, 100),
-    });
+    const r = await verify(serve(long), { recipients: [lead, partner] });
     expect(r).toMatchObject({ ok: true, eventsIncomplete: "final" });
     if (r.ok) expect(r.retryAfterSeconds).toBeUndefined();
   });
 
   it("does not flag a result whose events were read in full", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [lead, partner],
-      fetchFn: pagedFetch(tx, 100),
-    });
+    const r = await verify(serve(tx), { recipients: [lead, partner] });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.eventsIncomplete).toBeUndefined();
   });
 
   it("AMOUNT_TOO_LOW tells the poster not to send a top-up", async () => {
-    const r = await verifyPayoutTxid({
-      txid: "0xabc",
-      bounty: makeBounty(),
-      recipients: [partner],
-      fetchFn: mockFetch({ json: () => makeRoutedTx([ftEvent(0, POSTER_STX, OTHER_STX, 900), memoPrint(1, SBTC_CONTRACT_MAINNET)]) }),
-    });
+    const r = await verify(
+      serve(makeRoutedTx([ftEvent(0, POSTER_STX, OTHER_STX, 900), memoPrint(1, SBTC_CONTRACT_MAINNET)])),
+      { recipients: [partner] }
+    );
     expect(r).toMatchObject({ ok: false, code: "AMOUNT_TOO_LOW" });
     if (!r.ok) expect(r.message).toMatch(/do not send a top-up/);
   });

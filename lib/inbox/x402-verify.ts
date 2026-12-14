@@ -48,17 +48,16 @@ import {
 import type { RelayRPC } from "./relay-rpc";
 import { mapRPCErrorCode } from "./relay-rpc";
 import type { Logger } from "../logging";
-import { stacksApiFetch, buildHiroHeaders, retryAfterSeconds, DEFAULT_RETRY_AFTER_SECONDS } from "../stacks-api-fetch";
+import { stacksApiFetch, buildHiroHeaders, DEFAULT_RETRY_AFTER_SECONDS } from "../stacks-api-fetch";
+import { fetchStacksTx, normalizeTxid, type HiroClient, type HiroFailure, type StacksTx } from "../hiro/transactions";
 import {
   TX_EVENT_MAX,
   TX_EVENT_PAGE_FETCH_CONFIG,
   boundTxEventsGap,
-  isFinalHiroRejection,
-  loadTxEventsUntil,
-  readFtTransfer,
-  txEventsQuery,
-  type HiroFtEvent,
-} from "../stacks-tx-events";
+  loadTxEvents,
+  type TxEvent,
+  type TxEventsProgress,
+} from "../hiro/tx-events";
 import { getCachedTransaction, setCachedTransaction } from "../identity/kv-cache";
 import { STACKS_API_BASE, STACKS_API_TESTNET_BASE } from "../identity/constants";
 import type { TerminalReason } from "@aibtc/tx-schemas/terminal-reasons";
@@ -70,23 +69,19 @@ const NOOP_LOGGER: Logger = {
   error: () => {},
 };
 
-/** Subset of Stacks API transaction response used for sBTC transfer validation. */
-interface StacksTxData {
-  tx_id: string;
-  tx_status: string;
-  sender_address: string;
-  tx_type: string;
-  event_count?: number;
-  contract_call?: {
-    contract_id: string;
-    function_name: string;
-    function_args: Array<{
-      name: string;
-      type: string;
-      repr: string;
-    }>;
-  };
-  events?: HiroFtEvent[];
+/**
+ * A confirmed tx as cached under `cache:tx:{txid}`, with the events read so
+ * far. `schema` tells it apart from entries written in an older shape, which
+ * are read as a miss (they expire within TX_CACHE_TTL).
+ */
+interface CachedTx extends TxEventsProgress {
+  schema: "hiro-v3";
+  tx: StacksTx;
+}
+
+function readCachedTx(raw: unknown): CachedTx | null {
+  const c = raw as Partial<CachedTx> | null;
+  return c?.schema === "hiro-v3" && c.tx && Array.isArray(c.events) ? (c as CachedTx) : null;
 }
 
 /**
@@ -637,30 +632,56 @@ export async function verifyInboxPayment(
   };
 }
 
-/** sBTC FT transfers the payer sent, in event order, from either event shape. */
-function sbtcTransfersFromPayer(
-  events: StacksTxData["events"],
-  sbtcContractId: string,
-  payerStxAddress: string
-) {
-  return (events ?? []).flatMap((ev) => {
-    const transfer = readFtTransfer(ev);
-    return transfer &&
-      transfer.assetId.startsWith(`${sbtcContractId}::`) &&
-      transfer.sender === payerStxAddress
-      ? [transfer]
-      : [];
-  });
+/**
+ * sBTC FT transfers the payer sent, in event order. Every sBTC amount fits a
+ * JS number exactly (21M BTC is 2.1e15 sats, under 2^53).
+ */
+function sbtcTransfersFromPayer(events: TxEvent[], sbtcContractId: string, payerStxAddress: string) {
+  return events.flatMap((ev) =>
+    ev.kind === "ft_transfer" &&
+    ev.assetId.startsWith(`${sbtcContractId}::`) &&
+    ev.sender === payerStxAddress
+      ? [{ recipient: ev.recipient, amount: Number(ev.amount) }]
+      : []
+  );
 }
 
-/** Stacks API answered 429 after `stacksApiFetch` used up its retries: retryable, not a verdict. */
-function rateLimitedResult(response: Response): InboxPaymentVerification {
-  return {
-    success: false,
-    error: "Stacks API rate limit reached. Please retry after a short delay.",
-    errorCode: "RATE_LIMITED",
-    retryAfterSeconds: retryAfterSeconds(response),
-  };
+/** The answer to a Hiro read that failed. Only `not_found` and `rejected` judge the txid. */
+function hiroFailureResult(failure: HiroFailure): InboxPaymentVerification {
+  switch (failure.kind) {
+    case "not_found":
+      return {
+        success: false,
+        error: "Transaction not found. It may not be confirmed yet.",
+        errorCode: "TXID_NOT_FOUND",
+      };
+    case "rejected":
+      return {
+        success: false,
+        error: `The Stacks API rejected the txid (HTTP ${failure.status}). Check it is the 64-hex-character txid of the payment.`,
+        errorCode: "API_ERROR",
+      };
+    case "rate_limited":
+      return {
+        success: false,
+        error: "Stacks API rate limit reached. Please retry after a short delay.",
+        errorCode: "RATE_LIMITED",
+        retryAfterSeconds: failure.retryAfterSeconds,
+      };
+    case "unavailable":
+      return {
+        success: false,
+        error: `Stacks API unavailable: ${failure.detail}`,
+        errorCode: "API_ERROR",
+        retryAfterSeconds: DEFAULT_RETRY_AFTER_SECONDS,
+      };
+  }
+}
+
+/** A uint argument's value, from its Clarity repr (e.g. "u100"), or null. */
+function uintArg(repr: string | undefined): number | null {
+  const m = repr?.match(/^u(\d+)$/);
+  return m ? Number(m[1]) : null;
 }
 
 /**
@@ -681,18 +702,17 @@ export async function verifyTxidPayment(
 ): Promise<InboxPaymentVerification> {
   const log = logger || NOOP_LOGGER;
 
-  // Normalize txid: ensure 0x prefix for Stacks API
-  const normalizedTxid = txid.startsWith("0x") ? txid.slice(2) : txid;
-  const fullTxid = `0x${normalizedTxid}`;
+  const fullTxid = normalizeTxid(txid);
+  const normalizedTxid = fullTxid.slice(2);
 
-  const apiBase =
-    network === "mainnet" ? STACKS_API_BASE : STACKS_API_TESTNET_BASE;
-  const txUrl = `${apiBase}/extended/v1/tx/${fullTxid}`;
-  const txInit: RequestInit = { method: "GET", headers: buildHiroHeaders(hiroApiKey) };
-  const fetchTx = (url: string) => stacksApiFetch(url, txInit, { logger: log });
-  // Later event pages fail fast (see TX_EVENT_PAGE_FETCH_CONFIG).
-  const fetchTxPage = (url: string) =>
-    stacksApiFetch(url, txInit, { ...TX_EVENT_PAGE_FETCH_CONFIG, logger: log });
+  const apiBase = network === "mainnet" ? STACKS_API_BASE : STACKS_API_TESTNET_BASE;
+  const init: RequestInit = { method: "GET", headers: buildHiroHeaders(hiroApiKey) };
+  const client: HiroClient = { apiBase, fetch: (url) => stacksApiFetch(url, init, { logger: log }) };
+  // Event pages fail fast (see TX_EVENT_PAGE_FETCH_CONFIG).
+  const pageClient: HiroClient = {
+    apiBase,
+    fetch: (url) => stacksApiFetch(url, init, { ...TX_EVENT_PAGE_FETCH_CONFIG, logger: log }),
+  };
 
   log.info("Verifying txid payment recovery", {
     txid: fullTxid,
@@ -701,13 +721,21 @@ export async function verifyTxidPayment(
   });
 
   const pendingCacheKey = `inbox:pending-txid:${normalizedTxid}`;
-  let txData: StacksTxData;
+  const putPending = async (state: "not_found" | "not_confirmed") => {
+    if (!kv) return;
+    try {
+      await kv.put(pendingCacheKey, state, { expirationTtl: 300 });
+    } catch (err) {
+      log.warn("[verifyTxidPayment] KV pending cache write failed", { error: String(err), txid: fullTxid });
+    }
+  };
 
   // 1. Confirmed transactions are immutable -- check positive cache first
-  const cachedTx = await getCachedTransaction(normalizedTxid, kv, log) as StacksTxData | null;
-  if (cachedTx) {
+  const cached = readCachedTx(await getCachedTransaction(normalizedTxid, kv, log));
+  let tx: StacksTx;
+  if (cached) {
     log.info("Txid verification: cache hit", { txid: fullTxid });
-    txData = cachedTx;
+    tx = cached.tx;
   } else {
     // 2. Negative cache: if this txid was recently checked, skip the API call.
     //    Cached value distinguishes "not_found" (404) from "not_confirmed" (seen but pending).
@@ -722,82 +750,28 @@ export async function verifyTxidPayment(
             errorCode: "TX_NOT_CONFIRMED",
           };
         }
-        return {
-          success: false,
-          error: "Transaction not found. It may not be confirmed yet.",
-          errorCode: "TXID_NOT_FOUND",
-        };
+        return hiroFailureResult({ kind: "not_found" });
       }
     }
 
     // 3. Fetch from API
-    try {
-      const response = await fetchTx(`${txUrl}${txEventsQuery(0)}`);
-      if (!response.ok) {
-        if (response.status === 404) {
-          // Cache the negative result to prevent repeated lookups.
-          if (kv) {
-            try {
-              await kv.put(pendingCacheKey, "not_found", { expirationTtl: 300 });
-            } catch (err) {
-              log.warn("[verifyTxidPayment] KV pending cache write failed", { error: String(err), txid: fullTxid });
-            }
-          }
-          return {
-            success: false,
-            error: "Transaction not found. It may not be confirmed yet.",
-            errorCode: "TXID_NOT_FOUND",
-          };
-        }
-
-        if (response.status === 429) {
-          // All 429 retries exhausted by stacksApiFetch — surface as RATE_LIMITED so
-          // the caller can return HTTP 429 with Retry-After guidance to the agent.
-          const limited = rateLimitedResult(response);
-          log.warn("[verifyTxidPayment] Stacks API rate limit exhausted", {
-            txid: fullTxid,
-            retryAfterSeconds: limited.retryAfterSeconds,
-          });
-          return limited;
-        }
-
-        // Only a 400 / 422 rejects the txid itself; 401, 403, 408, 5xx... are
-        // about the path to the Stacks API, so the sender is told to retry.
-        return {
-          success: false,
-          error: `Stacks API error: ${response.status}`,
-          errorCode: "API_ERROR",
-          ...(!isFinalHiroRejection(response.status) && {
-            retryAfterSeconds: DEFAULT_RETRY_AFTER_SECONDS,
-          }),
-        };
-      }
-      txData = (await response.json()) as StacksTxData;
-    } catch (error) {
-      log.error("Failed to fetch transaction", { error: String(error) });
-      return {
-        success: false,
-        error: `Failed to verify transaction: ${String(error)}`,
-        errorCode: "API_ERROR",
-        retryAfterSeconds: DEFAULT_RETRY_AFTER_SECONDS,
-      };
+    const read = await fetchStacksTx(client, fullTxid);
+    if (!read.ok) {
+      if (read.failure.kind === "not_found") await putPending("not_found");
+      log.warn("[verifyTxidPayment] Stacks API read failed", { txid: fullTxid, failure: read.failure });
+      return hiroFailureResult(read.failure);
     }
+    tx = read.value;
   }
 
   // Require confirmed, successful transaction
-  if (txData.tx_status !== "success") {
-    log.warn("Transaction not successful", { status: txData.tx_status });
+  if (tx.status !== "success") {
+    log.warn("Transaction not successful", { status: tx.status });
     // Cache the pending/failed state to prevent redundant API calls.
-    if (kv) {
-      try {
-        await kv.put(pendingCacheKey, "not_confirmed", { expirationTtl: 300 });
-      } catch (err) {
-        log.warn("[verifyTxidPayment] KV pending cache write failed", { error: String(err), txid: fullTxid });
-      }
-    }
+    await putPending("not_confirmed");
     return {
       success: false,
-      error: `Transaction status is "${txData.tx_status}", expected "success"`,
+      error: `Transaction status is "${tx.status}", expected "success"`,
       errorCode: "TX_NOT_CONFIRMED",
     };
   }
@@ -806,22 +780,21 @@ export async function verifyTxidPayment(
   // writes after its events are loaded (below), so the entry carries them.
   const sbtcContract = SBTC_CONTRACTS[network];
   const expectedContractId = `${sbtcContract.address}.${sbtcContract.name}`;
-  const isRouted =
-    txData.tx_type === "contract_call" &&
-    txData.contract_call != null &&
-    txData.contract_call.contract_id !== expectedContractId;
-  const cacheTx = () => {
-    setCachedTransaction(normalizedTxid, txData, kv, log).catch((err) => {
+  const call = tx.contractCall;
+  const isRouted = tx.type === "contract_call" && call != null && call.contractId !== expectedContractId;
+  const cacheTx = (progress: TxEventsProgress) => {
+    const entry: CachedTx = { schema: "hiro-v3", tx, ...progress };
+    setCachedTransaction(normalizedTxid, entry, kv, log).catch((err) => {
       log.warn("verifyTxidPayment.kv_cache_write_failed", {
         error: String(err),
         txid: fullTxid,
       });
     });
   };
-  if (!cachedTx && !isRouted) cacheTx();
+  if (!cached && !isRouted) cacheTx({ events: [], nextCursor: null });
 
   // Require contract call (not a token transfer or other tx type)
-  if (txData.tx_type !== "contract_call" || !txData.contract_call) {
+  if (tx.type !== "contract_call" || !call) {
     return {
       success: false,
       error: "Transaction is not a contract call",
@@ -833,40 +806,37 @@ export async function verifyTxidPayment(
   // A call to another contract is accepted when it forwards to the sBTC
   // transfer (e.g. a gasless transfer): the payment is then read from the sBTC
   // FT events, which the calling contract cannot forge, not from its args.
-  if (txData.contract_call.contract_id !== expectedContractId) {
-    // A payment late in a long transaction sits past Hiro's first page. Paging
-    // stops at the first payment the checks below accept; a refusal is only
-    // issued once every page is read (or `EVENTS_TRUNCATED`).
-    const payerStxAddress = txData.sender_address;
-    const paymentFound = (evs: NonNullable<StacksTxData["events"]>) =>
+  if (isRouted) {
+    // A payment late in a long transaction sits past the first events page.
+    // Paging stops at the first payment the checks below accept; a refusal is
+    // only issued once every page is read (or `EVENTS_TRUNCATED`).
+    const payerStxAddress = tx.sender;
+    const paymentFound = (evs: TxEvent[]) =>
       sbtcTransfersFromPayer(evs, expectedContractId, payerStxAddress).some(
-        (ev) =>
-          ev.recipient === recipientStxAddress && ev.amount >= INBOX_PRICE_SATS
+        (ev) => ev.recipient === recipientStxAddress && ev.amount >= INBOX_PRICE_SATS
       );
     const events = await boundTxEventsGap(
-      await loadTxEventsUntil(txData, txUrl, fetchTxPage, paymentFound),
+      await loadTxEvents({ first: client, rest: pageClient }, tx, paymentFound, cached ?? undefined),
       normalizedTxid,
       kv
     );
     // Cache only a load that will not change on retry, and only when the
     // entry is new or gained events: a failed page must not rewrite it.
     const settled = events.state !== "unreachable" && events.state !== "incomplete";
-    if (settled && (!cachedTx || events.pages > 0)) cacheTx();
+    if (settled && (!cached || events.pages > 0)) cacheTx(events);
     if (events.state === "unreachable") {
-      if (events.response?.status === 429) return rateLimitedResult(events.response);
-      return {
-        success: false,
-        error: "Could not read the transaction events",
-        errorCode: "API_ERROR",
-        retryAfterSeconds: DEFAULT_RETRY_AFTER_SECONDS,
-      };
+      log.warn("[verifyTxidPayment] could not read the transaction events", {
+        txid: fullTxid,
+        failure: events.failure,
+      });
+      return hiroFailureResult(events.failure);
     }
     if (events.state === "truncated" || events.state === "incomplete") {
       // The payment may be on-chain: never tell the sender to pay again.
       const why =
         events.state === "truncated"
-          ? `Transaction has ${txData.event_count} events and the payment is not in the first ${TX_EVENT_MAX}`
-          : "The Stacks API did not return all of the transaction's events";
+          ? `Transaction has ${tx.eventCount} events and the payment is not in the first ${TX_EVENT_MAX}`
+          : events.detail;
       return {
         success: false,
         error: `${why}, so it cannot be verified automatically.`,
@@ -874,11 +844,11 @@ export async function verifyTxidPayment(
       };
     }
 
-    const fromPayer = sbtcTransfersFromPayer(txData.events, expectedContractId, payerStxAddress);
+    const fromPayer = sbtcTransfersFromPayer(events.events, expectedContractId, payerStxAddress);
     if (fromPayer.length === 0) {
       return {
         success: false,
-        error: `Transaction is not an sBTC transfer (contract: ${txData.contract_call.contract_id})`,
+        error: `Transaction is not an sBTC transfer (contract: ${call.contractId})`,
         errorCode: "NOT_SBTC_TRANSFER",
       };
     }
@@ -914,26 +884,17 @@ export async function verifyTxidPayment(
     };
   }
 
-  if (txData.contract_call.function_name !== "transfer") {
+  if (call.functionName !== "transfer") {
     return {
       success: false,
-      error: `Unexpected function: ${txData.contract_call.function_name}`,
+      error: `Unexpected function: ${call.functionName}`,
       errorCode: "NOT_SBTC_TRANSFER",
     };
   }
 
   // Parse SIP-010 transfer args: (amount uint, sender principal, recipient principal, memo (optional buff))
-  const args = txData.contract_call.function_args;
-  if (!args || args.length < 3) {
-    return {
-      success: false,
-      error: "Cannot parse transfer arguments",
-      errorCode: "INVALID_TX_ARGS",
-    };
-  }
-
-  const amountArg = args.find((a) => a.name === "amount");
-  const recipientArg = args.find((a) => a.name === "recipient");
+  const amountArg = call.args.find((a) => a.name === "amount");
+  const recipientArg = call.args.find((a) => a.name === "recipient");
 
   if (!amountArg || !recipientArg) {
     return {
@@ -943,16 +904,14 @@ export async function verifyTxidPayment(
     };
   }
 
-  // Parse Clarity uint repr (e.g., "u100")
-  const amountMatch = amountArg.repr.match(/^u(\d+)$/);
-  if (!amountMatch) {
+  const transferAmount = uintArg(amountArg.repr);
+  if (transferAmount === null) {
     return {
       success: false,
       error: `Cannot parse amount: ${amountArg.repr}`,
       errorCode: "INVALID_TX_ARGS",
     };
   }
-  const transferAmount = parseInt(amountMatch[1], 10);
 
   if (transferAmount < INBOX_PRICE_SATS) {
     return {
@@ -972,7 +931,7 @@ export async function verifyTxidPayment(
     };
   }
 
-  const payerStxAddress = txData.sender_address;
+  const payerStxAddress = tx.sender;
 
   log.info("Txid payment verified", {
     txid: fullTxid,

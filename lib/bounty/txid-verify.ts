@@ -23,17 +23,15 @@
 import type { BountyRecord } from "./types";
 import { MEMO_PREFIX, SBTC_CONTRACTS, SBTC_CONTRACT_MAINNET } from "./constants";
 import { STACKS_API_BASE, STACKS_API_TESTNET_BASE } from "@/lib/identity/constants";
-import { buildHiroHeaders, retryAfterSeconds, stacksApiFetch } from "@/lib/stacks-api-fetch";
+import { buildHiroHeaders, stacksApiFetch } from "@/lib/stacks-api-fetch";
+import { fetchStacksTx, type FunctionArg, type HiroClient, type HiroFailure } from "@/lib/hiro/transactions";
 import {
   TX_EVENT_MAX,
   TX_EVENT_PAGE_FETCH_CONFIG,
   boundTxEventsGap,
-  isFinalHiroRejection,
-  loadTxEventsUntil,
-  readFtTransfer,
-  txEventsQuery,
-  type HiroFtEvent,
-} from "@/lib/stacks-tx-events";
+  loadTxEvents,
+  type TxEvent,
+} from "@/lib/hiro/tx-events";
 import type { Logger } from "@/lib/logging";
 import {
   ClarityType,
@@ -114,14 +112,27 @@ export type TxidVerifyResult =
       linked?: boolean;
     };
 
-/** Hiro answered 429 after `stacksApiFetch` used up its retries: retryable, not a verdict. */
-function rateLimitedResult(response: Response): TxidVerifyResult {
-  return {
-    ok: false,
-    code: "RATE_LIMITED",
-    message: "Hiro rate limit reached. Retry after a short delay.",
-    retryAfterSeconds: retryAfterSeconds(response),
-  };
+/** The answer to a Hiro read that failed. Only `not_found` and `rejected` judge the txid. */
+function hiroFailureResult(failure: HiroFailure, txid: string): Extract<TxidVerifyResult, { ok: false }> {
+  switch (failure.kind) {
+    case "not_found":
+      return { ok: false, code: "TX_NOT_FOUND", message: `Transaction ${txid} not found on Stacks.` };
+    case "rejected":
+      return {
+        ok: false,
+        code: "TX_NOT_FOUND",
+        message: `Hiro rejected txid ${txid} (HTTP ${failure.status}). Check it is the 64-hex-character txid of the payout.`,
+      };
+    case "rate_limited":
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message: "Hiro rate limit reached. Retry after a short delay.",
+        retryAfterSeconds: failure.retryAfterSeconds,
+      };
+    case "unavailable":
+      return { ok: false, code: "HIRO_UNREACHABLE", message: `${failure.detail}.` };
+  }
 }
 
 /**
@@ -201,63 +212,21 @@ export async function verifyPayoutTxid(params: {
     params.fetchFn ??
     ((url, init) => stacksApiFetch(url, init, { ...TX_EVENT_PAGE_FETCH_CONFIG, logger }));
 
-  // Pass the txid to Hiro as-is — Hiro accepts both 0x-prefixed and bare hex.
-  const txUrl = `${apiBase}/extended/v1/tx/${encodeURIComponent(params.txid)}`;
   const jsonInit: RequestInit = {
     headers: { accept: "application/json", ...buildHiroHeaders(params.hiroApiKey) },
   };
-  const fetchJson = (url: string) => fetchFn(url, jsonInit);
-  let res: Response;
-  try {
-    res = await fetchJson(`${txUrl}${txEventsQuery(0)}`);
-  } catch {
-    return { ok: false, code: "HIRO_UNREACHABLE", message: "Could not reach Hiro." };
-  }
+  const client: HiroClient = { apiBase, fetch: (url) => fetchFn(url, jsonInit) };
+  const pageClient: HiroClient = { apiBase, fetch: (url) => pageFetchFn(url, jsonInit) };
 
-  if (res.status === 404) {
-    return {
-      ok: false,
-      code: "TX_NOT_FOUND",
-      message: `Transaction ${params.txid} not found on Stacks.`,
-    };
-  }
-  if (res.status === 429) return rateLimitedResult(res);
-  if (isFinalHiroRejection(res.status)) {
-    // Hiro refusing this txid (e.g. 400 for one that is not hex). Final:
-    // retrying the same txid gets the same answer.
-    return {
-      ok: false,
-      code: "TX_NOT_FOUND",
-      message: `Hiro rejected txid ${params.txid} (HTTP ${res.status}). Check it is the 64-hex-character txid of the payout.`,
-    };
-  }
-  if (!res.ok) {
-    // 401, 403, 408, 5xx...: about the path to Hiro, not the txid. Retryable.
-    return {
-      ok: false,
-      code: "HIRO_UNREACHABLE",
-      message: `Hiro returned ${res.status}.`,
-    };
-  }
+  const read = await fetchStacksTx(client, params.txid);
+  if (!read.ok) return hiroFailureResult(read.failure, params.txid);
+  const tx = read.value;
 
-  let tx: HiroTxResponse;
-  try {
-    tx = (await res.json()) as HiroTxResponse;
-  } catch {
-    return { ok: false, code: "HIRO_UNREACHABLE", message: "Could not parse Hiro response." };
-  }
-
-  // (2) Anchored confirmation. The poster's contract is to submit a confirmed
-  // txid — if it isn't yet, we reject and they retry on their side.
-  if (tx.is_unanchored) {
-    return {
-      ok: false,
-      code: "TX_NOT_CONFIRMED",
-      message: "Transaction is not yet anchored. Wait for confirmation, then resubmit.",
-    };
-  }
-  if (tx.tx_status !== "success") {
-    if (tx.tx_status === "pending") {
+  // (2) Confirmation. Hiro's v3 API returns only canonical data, so a tx that
+  // is not pending is in a block. The poster's contract is to submit a
+  // confirmed txid: if it is not yet, we reject and they retry on their side.
+  if (tx.status !== "success") {
+    if (tx.status === "pending") {
       return {
         ok: false,
         code: "TX_NOT_CONFIRMED",
@@ -267,42 +236,43 @@ export async function verifyPayoutTxid(params: {
     return {
       ok: false,
       code: "TX_FAILED",
-      message: `Transaction has status "${tx.tx_status}".`,
+      message: `Transaction has status "${tx.status}".`,
     };
   }
 
   // (3) Right contract + function. A call to another contract is accepted as
   // a routed payout (a contract that forwards to `sbtc-token.transfer`, e.g. a
   // gasless transfer) and is verified from the events alone, below.
-  if (tx.tx_type !== "contract_call" || !tx.contract_call) {
+  if (tx.type !== "contract_call" || !tx.contractCall) {
     return {
       ok: false,
       code: "WRONG_CONTRACT",
       message: "Transaction is not a contract call.",
     };
   }
-  const isDirect = tx.contract_call.contract_id === sbtcContractId;
-  if (isDirect && tx.contract_call.function_name !== "transfer") {
+  const call = tx.contractCall;
+  const isDirect = call.contractId === sbtcContractId;
+  if (isDirect && call.functionName !== "transfer") {
     return {
       ok: false,
       code: "WRONG_FUNCTION",
-      message: `Expected function "transfer", got "${tx.contract_call.function_name}".`,
+      message: `Expected function "transfer", got "${call.functionName}".`,
     };
   }
 
   // Checks that need no events come first: a wrong-sender or stale tx must not
   // cost a page fetch.
-  // (4) Sender. Trust both top-level `sender_address` AND the second
+  // (4) Sender. Trust both the tx sender AND the second
   // function_arg (`sender` principal in SIP-010 transfer): they must agree.
-  if (tx.sender_address !== params.bounty.posterStxAddress) {
+  if (tx.sender !== params.bounty.posterStxAddress) {
     return {
       ok: false,
       code: "WRONG_SENDER",
-      message: `Tx sender ${tx.sender_address} does not match bounty poster ${params.bounty.posterStxAddress}.`,
+      message: `Tx sender ${tx.sender} does not match bounty poster ${params.bounty.posterStxAddress}.`,
     };
   }
   if (isDirect) {
-    const senderArg = readPrincipalArg(tx.contract_call.function_args, "sender");
+    const senderArg = readPrincipalArg(call.args, "sender");
     if (senderArg && senderArg !== params.bounty.posterStxAddress) {
       return {
         ok: false,
@@ -313,7 +283,7 @@ export async function verifyPayoutTxid(params: {
 
     // (5) Recipient must be one of the members still owed a share. A direct
     // transfer has one recipient, so it pays exactly one member.
-    const recipientArg = readPrincipalArg(tx.contract_call.function_args, "recipient");
+    const recipientArg = readPrincipalArg(call.args, "recipient");
     if (!recipientArg) {
       return {
         ok: false,
@@ -330,15 +300,17 @@ export async function verifyPayoutTxid(params: {
     }
   }
 
-  // (8) Tx time > acceptedAt - 60s skew. Prefer `block_time_iso` (Stacks
-  // block time — when the tx actually landed in a Stacks block) over
-  // `burn_block_time_iso` (Bitcoin anchor block time — can lag by 30+ min).
-  // Using the burn block time falsely rejects payouts whose sBTC transfer
-  // landed after `acceptedAt` but were anchored to an older Bitcoin block.
-  const blockTimeIso = tx.block_time_iso ?? tx.burn_block_time_iso ?? now.toISOString();
-  const blockTimeMs = Date.parse(blockTimeIso);
+  // (8) Tx time > acceptedAt - 60s skew. `blockTimeIso` is the Stacks block
+  // time (when the tx landed), not the Bitcoin anchor block time, which can
+  // lag by 30+ min and would falsely reject a payout made after `acceptedAt`.
+  // A confirmed tx always has one (`fetchStacksTx` fails without it).
+  const blockTimeIso = tx.blockTimeIso;
+  const blockTimeMs = blockTimeIso ? Date.parse(blockTimeIso) : NaN;
+  if (!blockTimeIso || Number.isNaN(blockTimeMs)) {
+    return { ok: false, code: "HIRO_UNREACHABLE", message: `Hiro returned no usable block time for ${tx.txid}.` };
+  }
   const acceptedMs = params.bounty.acceptedAt ? Date.parse(params.bounty.acceptedAt) : 0;
-  if (!Number.isNaN(blockTimeMs) && blockTimeMs + 60_000 < acceptedMs) {
+  if (blockTimeMs + 60_000 < acceptedMs) {
     return {
       ok: false,
       code: "TX_TOO_OLD",
@@ -350,7 +322,7 @@ export async function verifyPayoutTxid(params: {
   // a verified payout in the loaded events; a refusal is only issued once
   // every page is read (a missing page might hold the payout).
   const expected = buildExpectedMemo(params.bounty.id);
-  const directMemoMatches = isDirect && memosMatch(readMemoArg(tx.contract_call.function_args), expected.hex);
+  const directMemoMatches = isDirect && memosMatch(readMemoArg(call.args), expected.hex);
   // A direct transfer's memo is an arg: a wrong one is known without the events.
   if (isDirect && !directMemoMatches) {
     return {
@@ -366,7 +338,7 @@ export async function verifyPayoutTxid(params: {
   // read from the print `sbtc-token.transfer` emits right after its FT
   // transfer. Only that contract can emit a print under its own id, and
   // requiring the next event index binds the memo to this very transfer.
-  const matchPayouts = (evs: HiroTxEvent[]) => {
+  const matchPayouts = (evs: TxEvent[]) => {
     const matched: { btcAddress: string; stxAddress: string; eventIndex: number | null; amount: number }[] = [];
     for (const ev of findSbtcTransferEvents(evs, sbtcContractId)) {
       const r = byStx.get(ev.recipient);
@@ -382,7 +354,7 @@ export async function verifyPayoutTxid(params: {
   // Any sign in the loaded events that this tx is a payout of this bounty,
   // short of a full match: used to decide whether a tx that cannot be read to
   // the end may hold back the payment hints (#1165).
-  const linkedTo = (evs: HiroTxEvent[]) =>
+  const linkedTo = (evs: TxEvent[]) =>
     isDirect ||
     findSbtcTransferEvents(evs, sbtcContractId).some(
       (ev) =>
@@ -392,28 +364,24 @@ export async function verifyPayoutTxid(params: {
     );
   const wanted = isDirect ? 1 : params.recipients.length;
   const events = await boundTxEventsGap(
-    await loadTxEventsUntil(
-      tx,
-      txUrl,
-      (url) => pageFetchFn(url, jsonInit),
-      (evs) => matchPayouts(evs).length >= wanted
-    ),
-    tx.tx_id ?? params.txid,
+    await loadTxEvents({ first: client, rest: pageClient }, tx, (evs) => matchPayouts(evs).length >= wanted),
+    tx.txid,
     params.kv,
     now.getTime()
   );
+  const loaded = events.events;
   if (events.state === "unreachable") {
     // Payouts already proven on the pages that did load are on-chain fact:
     // record them now (a team keeps paging for the members not yet found,
     // and a later page failing must not hold the found ones back). Only when
     // nothing is proven yet is the failure a retryable "try again".
-    const proven = matchPayouts(tx.events ?? []);
+    const proven = matchPayouts(loaded);
+    const retryAfter =
+      events.failure.kind === "rate_limited" ? events.failure.retryAfterSeconds : undefined;
     if (proven.length > 0) {
-      const retryAfter =
-        events.response?.status === 429 ? retryAfterSeconds(events.response) : undefined;
       return {
         ok: true,
-        canonicalTxid: tx.tx_id,
+        canonicalTxid: tx.txid,
         blockTimeIso,
         matched: proven,
         underpaid: [],
@@ -421,18 +389,11 @@ export async function verifyPayoutTxid(params: {
         ...(retryAfter !== undefined && { retryAfterSeconds: retryAfter }),
       };
     }
-    const unreadFields = { eventsUnread: true as const, linked: linkedTo(tx.events ?? []) };
-    if (events.response?.status === 429) return { ...rateLimitedResult(events.response), ...unreadFields };
-    return {
-      ok: false,
-      code: "HIRO_UNREACHABLE",
-      message: "Could not read the transaction events.",
-      ...unreadFields,
-    };
+    return { ...hiroFailureResult(events.failure, params.txid), eventsUnread: true, linked: linkedTo(loaded) };
   }
 
-  const matched = matchPayouts(tx.events ?? []);
-  const sbtcTransfers = findSbtcTransferEvents(tx.events, sbtcContractId);
+  const matched = matchPayouts(loaded);
+  const sbtcTransfers = findSbtcTransferEvents(loaded, sbtcContractId);
   const underpaid = params.recipients
     .filter((r) => !matched.some((m) => m.stxAddress === r.stxAddress))
     .flatMap((r) => {
@@ -443,7 +404,7 @@ export async function verifyPayoutTxid(params: {
         (ev) =>
           ev.sender === params.bounty.posterStxAddress &&
           ev.recipient === r.stxAddress &&
-          (isDirect || memosMatch(readSbtcMemoPrint(tx.events, sbtcContractId, ev.eventIndex), expected.hex))
+          (isDirect || memosMatch(readSbtcMemoPrint(loaded, sbtcContractId, ev.eventIndex), expected.hex))
       );
       if (sent.length === 0) return [];
       const amount = Math.max(...sent.map((ev) => ev.amount));
@@ -456,7 +417,7 @@ export async function verifyPayoutTxid(params: {
     const partial = events.state === "truncated" || events.state === "incomplete";
     return {
       ok: true,
-      canonicalTxid: tx.tx_id,
+      canonicalTxid: tx.txid,
       blockTimeIso,
       matched,
       underpaid,
@@ -468,12 +429,14 @@ export async function verifyPayoutTxid(params: {
     return {
       ok: false,
       code: "EVENTS_TRUNCATED",
-      message: unverifiableMessage(tx.event_count, events.state),
+      message: unverifiableMessage(
+        events.state === "truncated" ? `The transaction has ${tx.eventCount} events and the payout is not in the first ${TX_EVENT_MAX}` : events.detail
+      ),
       eventsUnread: true,
       // Only a read that got through the first TX_EVENT_MAX events can say a
       // tx is unrelated. An incomplete one (Hiro would not serve a later
       // page) may have read too little to judge, so it counts as linked.
-      linked: events.state === "incomplete" || linkedTo(tx.events ?? []),
+      linked: events.state === "incomplete" || linkedTo(loaded),
     };
   }
 
@@ -487,7 +450,7 @@ export async function verifyPayoutTxid(params: {
       code: "WRONG_CONTRACT",
       message: isDirect
         ? "No matching sBTC FT transfer event in the transaction."
-        : `Expected sBTC contract ${sbtcContractId}, got ${tx.contract_call.contract_id}, and the transaction moved no sBTC.`,
+        : `Expected sBTC contract ${sbtcContractId}, got ${call.contractId}, and the transaction moved no sBTC.`,
     };
   }
   const toMembers = sbtcTransfers.filter(
@@ -523,54 +486,12 @@ export async function verifyPayoutTxid(params: {
  * `EVENTS_TRUNCATED` message. The payout may well be on-chain, so the poster is
  * told NOT to pay again: a second transfer would pay the winner twice.
  */
-function unverifiableMessage(eventCount: number | undefined, state: "truncated" | "incomplete"): string {
-  const why =
-    state === "truncated"
-      ? `The transaction has ${eventCount} events and the payout is not in the first ${TX_EVENT_MAX}`
-      : "Hiro did not return all of the transaction's events";
+function unverifiableMessage(why: string): string {
   return (
     `${why}, so it cannot be verified automatically. Do not pay the winner again: ` +
     "report the txid at https://github.com/aibtcdev/landing-page/issues so it can be checked by hand. " +
     "Send future payouts as a direct sbtc-token transfer."
   );
-}
-
-// ---------------------------------------------------------------------------
-// Hiro response shape (narrow — only fields we read)
-// ---------------------------------------------------------------------------
-
-interface HiroFunctionArg {
-  hex?: string;
-  repr?: string;
-  name?: string;
-  type?: string;
-}
-
-/** FT fields in either shape (see `readFtTransfer`), plus the print log. */
-interface HiroTxEvent extends HiroFtEvent {
-  event_index?: number;
-  contract_log?: {
-    contract_id?: string;
-    topic?: string;
-    value?: { hex?: string };
-  };
-}
-
-interface HiroTxResponse {
-  tx_id: string;
-  tx_status: "success" | "pending" | "abort_by_response" | "abort_by_post_condition" | string;
-  tx_type: "contract_call" | string;
-  sender_address: string;
-  is_unanchored: boolean;
-  event_count?: number;
-  block_time_iso?: string;
-  burn_block_time_iso?: string;
-  contract_call?: {
-    contract_id: string;
-    function_name: string;
-    function_args: HiroFunctionArg[];
-  };
-  events?: HiroTxEvent[];
 }
 
 // ---------------------------------------------------------------------------
@@ -582,18 +503,17 @@ interface HiroTxResponse {
 // guesswork that the earlier implementation used — no presentation-string
 // fallbacks, no substring matching on memos.
 
-function decodeArg(arg: HiroFunctionArg | undefined): ClarityValue | null {
-  if (!arg?.hex) return null;
+function decodeHex(hex: string | undefined): ClarityValue | null {
+  if (!hex) return null;
   try {
-    return deserializeCV(arg.hex);
+    return deserializeCV(hex);
   } catch {
     return null;
   }
 }
 
-function readPrincipalArg(args: HiroFunctionArg[] | undefined, name: string): string | null {
-  if (!args) return null;
-  const cv = decodeArg(args.find((a) => a.name === name));
+function readPrincipalArg(args: FunctionArg[], name: string): string | null {
+  const cv = decodeHex(args.find((a) => a.name === name)?.hex);
   if (!cv) return null;
   if (cv.type === ClarityType.PrincipalStandard || cv.type === ClarityType.PrincipalContract) {
     return cv.value;
@@ -601,9 +521,8 @@ function readPrincipalArg(args: HiroFunctionArg[] | undefined, name: string): st
   return null;
 }
 
-function readMemoArg(args: HiroFunctionArg[] | undefined): string | null {
-  if (!args) return null;
-  const cv = decodeArg(args.find((a) => a.name === "memo"));
+function readMemoArg(args: FunctionArg[]): string | null {
+  const cv = decodeHex(args.find((a) => a.name === "memo")?.hex);
   if (!cv) return null;
   if (cv.type !== ClarityType.OptionalSome) return null;
   const inner = cv.value;
@@ -616,18 +535,10 @@ function readMemoArg(args: HiroFunctionArg[] | undefined): string | null {
  * The contract prints the unwrapped memo buffer as the event right after its
  * `ft-transfer?`, so anything else at that index is not this transfer's memo.
  */
-function readSbtcMemoPrint(
-  events: HiroTxEvent[] | undefined,
-  sbtcContractId: string,
-  ftEventIndex: number | null
-): string | null {
-  if (!events || ftEventIndex == null) return null;
-  const ev = events.find((e) => e.event_index === ftEventIndex + 1);
-  if (ev?.event_type !== "smart_contract_log") return null;
-  if (ev.contract_log?.contract_id !== sbtcContractId || ev.contract_log.topic !== "print") {
-    return null;
-  }
-  const cv = decodeArg(ev.contract_log.value);
+function readSbtcMemoPrint(events: TxEvent[], sbtcContractId: string, ftEventIndex: number): string | null {
+  const ev = events.find((e) => e.index === ftEventIndex + 1);
+  if (ev?.kind !== "print" || ev.contractId !== sbtcContractId) return null;
+  const cv = decodeHex(ev.hex);
   if (!cv || cv.type !== ClarityType.Buffer) return null;
   return cv.value.toLowerCase().replace(/^0x/, "");
 }
@@ -640,18 +551,15 @@ function memosMatch(actualHex: string | null, expectedHex: string): boolean {
 }
 
 function findSbtcTransferEvents(
-  events: HiroTxEvent[] | undefined,
+  events: TxEvent[],
   expectedAssetId: string
-): { eventIndex: number | null; sender: string; recipient: string; amount: number }[] {
-  const found = [];
-  for (const ev of events ?? []) {
-    const transfer = readFtTransfer(ev);
-    // sBTC asset_id looks like `${sbtcContractId}::sbtc-token` — anchor on `::`
-    // so we don't accidentally match a sibling like `sbtc-token-extended`.
-    if (transfer && transfer.assetId.startsWith(`${expectedAssetId}::`)) {
-      const { sender, recipient, amount } = transfer;
-      found.push({ eventIndex: ev.event_index ?? null, sender, recipient, amount });
-    }
-  }
-  return found;
+): { eventIndex: number; sender: string; recipient: string; amount: number }[] {
+  // The sBTC asset id is `${sbtcContractId}::sbtc-token`: anchor on `::` so a
+  // sibling like `sbtc-token-extended` does not match. Every sBTC amount fits
+  // a JS number exactly (21M BTC is 2.1e15 sats, under 2^53).
+  return events.flatMap((ev) =>
+    ev.kind === "ft_transfer" && ev.assetId.startsWith(`${expectedAssetId}::`)
+      ? [{ eventIndex: ev.index, sender: ev.sender, recipient: ev.recipient, amount: Number(ev.amount) }]
+      : []
+  );
 }
