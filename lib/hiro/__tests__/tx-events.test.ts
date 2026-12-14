@@ -21,14 +21,26 @@ function setup(events: V3Event[], opts: { pageSize?: number; eventsPage?: (offse
   const fetchFn = fakeHiro({ tx: v3Tx({ tx_id: TXID }), events, ...opts });
   const client: HiroClient = { apiBase: API, fetch: (url) => fetchFn(url) };
   const tx = { txid: TXID, eventCount: events.length };
-  return { fetchFn, load: (found: (e: unknown[]) => boolean = () => false) => loadTxEvents(client, tx, found) };
+  return {
+    fetchFn,
+    load: (found: (e: unknown[]) => boolean = () => false) => loadTxEvents({ first: client, rest: client }, tx, found),
+  };
 }
 
 describe("parseTxEvent", () => {
   it("reads an FT transfer and a print", () => {
     expect(parseTxEvent(v3FtTransfer(0, "SPA", "SPB", 5))).toEqual({
-      index: 0, kind: "ft_transfer", assetId: expect.stringContaining("::sbtc-token"), sender: "SPA", recipient: "SPB", amount: 5,
+      index: 0, kind: "ft_transfer", assetId: expect.stringContaining("::sbtc-token"), sender: "SPA", recipient: "SPB", amount: "5",
     });
+  });
+
+  it("keeps an amount too large for a JS number exactly, as digits", () => {
+    const big = {
+      event_index: 0,
+      type: "ft_asset",
+      ft_asset: { type: "transfer", asset_identifier: "SP1.token::t", sender: "SPA", recipient: "SPB", amount: "5000000000000000000000" },
+    };
+    expect(parseTxEvent(big)).toMatchObject({ kind: "ft_transfer", amount: "5000000000000000000000" });
     expect(parseTxEvent(v3Print(1, "SP1.c", "0x0200"))).toEqual({ index: 1, kind: "print", contractId: "SP1.c", hex: "0x0200" });
   });
 
@@ -76,10 +88,19 @@ describe("loadTxEvents", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  it("sends this call's first page through `first` and the rest through `rest`", async () => {
+    const fetchFn = fakeHiro({ tx: v3Tx(), events: stxEvents(250) });
+    const seen: string[] = [];
+    const via = (name: string): HiroClient => ({ apiBase: API, fetch: (u) => (seen.push(name), fetchFn(u)) });
+    await loadTxEvents({ first: via("first"), rest: via("rest") }, { txid: TXID, eventCount: 250 }, () => false);
+    expect(seen).toEqual(["first", "rest", "rest"]);
+  });
+
   it("resumes from saved progress", async () => {
     const fetchFn = fakeHiro({ tx: v3Tx(), events: stxEvents(150) });
-    const first = await loadTxEvents({ apiBase: API, fetch: (u) => fetchFn(u) }, { txid: TXID, eventCount: 150 }, (e) => e.length >= 100);
-    const rest = await loadTxEvents({ apiBase: API, fetch: (u) => fetchFn(u) }, { txid: TXID, eventCount: 150 }, () => false, first);
+    const c: HiroClient = { apiBase: API, fetch: (u) => fetchFn(u) };
+    const first = await loadTxEvents({ first: c, rest: c }, { txid: TXID, eventCount: 150 }, (e) => e.length >= 100);
+    const rest = await loadTxEvents({ first: c, rest: c }, { txid: TXID, eventCount: 150 }, () => false, first);
     expect(rest).toMatchObject({ state: "complete", loadedOffsets: [100] });
     expect(rest.events).toHaveLength(150);
   });
@@ -102,6 +123,7 @@ describe("loadTxEvents", () => {
   it.each([
     ["404", () => json({}, 404)],
     ["400 Transaction not found (index behind)", () => json({ message: "Transaction not found" }, 400)],
+    ["422", () => json({}, 422)],
     ["an empty page", () => json({ results: [], cursor: { next: null } })],
   ])("marks %s as a gap at its offset", async (_name, page) => {
     const r = await setup(stxEvents(150), { eventsPage: (o) => (o === 100 ? page() : undefined) }).load();
@@ -115,7 +137,7 @@ describe("loadTxEvents", () => {
     expect(r).toMatchObject({ state: "unreachable", gapOffset: 100 });
   });
 
-  it.each([401, 403, 408, 410, 422, 503])("keeps a page %i retryable and not a gap", async (status) => {
+  it.each([401, 403, 408, 410, 503])("keeps a page %i retryable and not a gap", async (status) => {
     const r = await setup(stxEvents(150), { eventsPage: (o) => (o === 100 ? json({}, status) : undefined) }).load();
     expect(r.state).toBe("unreachable");
     expect(r).not.toHaveProperty("gapOffset");

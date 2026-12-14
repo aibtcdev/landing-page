@@ -121,7 +121,7 @@ describe("verifyTxidPayment", () => {
       eventCount: 2,
       contractCall: { contractId: WRAPPER, functionName: "transfer-stacks-to-stacks", args: [] },
     };
-    const firstEvent: TxEvent = { index: 0, kind: "ft_transfer", assetId: `${SBTC}::sbtc-token`, sender: PAYER, recipient: WRAPPER, amount: 10 };
+    const firstEvent: TxEvent = { index: 0, kind: "ft_transfer", assetId: `${SBTC}::sbtc-token`, sender: PAYER, recipient: WRAPPER, amount: "10" };
     await kv.put(
       `cache:tx:${TXID}`,
       JSON.stringify({ schema: "hiro-v3", tx: cachedTx, events: [firstEvent], nextCursor: "1" })
@@ -421,7 +421,7 @@ describe("verifyTxidPayment: a gap that never heals still ends (#1146 follow-up)
     return verifyTxidPayment(TXID, RECIPIENT, "mainnet", undefined, kv);
   };
 
-  it.each([200, 400, 404])(
+  it.each([200, 400, 404, 422])(
     "keeps a gap (later page %i) retryable for 15 minutes, then returns EVENTS_TRUNCATED",
     async (status) => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -434,7 +434,7 @@ describe("verifyTxidPayment: a gap that never heals still ends (#1146 follow-up)
     }
   );
 
-  it.each([403, 422])("never turns a later-page %i final", async (status) => {
+  it.each([403, 503])("never turns a later-page %i final", async (status) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const kv = createMockKV();
     expect(await verifyAt(status, kv, "2026-05-16T00:00:00Z")).toMatchObject({ errorCode: "API_ERROR" });

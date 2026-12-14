@@ -632,13 +632,16 @@ export async function verifyInboxPayment(
   };
 }
 
-/** sBTC FT transfers the payer sent, in event order. */
+/**
+ * sBTC FT transfers the payer sent, in event order. Every sBTC amount fits a
+ * JS number exactly (21M BTC is 2.1e15 sats, under 2^53).
+ */
 function sbtcTransfersFromPayer(events: TxEvent[], sbtcContractId: string, payerStxAddress: string) {
   return events.flatMap((ev) =>
     ev.kind === "ft_transfer" &&
     ev.assetId.startsWith(`${sbtcContractId}::`) &&
     ev.sender === payerStxAddress
-      ? [ev]
+      ? [{ recipient: ev.recipient, amount: Number(ev.amount) }]
       : []
   );
 }
@@ -813,7 +816,7 @@ export async function verifyTxidPayment(
         (ev) => ev.recipient === recipientStxAddress && ev.amount >= INBOX_PRICE_SATS
       );
     const events = await boundTxEventsGap(
-      await loadTxEvents(pageClient, tx, paymentFound, cached ?? undefined),
+      await loadTxEvents({ first: client, rest: pageClient }, tx, paymentFound, cached ?? undefined),
       normalizedTxid,
       kv
     );

@@ -121,6 +121,14 @@ describe("parseStacksTx names the field Hiro left out instead of guessing", () =
     expect(parseStacksTx(body)).toMatchObject({ ok: false, failure: { detail: expect.stringContaining("block.time_iso") } });
   });
 
+  it.each(["dropped_replace_by_fee", "abort_by_response"])(
+    "reads a %s tx with no block or event_count, so it is refused on its status",
+    (status) => {
+      const body = v3Tx({ status, block_time_iso: null }) as Record<string, unknown>;
+      expect(parseStacksTx(body)).toMatchObject({ ok: true, value: { status, blockTimeIso: null, eventCount: 0 } });
+    }
+  );
+
   it("a token transfer has no contract call", () => {
     expect(parseStacksTx({ event_count: 0, ...v3Tx({ type: "token_transfer" }) })).toMatchObject({
       ok: true,

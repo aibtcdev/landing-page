@@ -33,11 +33,11 @@ export interface StacksTx {
   sender: string;
   /**
    * When the tx landed: the Stacks block time (`block.time_iso`), which can be
-   * 30+ minutes after the Bitcoin block it is anchored to. Null only while the
-   * tx is pending.
+   * 30+ minutes after the Bitcoin block it is anchored to. Always set when
+   * `status` is `success`; may be null otherwise.
    */
   blockTimeIso: string | null;
-  /** Events the tx emitted; read them with `loadTxEvents`. 0 while pending. */
+  /** Events the tx emitted; read them with `loadTxEvents`. Always set when `status` is `success`, else 0 if Hiro sent none. */
   eventCount: number;
   contractCall: { contractId: string; functionName: string; args: FunctionArg[] } | null;
 }
@@ -124,13 +124,15 @@ export function parseStacksTx(body: unknown): HiroRead<StacksTx> {
   const sender = isObj(body.sender) ? str(body.sender.address) : undefined;
   if (!sender) return missing("sender.address");
 
+  // A successful tx is what the checks go on to read, so its block time and
+  // event count must be there. Any other status (pending, aborted, dropped,
+  // replaced) is refused on its status alone, whatever else Hiro sends.
   // The Stacks block time only: the Bitcoin block time can lag it by 30+
   // minutes, so standing in for it would misdate the payment.
   const blockTimeIso = (isObj(body.block) ? str(body.block.time_iso) : undefined) ?? null;
-  if (status !== "pending" && blockTimeIso === null) return missing("block.time_iso");
-
-  const eventCount = typeof body.event_count === "number" ? body.event_count : status === "pending" ? 0 : NaN;
-  if (Number.isNaN(eventCount)) return missing("event_count");
+  if (status === "success" && blockTimeIso === null) return missing("block.time_iso");
+  const eventCount = typeof body.event_count === "number" ? body.event_count : null;
+  if (status === "success" && eventCount === null) return missing("event_count");
 
   let contractCall: StacksTx["contractCall"] = null;
   if (type === "contract_call") {
@@ -150,5 +152,8 @@ export function parseStacksTx(body: unknown): HiroRead<StacksTx> {
     contractCall = { contractId, functionName, args };
   }
 
-  return { ok: true, value: { txid, status, type, sender, blockTimeIso, eventCount, contractCall } };
+  return {
+    ok: true,
+    value: { txid, status, type, sender, blockTimeIso, eventCount: eventCount ?? 0, contractCall },
+  };
 }

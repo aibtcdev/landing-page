@@ -39,7 +39,12 @@ export const TX_EVENT_PAGE_FETCH_CONFIG: Pick<
 
 /** A transaction event, reduced to what the payment verifiers read. */
 export type TxEvent =
-  | { index: number; kind: "ft_transfer"; assetId: string; sender: string; recipient: string; amount: number }
+  /**
+   * `amount` is the raw integer amount as decimal digits: other tokens in the
+   * same tx can exceed what a JS number holds exactly, so callers convert only
+   * the asset they check.
+   */
+  | { index: number; kind: "ft_transfer"; assetId: string; sender: string; recipient: string; amount: string }
   /** A `print` from a contract; `hex` is the serialized Clarity value printed. */
   | { index: number; kind: "print"; contractId: string; hex: string }
   /** Anything else: STX / NFT events, FT mints and burns, non-print logs. */
@@ -99,8 +104,8 @@ export function parseTxEvent(raw: unknown): TxEvent | string {
     const assetId = str(ft.asset_identifier);
     const sender = str(ft.sender);
     const recipient = str(ft.recipient);
-    const amount = typeof ft.amount === "string" && /^\d+$/.test(ft.amount) ? Number(ft.amount) : NaN;
-    if (!assetId || !sender || !recipient || !Number.isSafeInteger(amount)) {
+    const amount = typeof ft.amount === "string" && /^\d+$/.test(ft.amount) ? ft.amount : undefined;
+    if (!assetId || !sender || !recipient || !amount) {
       return `FT transfer event ${index} is missing asset_identifier, sender, recipient or amount`;
     }
     return { index, kind: "ft_transfer", assetId, sender, recipient, amount };
@@ -125,7 +130,13 @@ export function parseTxEvent(raw: unknown): TxEvent | string {
  * payment those checks would refuse.
  */
 export async function loadTxEvents(
-  client: HiroClient,
+  /**
+   * `first` sends this call's first page request, `rest` the ones after it.
+   * Production gives `rest` `TX_EVENT_PAGE_FETCH_CONFIG` (fail fast) and
+   * `first` the default retries, since every check that reads events needs
+   * at least one page.
+   */
+  clients: { first: HiroClient; rest: HiroClient },
   tx: Pick<StacksTx, "txid" | "eventCount">,
   found: (events: TxEvent[]) => boolean,
   from: TxEventsProgress = { events: [], nextCursor: null }
@@ -157,6 +168,7 @@ export async function loadTxEvents(
     // would read the first page again.
     if (events.length > 0 && !nextCursor) return gap(`Hiro gave no cursor after event ${events.length}`);
 
+    const client = fetches === 0 ? clients.first : clients.rest;
     fetches++;
     const url =
       `${txUrl(client.apiBase, tx.txid)}/events?limit=${TX_EVENT_PAGE_SIZE}` +
@@ -168,7 +180,9 @@ export async function loadTxEvents(
         // The tx itself was found, so "no events here" means Hiro's events
         // index is behind: a 404, or the 400 "Transaction not found" it gives
         // for a tx it has not indexed (seen for pending txs on 2026-12-14).
-        if (res.status === 404 || res.status === 400) {
+        // A 422 is treated the same, so whatever it means it ends in a
+        // verdict once boundTxEventsGap gives up, instead of retrying forever.
+        if (res.status === 404 || res.status === 400 || res.status === 422) {
           await res.body?.cancel().catch(() => {});
           return gap(`Hiro has no events page at event ${events.length} yet (HTTP ${res.status})`);
         }

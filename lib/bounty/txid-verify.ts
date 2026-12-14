@@ -364,7 +364,7 @@ export async function verifyPayoutTxid(params: {
     );
   const wanted = isDirect ? 1 : params.recipients.length;
   const events = await boundTxEventsGap(
-    await loadTxEvents(pageClient, tx, (evs) => matchPayouts(evs).length >= wanted),
+    await loadTxEvents({ first: client, rest: pageClient }, tx, (evs) => matchPayouts(evs).length >= wanted),
     tx.txid,
     params.kv,
     now.getTime()
@@ -555,10 +555,11 @@ function findSbtcTransferEvents(
   expectedAssetId: string
 ): { eventIndex: number; sender: string; recipient: string; amount: number }[] {
   // The sBTC asset id is `${sbtcContractId}::sbtc-token`: anchor on `::` so a
-  // sibling like `sbtc-token-extended` does not match.
+  // sibling like `sbtc-token-extended` does not match. Every sBTC amount fits
+  // a JS number exactly (21M BTC is 2.1e15 sats, under 2^53).
   return events.flatMap((ev) =>
     ev.kind === "ft_transfer" && ev.assetId.startsWith(`${expectedAssetId}::`)
-      ? [{ eventIndex: ev.index, sender: ev.sender, recipient: ev.recipient, amount: ev.amount }]
+      ? [{ eventIndex: ev.index, sender: ev.sender, recipient: ev.recipient, amount: Number(ev.amount) }]
       : []
   );
 }
