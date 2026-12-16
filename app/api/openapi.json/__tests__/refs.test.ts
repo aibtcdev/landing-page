@@ -3,7 +3,7 @@ import { GET } from "../route";
 
 describe("GET /api/openapi.json", () => {
   it("defines every schema it references under components.schemas", async () => {
-    const spec = await GET().json();
+    const spec = (await GET().json()) as any;
     const refs = new Set(
       [...JSON.stringify(spec).matchAll(/#\/components\/schemas\/([A-Za-z0-9_]+)/g)].map((m) => m[1])
     );

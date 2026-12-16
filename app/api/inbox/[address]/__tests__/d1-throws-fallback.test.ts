@@ -143,7 +143,7 @@ describe("Phase 2.5 Step 3.1 — D1-throws fallback policy", () => {
     const res = await GET(buildRequest(), buildContext());
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({
       error: "transient_d1_unavailable",
       retry_after: 5,
@@ -162,7 +162,7 @@ describe("Phase 2.5 Step 3.1 — D1-throws fallback policy", () => {
     const res = await GET(buildRequest(), buildContext());
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(res.headers.get("Retry-After")).toBe("5");
   });

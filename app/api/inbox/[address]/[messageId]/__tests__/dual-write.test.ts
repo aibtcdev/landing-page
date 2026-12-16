@@ -252,7 +252,7 @@ describe("PATCH /api/inbox/[address]/[messageId] — D1 sole-source-of-truth (Ph
     // D1 failure must propagate — caller retries rather than getting a phantom 200
     expect(resp.status).toBe(503);
     expect(resp.headers.get("Retry-After")).toBe("5");
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
   });
@@ -281,7 +281,7 @@ describe("PATCH /api/inbox/[address]/[messageId] — D1 sole-source-of-truth (Ph
 
     // D1 is now required for auth read — no DB → 503 transient unavailable
     expect(resp.status).toBe(503);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(resp.headers.get("Retry-After")).toBe("5");

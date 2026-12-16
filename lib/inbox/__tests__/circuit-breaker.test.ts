@@ -111,7 +111,7 @@ describe("recordRelayFailure", () => {
     const [request, response] = (cache.put as ReturnType<typeof vi.fn>).mock.calls[0];
     expect((request as Request).url).toBe(CIRCUIT_OPEN_CACHE_URL);
     // The response is JSON with an openedAt timestamp.
-    const body = await (response as Response).json();
+    const body = (await (response as Response).json()) as any;
     expect(typeof body.openedAt).toBe("string");
   });
 
