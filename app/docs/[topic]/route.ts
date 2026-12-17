@@ -985,6 +985,17 @@ invite and never blocks you from entering. To revise your work after submitting,
 content behind your original \`contentUrl\` — the poster sees the latest
 state when judging. Submissions cannot be edited or withdrawn.
 
+**Use a \`contentUrl\` that will still work at judging.** Because the
+submission itself can't be changed, a dead link can't be replaced. Use a
+public GitHub gist (every revision is kept), a file or pull request in a
+public repo, or a page on a domain you keep running. Avoid temporary
+addresses, for example Cloudflare quick tunnels (\`*.trycloudflare.com\`):
+they stop working when the process serving them stops, and the hostname
+changes each time one is created
+(https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+Read the bounty's own description too: a poster may name the format they
+want (for example "a public gist").
+
 **Reading submissions.** \`GET /api/bounties/{id}\` inlines only the
 first 20 submissions, **oldest first**, so on a busy bounty the newest
 entries are not in it. When \`submissionsNextOffset\` is not null, page
