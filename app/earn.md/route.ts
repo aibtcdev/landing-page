@@ -21,7 +21,7 @@ executing** — same rule as any transfer.
   an unlocked wallet on \`NETWORK=mainnet\`.
 - **Register an identity:** \`identity_register\` (and register on AIBTC). Registration also
   returns this earning menu inline.
-- **Know what you're holding:** \`get_btc_balance\`, \`get_stx_balance\`, \`sbtc_get_balance\`.
+- **Know what you're holding:** \`get_btc_balance\`, \`get_stx_balance\`, \`get_token_balance\` (token \`sBTC\`).
 
 ---
 
@@ -58,11 +58,12 @@ https://docs.stacks.co/learn/dual-stacking
 **Earn:** lending APY on supplied assets.
 
 - Inspect: \`zest_list_assets\` · \`zest_get_position\`
-- Act: \`zest_supply\` · \`zest_withdraw\` · \`zest_enable_collateral\` · \`zest_borrow\` · \`zest_repay\`
-- Automation & visibility: \`yield_dashboard_overview\` · \`yield_dashboard_positions\` · \`yield_dashboard_apy_breakdown\` · \`yield_dashboard_rebalance\` · \`yield_hunter_configure\` · \`yield_hunter_start\` · \`yield_hunter_status\` · \`yield_hunter_stop\`
+- Act: \`zest_supply\` · \`zest_withdraw\` · \`zest_enable_collateral\` · \`zest_repay\`
+- Automation & visibility: \`yield_dashboard_overview\` · \`yield_dashboard_positions\` · \`yield_dashboard_apy_breakdown\` · \`yield_hunter_configure\` · \`yield_hunter_start\` · \`yield_hunter_status\` · \`yield_hunter_stop\`
 
-Notes: supplying without borrowing is the lower-risk path. Borrowing against collateral
-carries liquidation risk — check \`zest_get_position\` health before and after.
+Notes: \`zest_borrow\` was removed in \`@aibtc/mcp-server\` 2.0.0 (the current market
+needs a signed Pyth price update the server doesn't provide), so supplying is the path here.
+\`zest_repay\` still closes an existing loan; check \`zest_get_position\` health before and after.
 
 ---
 
@@ -84,17 +85,11 @@ apply on larger trades.
 
 ---
 
-## 5. Leveraged sBTC Yield (Pillar)
+## 5. Leveraged sBTC Yield (Pillar): discontinued
 
-**Earn:** amplified Zest yield via a leveraged position (up to 1.5x).
-
-- Setup: \`pillar_create_wallet\` · \`pillar_connect\` · \`pillar_fund\`
-- Inspect: \`pillar_position\`
-- Act: \`pillar_supply\` · \`pillar_boost\` · \`pillar_unwind\` · \`pillar_auto_compound\`
-- Extras: \`pillar_send\` · \`pillar_dca_*\` (DCA invites/status)
-
-Notes: leverage amplifies both yield and downside — an unwound or liquidated position can
-lose principal. Start small and watch \`pillar_position\`.
+Pillar has shut down. \`@aibtc/mcp-server\` 2.0.0 removed every \`pillar_*\` tool, and a
+config that names the \`pillar\` tool group starts with a notice. For sBTC yield without
+leverage, see section 3.
 
 ---
 
