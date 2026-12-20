@@ -1,0 +1,211 @@
+/** D1 queries for quick launch, taste, top-up and edits, run on SQLite with the real migrations. */
+import { beforeEach, describe, expect, it } from "vitest";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  dbCreateCampaign,
+  dbFundCampaign,
+  dbGetCampaign,
+  dbInsertSubmission,
+  dbPayoutQueue,
+  dbQuickLaunch,
+  dbRefundQueue,
+  dbReviewSubmission,
+  dbTotals,
+  dbUpdateCampaign,
+  type NewCampaign,
+} from "../db";
+import { quickCampaign } from "../taste";
+import { sqliteD1 } from "./d1-sqlite";
+
+let db: D1Database;
+let sql: DatabaseSync;
+beforeEach(() => {
+  ({ db, sql } = sqliteD1());
+});
+
+const NOW = new Date("2026-12-18T10:00:00.000Z");
+const quick = (what = "Share our wallet launch on X") => quickCampaign({ templateId: "share", what, link: "", sponsorName: "" });
+const launch = (creator: string, now = NOW) => dbQuickLaunch(db, quick(), creator, now);
+
+async function launched(creator = "c1") {
+  const r = await launch(creator);
+  if (r === "creator-limit") throw new Error("unexpected creator limit");
+  return r;
+}
+
+let n = 0;
+async function submit(campaignId: string) {
+  n++;
+  const r = await dbInsertSubmission(db, {
+    campaignId,
+    agentName: `agent${n}`,
+    agentBtc: `bc1qagent${n}`,
+    agentStx: `SPAGENT${n}`,
+    proofUrl: `https://x.com/a${n}/status/${100000 + n}`,
+    proofKey: `x.com/a${n}/status/${100000 + n}`,
+    signature: "sig",
+    signedAt: NOW.toISOString(),
+  });
+  if (!r.ok) throw new Error(r.reason);
+  return r.submission.id;
+}
+
+const fund = (campaignId: string, txid: string) =>
+  dbFundCampaign(db, { campaignId, txid, asset: "sbtc", amount: BigInt(1), sender: "SPSPONSOR", durationDays: 7 });
+
+describe("quick launch", () => {
+  it("first three swarms of the UTC day get a taste and go live, unfunded", async () => {
+    const r = await launched();
+    expect(r.taste).toBe(true);
+    expect(r.campaign).toMatchObject({ status: "live", funded: false, taste: { results: 3, rewardSats: 500, used: 0 } });
+    expect(r.campaign.startsAt).toBe(NOW.toISOString());
+    expect(r.campaign.endsAt).toBe("2026-12-25T10:00:00.000Z");
+    expect(r.manageToken).toMatch(/^swm_[a-z0-9]{32}$/);
+  });
+
+  it("the fourth taste of the day is refused, so the swarm waits for payment", async () => {
+    for (const c of ["a", "b", "c"]) expect((await launched(c)).taste).toBe(true);
+    const fourth = await launched("d");
+    expect(fourth.taste).toBe(false);
+    expect(fourth.campaign).toMatchObject({ status: "awaiting-payment", funded: false, taste: null });
+    // A new UTC day frees the slots again.
+    const tomorrow = await launch("d", new Date("2026-12-19T00:00:01.000Z"));
+    expect(tomorrow !== "creator-limit" && tomorrow.taste).toBe(true);
+  });
+
+  it("full-wizard launches do not use taste slots", async () => {
+    const input: NewCampaign = { ...quick(), sponsorName: "Acme" };
+    await dbCreateCampaign(db, input);
+    await dbCreateCampaign(db, input);
+    await dbCreateCampaign(db, input);
+    expect((await launched()).taste).toBe(true);
+  });
+
+  it("allows three quick launches per creator per UTC day", async () => {
+    for (let i = 0; i < 3; i++) expect(await launch("same")).not.toBe("creator-limit");
+    expect(await launch("same")).toBe("creator-limit");
+    expect(await launch("other")).not.toBe("creator-limit");
+    expect(await launch("same", new Date("2026-12-19T01:00:00.000Z"))).not.toBe("creator-limit");
+  });
+
+  it("taste and creator counts read through their indexes", () => {
+    const plan = (q: string) => (sql.prepare(`EXPLAIN QUERY PLAN ${q}`).all() as { detail: string }[]).map((r) => r.detail).join(" ");
+    expect(plan("SELECT COUNT(*) FROM campaigns WHERE taste_results > 0 AND created_at >= '2026'")).toContain("idx_campaigns_taste_day");
+    expect(plan("SELECT COUNT(*) FROM campaigns WHERE creator_hash = 'x' AND created_at >= '2026'")).toContain("idx_campaigns_creator_day");
+  });
+});
+
+describe("taste swarm review and payouts", () => {
+  it("verifies at most the taste while unfunded and pays those at the taste rate", async () => {
+    const { campaign } = await launched();
+    const ids = [await submit(campaign.id), await submit(campaign.id), await submit(campaign.id), await submit(campaign.id)];
+    for (const id of ids.slice(0, 3)) expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: id, status: "verified" })).toBe("ok");
+    expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: ids[3], status: "verified" })).toBe("full");
+
+    const queue = await dbPayoutQueue(db);
+    expect(queue.map((p) => p.amountSats)).toEqual([500, 500, 500]);
+    expect((await dbGetCampaign(db, campaign.id))!.taste).toEqual({ results: 3, rewardSats: 500, used: 4 });
+  });
+
+  it("a rejected taste entry frees its place", async () => {
+    const { campaign } = await launched();
+    const ids = [await submit(campaign.id), await submit(campaign.id), await submit(campaign.id), await submit(campaign.id)];
+    for (const id of ids.slice(0, 3)) await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: id, status: "verified" });
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: ids[0], status: "rejected" });
+    expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: ids[3], status: "verified" })).toBe("ok");
+    expect(await dbPayoutQueue(db)).toHaveLength(3);
+  });
+
+  it("taste swarms stay out of the public counters until topped up", async () => {
+    const { campaign } = await launched();
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: await submit(campaign.id), status: "verified" });
+    expect(await dbTotals(db)).toEqual({ campaignsLive: 0, resultsVerified: 0, satsPaid: 0 });
+    await fund(campaign.id, "0xtx1");
+    expect(await dbTotals(db)).toMatchObject({ campaignsLive: 1, resultsVerified: 1 });
+  });
+});
+
+describe("top-up", () => {
+  it("funds a live taste swarm: keeps the start, runs duration_days from now, keeps taste payouts", async () => {
+    const { campaign } = await launched();
+    const tasteEntry = await submit(campaign.id);
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: tasteEntry, status: "verified" });
+
+    const before = Date.now();
+    expect(await fund(campaign.id, "0xtx1")).toBe("funded");
+    const after = await dbGetCampaign(db, campaign.id);
+    expect(after).toMatchObject({ status: "live", funded: true, startsAt: campaign.startsAt, taste: { results: 3, rewardSats: 500, used: 1 } });
+    expect(Date.parse(after!.endsAt) - before).toBeGreaterThanOrEqual(7 * 86_400_000 - 1_000);
+
+    // Entries verified after the top-up pay the full reward; the taste one stays at 500.
+    const paid = await submit(campaign.id);
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: paid, status: "verified" });
+    const amounts = Object.fromEntries((await dbPayoutQueue(db)).map((p) => [p.submissionId, p.amountSats]));
+    expect(amounts).toEqual({ [tasteEntry]: 500, [paid]: 1_000 });
+  });
+
+  it("refuses a second funding and an already-used txid", async () => {
+    const { campaign } = await launched();
+    expect(await fund(campaign.id, "0xtx1")).toBe("funded");
+    expect(await fund(campaign.id, "0xtx2")).toBe("not-awaiting");
+    const other = await launched("c2");
+    expect(await fund(other.campaign.id, "0xtx1")).toBe("txid-used");
+  });
+
+  it("the awaiting-payment path is unchanged: live from now", async () => {
+    const { campaign } = await dbCreateCampaign(db, { ...quick(), sponsorName: "Acme" });
+    expect(campaign).toMatchObject({ status: "awaiting-payment", funded: false, taste: null });
+    expect(await fund(campaign.id, "0xtx1")).toBe("funded");
+    const after = await dbGetCampaign(db, campaign.id);
+    expect(after).toMatchObject({ status: "live", funded: true });
+    expect(Date.parse(after!.endsAt) - Date.parse(after!.startsAt)).toBe(7 * 86_400_000);
+  });
+
+  it("does not fund an ended taste swarm", async () => {
+    const { campaign } = await launched();
+    await dbRefundQueue(db, new Date("2027-01-01T00:00:00.000Z"));
+    expect((await dbGetCampaign(db, campaign.id))!.status).toBe("ended");
+    expect(await fund(campaign.id, "0xtx1")).toBe("not-awaiting");
+  });
+
+  it("refunds count only entries paid from the sponsor's budget", async () => {
+    const { campaign } = await launched();
+    const tasteEntry = await submit(campaign.id);
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: tasteEntry, status: "verified" });
+    await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), budget: { rewardSats: 1_000, maxResults: 2, durationDays: 7 } });
+    await fund(campaign.id, "0xtx1");
+    const paid = await submit(campaign.id);
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: paid, status: "verified" });
+    const [refund] = await dbRefundQueue(db, new Date("2027-01-01T00:00:00.000Z"));
+    // Plan 2 x 1,000; one used from the plan, so 1,000 + 10% fee comes back.
+    expect(refund).toMatchObject({ campaignId: campaign.id, amountSats: 1_100, refundTo: "SPSPONSOR" });
+  });
+});
+
+const edit = (c: { title: string; sponsor: { name: string }; brief: string; proofRule: string }) => ({
+  title: c.title,
+  sponsorName: c.sponsor.name,
+  sponsorUrl: null,
+  brief: c.brief,
+  proofRule: c.proofRule,
+});
+
+describe("dbUpdateCampaign", () => {
+  it("edits text and recomputes the summary from the brief", async () => {
+    const { campaign } = await launched();
+    expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), title: "New title here", brief: "First para.\n\nSecond para here." })).toBe("ok");
+    expect(await dbGetCampaign(db, campaign.id)).toMatchObject({ title: "New title here", summary: "First para.", slug: campaign.slug });
+  });
+
+  it("reprices while unfunded and refuses the budget once funded", async () => {
+    const { campaign } = await launched();
+    expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), budget: { rewardSats: 2_000, maxResults: 10, durationDays: 14 } })).toBe("ok");
+    const row = sql.prepare("SELECT reward_sats, max_results, fee_sats, total_sats, duration_days FROM campaigns WHERE id = ?").get(campaign.id);
+    expect({ ...row }).toEqual({ reward_sats: 2_000, max_results: 10, fee_sats: 2_000, total_sats: 22_000, duration_days: 14 });
+
+    await fund(campaign.id, "0xtx1");
+    expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), budget: { rewardSats: 1, maxResults: 1, durationDays: 7 } })).toBe("funded");
+    expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), title: "Still editable text" })).toBe("ok");
+    expect(await dbUpdateCampaign(db, "sw_missing", edit(campaign))).toBe("not-found");
+  });
+});

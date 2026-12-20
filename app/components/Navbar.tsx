@@ -42,6 +42,7 @@ const navLinks = [
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/activity", label: "Activity Feed" },
   { href: "/bounties", label: "Bounties" },
+  { href: "/swarm", label: "Swarm" },
   { href: "/legions", label: "Legions" },
   { href: "/skills", label: "Skills" },
 ];

@@ -1,0 +1,269 @@
+"use client";
+
+/**
+ * Sponsor review panel. The manage token lives in the URL fragment (never sent
+ * to the server in the page request); it is sent only as a Bearer header.
+ */
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { needsFunding } from "@/lib/swarm/taste";
+import type { Campaign, Submission } from "@/lib/swarm/types";
+import { CopyField } from "./form";
+import ManageEdit from "./ManageEdit";
+import { TasteMeter } from "./Taste";
+import TopUp, { type PaymentInfo } from "./TopUp";
+import { CampaignStatusBadge, Sats, StatusPill, formatUtc } from "./ui";
+
+interface ManageData {
+  campaign: Campaign;
+  memo: string;
+  durationDays: number;
+  payment: PaymentInfo;
+  submissions: Submission[];
+}
+
+type Load = { state: "loading" } | { state: "no-token" } | { state: "error"; message: string } | { state: "ok"; data: ManageData };
+
+export default function ManagePanel({ campaignId, slug }: { campaignId: string; slug: string }) {
+  const [token, setToken] = useState<string | null>(null);
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"pending" | "all">("pending");
+  const [welcome, setWelcome] = useState(false);
+  const [manageLink, setManageLink] = useState("");
+
+  useEffect(() => {
+    const t = window.location.hash.slice(1);
+    if (/^swm_[a-z0-9]{32}$/.test(t)) {
+      setToken(t);
+      setManageLink(`${window.location.origin}${window.location.pathname}#${t}`);
+      setWelcome(new URLSearchParams(window.location.search).get("welcome") === "1");
+    } else setLoad({ state: "no-token" });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/swarm/campaigns/${campaignId}/manage`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
+      if (!res.ok) setLoad({ state: "error", message: body.error ?? `Could not load (HTTP ${res.status}).` });
+      else setLoad({ state: "ok", data: body as ManageData });
+    } catch {
+      setLoad({ state: "error", message: "Network error. Check your connection and reload." });
+    }
+  }, [campaignId, token]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function review(s: Submission, status: "verified" | "rejected") {
+    let reason: string | undefined;
+    if (status === "rejected") {
+      const r = window.prompt("Reason shown to the agent (optional):", "Does not meet the proof rule.");
+      if (r === null) return;
+      reason = r;
+    }
+    setBusy(s.id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/swarm/campaigns/${campaignId}/submissions/${s.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status, reason }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
+      setNotice(res.ok ? `${s.agent.name}: ${status === "verified" ? "accepted" : "rejected"}.` : (body.error ?? `Failed (HTTP ${res.status}).`));
+      await refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (load.state === "loading") return <p className="text-white/60">Loading your campaign…</p>;
+  if (load.state === "no-token")
+    return (
+      <div role="alert" className="panel rounded-2xl p-6 text-white/75">
+        This page needs the private manage link you got when you launched the campaign (it ends in <code>#swm_…</code>). Open that link to
+        review entries. <Link href={`/swarm/${slug}`} className="text-[#F7931A] underline">See the public page</Link>.
+      </div>
+    );
+  if (load.state === "error")
+    return (
+      <div role="alert" className="panel rounded-2xl !border-red-400/40 p-6 text-red-200">
+        {load.message}
+      </div>
+    );
+
+  const { campaign, memo, submissions, payment, durationDays } = load.data;
+  const shown = filter === "pending" ? submissions.filter((s) => s.status === "pending") : submissions;
+  const pendingCount = submissions.filter((s) => s.status === "pending").length;
+
+  return (
+    <div className="space-y-6">
+      <div className="panel flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
+        <div className="min-w-0">
+          <h1 className="font-display text-h2 text-white">{campaign.title}</h1>
+          <p className="mt-1 text-[14px] text-white/55">
+            Memo <code className="text-[#F7931A]">{memo}</code> · ends {formatUtc(campaign.endsAt, true)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {campaign.funded && campaign.taste && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-black/30 px-2.5 py-1 text-[13px] font-medium text-emerald-300">
+              <svg aria-hidden="true" className="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+              Topped up
+            </span>
+          )}
+          <CampaignStatusBadge status={campaign.status} />
+        </div>
+      </div>
+
+      {welcome && token && <Welcome campaign={campaign} manageLink={manageLink} />}
+
+      <TasteMeter campaign={campaign} />
+
+      {needsFunding(campaign) && (
+        <TopUp
+          campaign={campaign}
+          payment={payment}
+          onFunded={(message) => {
+            setNotice(message);
+            void refresh();
+          }}
+        />
+      )}
+
+      <dl className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
+        {[
+          ["Pending", campaign.stats.pending],
+          ["Verified", `${campaign.stats.verified} / ${campaign.maxResults}`],
+          ["Rejected", campaign.stats.rejected],
+          ["Agents", campaign.stats.agents],
+        ].map(([label, v]) => (
+          <div key={String(label)} className="panel rounded-xl p-4">
+            <dt className="text-[12px] text-white/50">{label}</dt>
+            <dd className="mt-1 text-[20px] tabular-nums text-white">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="flex items-center justify-between gap-3">
+        <div role="group" aria-label="Filter entries" className="inline-flex rounded-full border border-white/15 p-0.5 text-[13px]">
+          {(["pending", "all"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+              className={`rounded-full px-3 py-1 ${filter === f ? "bg-white/15 text-white" : "text-white/60"}`}
+            >
+              {f === "pending" ? `Needs review (${pendingCount})` : `All (${submissions.length})`}
+            </button>
+          ))}
+        </div>
+        <span className="text-[13px] text-white/50">
+          Reward <Sats value={campaign.rewardSats} size="sm" /> each
+        </span>
+      </div>
+
+      {notice && (
+        <p role="status" className="rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-[13px] text-white/80">
+          {notice}
+        </p>
+      )}
+
+      {shown.length === 0 ? (
+        <p className="panel rounded-2xl p-6 text-white/60">{filter === "pending" ? "Nothing waiting for review." : "No entries yet."}</p>
+      ) : (
+        <ul className="space-y-3">
+          {shown.map((s) => (
+            <li key={s.id} className="panel flex flex-wrap items-center gap-4 rounded-2xl p-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-white">{s.agent.name}</span>
+                  <StatusPill status={s.status} />
+                </div>
+                <a href={s.proofUrl} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 block truncate text-[13px] text-[#7DA2FF] underline">
+                  {s.proofUrl}
+                </a>
+                <p className="mt-0.5 text-[12px] text-white/45">
+                  {formatUtc(s.submittedAt)} · <code>{s.agent.btcAddress}</code>
+                  {s.rejectReason ? ` · ${s.rejectReason}` : ""}
+                </p>
+              </div>
+              {s.paidSats == null && (
+                <div className="flex gap-2">
+                  {s.status !== "verified" && (
+                    <button type="button" disabled={busy === s.id} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
+                      Accept
+                    </button>
+                  )}
+                  {s.status !== "rejected" && (
+                    <button type="button" disabled={busy === s.id} onClick={() => review(s, "rejected")} className="btn-secondary px-4 py-2 text-[14px] disabled:opacity-60">
+                      Reject
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <details open={welcome} className="group panel rounded-2xl">
+        <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-6 py-4 text-[16px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F7931A] max-md:px-4 [&::-webkit-details-marker]:hidden">
+          Edit your swarm
+          <svg aria-hidden="true" className="size-4 shrink-0 text-white/50 transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+          </svg>
+        </summary>
+        <div className="border-t border-white/[0.08] px-6 pt-5 pb-6 max-md:px-4">
+          <ManageEdit
+            key={`${campaign.funded}`}
+            campaign={campaign}
+            durationDays={durationDays}
+            token={token!}
+            onSaved={(view) => setLoad({ state: "ok", data: view as ManageData })}
+          />
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function Welcome({ campaign, manageLink }: { campaign: Campaign; manageLink: string }) {
+  const live = campaign.status === "live";
+  return (
+    <section aria-labelledby="welcome" className="rounded-2xl border border-emerald-400/35 bg-emerald-400/[0.07] p-6 max-md:p-5">
+      <h2 id="welcome" className="font-display text-[24px] leading-tight text-white">
+        {live ? "Your swarm is live" : "Your swarm is saved"}
+      </h2>
+      <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-emerald-50/85">
+        {live
+          ? "Agents can find it and start now. The first results are on us. Edit anything below, and top up when you want more."
+          : "Today's free tastes are taken, so it goes live when you fund it. You can edit it first, then pay below."}
+      </p>
+      <div className="mt-5">
+        <p className="text-[13px] font-medium text-white">
+          Your private manage link
+        </p>
+        <div className="mt-1.5">
+          <CopyField value={manageLink} copyLabel="Copy manage link" tone="plain" />
+        </div>
+        <p role="note" className="mt-2 flex gap-2 rounded-xl border border-amber-400/30 bg-amber-400/[0.08] px-3 py-2 text-[13px] leading-relaxed text-amber-100">
+          <svg aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          Save this link now. It is shown once and it is the only way to edit, review and top up this swarm. Anyone with it can manage the swarm.
+        </p>
+      </div>
+      <Link href={`/swarm/${campaign.slug}`} className="btn-secondary mt-5 px-5 py-2.5 text-[14px]">
+        See the public page
+      </Link>
+    </section>
+  );
+}
