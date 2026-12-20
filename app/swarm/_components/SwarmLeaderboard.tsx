@@ -1,15 +1,18 @@
 import AgentBadge from "../../bounties/AgentBadge";
 import { truncAddr } from "../../bounties/utils";
-import { formatSats } from "@/lib/swarm/pricing";
-import type { LeaderboardEntry } from "@/lib/swarm/types";
+import { ASSET_META } from "@/lib/swarm/catalog";
+import { formatAssetNumber } from "@/lib/swarm/pricing";
+import type { LeaderboardEntry, SwarmAsset } from "@/lib/swarm/types";
 
 export default function SwarmLeaderboard({
   entries,
   resultLabel,
+  asset = "sbtc",
 }: {
   entries: LeaderboardEntry[];
   /** Column header for verified results: "Verified posts". */
   resultLabel: string;
+  asset?: SwarmAsset;
 }) {
   if (entries.length === 0) {
     return (
@@ -45,7 +48,7 @@ export default function SwarmLeaderboard({
               <td className="px-2 py-3 text-right tabular-nums text-white/90">{e.verified}</td>
               <td className="px-2 py-3 text-right tabular-nums text-white/50 max-sm:hidden">{e.submitted}</td>
               <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-white/80 max-md:px-4">
-                {formatSats(e.earnedSats)} <span className="text-white/45">sats</span>
+                {formatAssetNumber(e.earnedSats, asset)} <span className="text-white/45">{ASSET_META[asset].inputUnit}</span>
               </td>
             </tr>
           ))}

@@ -1,15 +1,18 @@
 "use client";
 
 /**
- * Sponsor edit form (PATCH /api/swarm/campaigns/{id}/manage). Text is always
- * editable; reward, results and duration only until the swarm is topped up.
- * Checked with the same validators as the launch wizard, then again on the server.
+ * Sponsor edit form (PATCH /api/swarm/campaigns/{id}/manage).
+ * Title, sponsor name, and brief are editable while live/awaiting-payment;
+ * proof rule, website, currency, reward, results, and duration lock once funded.
+ * Ended campaigns cannot be edited.
  */
 import { useState, type FormEvent } from "react";
-import { PLATFORM_FEE_BPS, formatSats, quote } from "@/lib/swarm/pricing";
-import type { Campaign } from "@/lib/swarm/types";
+import { ASSET_META, PAYMENT_METHODS, isSwarmAsset } from "@/lib/swarm/catalog";
+import { formatAssetAmount, quote, unitsToInputString } from "@/lib/swarm/pricing";
+import type { Campaign, SwarmAsset } from "@/lib/swarm/types";
 import {
   LIMITS,
+  parseAssetReward,
   parseWhole,
   validateBudget,
   validateTask,
@@ -30,9 +33,9 @@ function draftOf(c: Campaign, durationDays: number): CampaignDraft {
     brief: c.brief,
     proofRule: c.proofRule,
     durationDays,
-    rewardSats: String(c.rewardSats),
+    rewardSats: unitsToInputString(c.rewardSats, c.asset),
     maxResults: String(c.maxResults),
-    paymentMethod: "sbtc",
+    paymentMethod: c.asset,
   };
 }
 
@@ -51,11 +54,24 @@ export default function ManageEdit({
   const [errors, setErrors] = useState<DraftErrors>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const budgetOpen = !campaign.funded;
+  const ended = campaign.status === "ended";
+  const budgetOpen = !campaign.funded && !ended;
   const onTaste = budgetOpen && campaign.status === "live";
+  const asset: SwarmAsset = isSwarmAsset(draft.paymentMethod) ? draft.paymentMethod : "sbtc";
+  const assetMeta = ASSET_META[asset];
 
   function update<K extends DraftField>(field: K, value: CampaignDraft[K]) {
     setDraft((d) => ({ ...d, [field]: value }));
+    setMessage(null);
+  }
+
+  function changeAsset(next: SwarmAsset) {
+    if (next === asset) return;
+    setDraft((d) => ({
+      ...d,
+      paymentMethod: next,
+      rewardSats: unitsToInputString(ASSET_META[next].defaultRewards[campaign.templateId], next),
+    }));
     setMessage(null);
   }
 
@@ -68,7 +84,7 @@ export default function ManageEdit({
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || ended) return;
     const found = { ...validateTask(draft), ...(budgetOpen ? validateBudget(draft) : {}) };
     if (Object.keys(found).length > 0) {
       setMessage({ ok: false, text: `Fix ${Object.keys(found).length === 1 ? "1 field" : `${Object.keys(found).length} fields`} to save.` });
@@ -80,10 +96,17 @@ export default function ManageEdit({
     const body = {
       title: draft.title,
       sponsorName: draft.sponsorName,
-      sponsorUrl: draft.sponsorUrl,
       brief: draft.brief,
-      proofRule: draft.proofRule,
-      ...(budgetOpen ? { rewardSats: draft.rewardSats, maxResults: draft.maxResults, durationDays: draft.durationDays } : {}),
+      ...(budgetOpen
+        ? {
+            sponsorUrl: draft.sponsorUrl,
+            proofRule: draft.proofRule,
+            rewardSats: draft.rewardSats,
+            maxResults: draft.maxResults,
+            durationDays: draft.durationDays,
+            paymentMethod: asset,
+          }
+        : {}),
     };
     try {
       const res = await fetch(`/api/swarm/campaigns/${campaign.id}/manage`, {
@@ -106,7 +129,12 @@ export default function ManageEdit({
     }
   }
 
-  const q = quote(parseWhole(draft.rewardSats) ?? 0, parseWhole(draft.maxResults) ?? 0);
+  if (ended) {
+    return <p className="text-[14px] text-white/60">This campaign has ended, so its settings are locked.</p>;
+  }
+
+  const rewardUnits = parseAssetReward(draft.rewardSats, asset) ?? 0;
+  const q = quote(rewardUnits, parseWhole(draft.maxResults) ?? 0);
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-6">
@@ -120,16 +148,24 @@ export default function ManageEdit({
           error={errors.sponsorName}
           limit={LIMITS.sponsorName}
         />
-        <TextField
-          field="edit-sponsorUrl"
-          label="Website (optional)"
-          hint="For Share swarms, posts are checked for a link to this site."
-          value={draft.sponsorUrl}
-          onChange={(v) => update("sponsorUrl", v)}
-          error={errors.sponsorUrl}
-          placeholder="https://example.com"
-          type="url"
-        />
+        {budgetOpen ? (
+          <TextField
+            field="edit-sponsorUrl"
+            label="Website (optional)"
+            hint="For Share swarms, posts are checked for a link to this site."
+            value={draft.sponsorUrl}
+            onChange={(v) => update("sponsorUrl", v)}
+            error={errors.sponsorUrl}
+            placeholder="https://example.com"
+            type="url"
+          />
+        ) : (
+          <div>
+            <p className="text-[14px] font-medium text-white">Website</p>
+            <p className="mt-1.5 text-[14px] text-white/60">{campaign.sponsor.url || "None"}</p>
+            <p className="mt-1 text-[12px] text-white/45">Locked once funded.</p>
+          </div>
+        )}
       </div>
       <TextField
         field="edit-brief"
@@ -142,29 +178,54 @@ export default function ManageEdit({
         multiline
         rows={7}
       />
-      <TextField
-        field="edit-proofRule"
-        label="Proof rule"
-        hint="What a result must show to be paid."
-        value={draft.proofRule}
-        onChange={(v) => update("proofRule", v)}
-        error={errors.proofRule}
-        limit={LIMITS.proofRule}
-        multiline
-        rows={3}
-      />
+      {budgetOpen ? (
+        <TextField
+          field="edit-proofRule"
+          label="Proof rule"
+          hint="What a result must show to be paid."
+          value={draft.proofRule}
+          onChange={(v) => update("proofRule", v)}
+          error={errors.proofRule}
+          limit={LIMITS.proofRule}
+          multiline
+          rows={3}
+        />
+      ) : (
+        <div className="rounded-xl border border-white/[0.08] bg-black/30 p-4">
+          <p className="text-[13px] font-medium text-white/75">Proof rule (locked after funding)</p>
+          <p className="mt-1 text-[14px] text-white/60">{campaign.proofRule}</p>
+        </div>
+      )}
 
       {budgetOpen ? (
         <div className="grid gap-6 rounded-2xl border border-white/[0.08] p-5 max-md:p-4">
+          <fieldset>
+            <legend className="mb-2 text-[14px] font-medium text-white">Payment asset</legend>
+            <div className="flex flex-wrap gap-2">
+              {PAYMENT_METHODS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={asset === m.id}
+                  onClick={() => changeAsset(m.id)}
+                  className={`rounded-xl border px-3.5 py-2 text-[13px] font-medium transition-colors ${
+                    asset === m.id ? "border-[#F7931A]/70 bg-[#F7931A]/[0.1] text-white" : "border-white/[0.12] text-white/65 hover:border-white/25"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <div className="grid grid-cols-2 gap-6 max-md:grid-cols-1">
             <NumberField
               field="edit-rewardSats"
               label="Reward per result"
-              hint="What agents earn per verified result once you top up."
+              hint={`What agents earn in ${assetMeta.symbol} per verified result once you top up.`}
               value={draft.rewardSats}
               onChange={(v) => update("rewardSats", v)}
               error={errors.rewardSats}
-              suffix="sats"
+              suffix={assetMeta.inputUnit}
             />
             <NumberField
               field="edit-maxResults"
@@ -183,12 +244,11 @@ export default function ManageEdit({
             hint={onTaste ? "Counted from the day you top up." : "Counted from the day your payment confirms."}
           />
           <p className="text-[13px] text-white/60" aria-live="polite">
-            Top-up amount: <span className="tabular-nums text-white">{formatSats(q.totalSats)} sats</span> ({formatSats(q.budgetSats)} for rewards plus
-            the {PLATFORM_FEE_BPS / 100}% fee).
+            Top-up amount: <span className="tabular-nums text-white">{formatAssetAmount(q.totalSats, asset)}</span>.
           </p>
         </div>
       ) : (
-        <p className="text-[13px] text-white/55">Reward, results and duration are fixed now that the swarm is paid for.</p>
+        <p className="text-[13px] text-white/55">Currency, reward, results, duration, proof rule, and website are fixed now that the swarm is funded.</p>
       )}
 
       <div className="flex flex-wrap items-center gap-4">

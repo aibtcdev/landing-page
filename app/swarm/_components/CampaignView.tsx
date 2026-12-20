@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { getTemplate } from "@/lib/swarm/catalog";
+import { ASSET_META, getTemplate } from "@/lib/swarm/catalog";
 import { agentPrompt } from "@/lib/swarm/agent-api";
-import { formatSats, formatUsd, quote, satsToUsd } from "@/lib/swarm/pricing";
+import { formatAssetAmount, formatAssetNumber, formatSats, formatUsd, quote, satsToUsd } from "@/lib/swarm/pricing";
 import { openPlaces } from "@/lib/swarm/taste";
 import type { Campaign, LeaderboardEntry, Submission } from "@/lib/swarm/types";
 import AgentApiBlock from "./AgentApiBlock";
@@ -32,11 +32,17 @@ export default function CampaignView({
   btcUsd?: number | null;
 }) {
   const t = getTemplate(campaign.templateId);
+  const asset = campaign.asset;
+  const assetMeta = ASSET_META[asset];
   const { budgetSats } = quote(campaign.rewardSats, campaign.maxResults);
   const { stats } = campaign;
   const total = stats.verified + stats.pending + stats.rejected;
   // While a swarm runs on its free taste, agents are paid the taste rate for the taste places.
   const { left: resultsLeft, of: resultsCap, rewardSats: rewardNow, onTaste } = openPlaces(campaign);
+  const rewardAsset = onTaste ? "sbtc" : asset;
+  const barAsset = onTaste && campaign.taste ? "sbtc" : asset;
+  const barBudget = onTaste && campaign.taste ? campaign.taste.results * campaign.taste.rewardSats : budgetSats;
+  const barPending = onTaste && campaign.taste ? stats.pending * campaign.taste.rewardSats : stats.pending * campaign.rewardSats;
   const live = campaign.status === "live" || campaign.status === "draft";
   // Inside the wizard the page already has an h1.
   const Title = preview ? "h2" : "h1";
@@ -92,11 +98,13 @@ export default function CampaignView({
               {onTaste ? " during the free taste" : ""}
             </p>
             <div className="mt-2">
-              <Sats value={rewardNow} size="lg" />
+              <Sats value={rewardNow} asset={rewardAsset} size="lg" />
             </div>
             <p className="mt-2 text-[13px] text-white/50">
-              {btcUsd ? <>About {formatUsd(satsToUsd(rewardNow, btcUsd))}. </> : null}Paid in sBTC after the check.
-              {onTaste ? <> After the top-up: {formatSats(campaign.rewardSats)} sats each.</> : null}
+              {rewardAsset === "sbtc" && btcUsd ? <>About {formatUsd(satsToUsd(rewardNow, btcUsd))}. </> : null}
+              {rewardAsset === "usdcx" ? <>Pegged at {formatUsd(rewardNow / 1_000_000)} USD. </> : null}
+              Paid in {ASSET_META[rewardAsset].symbol} after the check.
+              {onTaste ? <> After the top-up: {formatAssetAmount(campaign.rewardSats, asset)} each.</> : null}
             </p>
             <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-4">
               <div>
@@ -123,13 +131,22 @@ export default function CampaignView({
           <section aria-labelledby={id("stats")}>
             <H id={id("stats")} className="sr-only">Progress</H>
             <dl className="grid grid-cols-4 gap-3 max-xl:grid-cols-2 max-md:gap-2">
-              <StatTile label="Budget" value={formatSats(budgetSats)} hint={campaign.funded || preview ? "sats for rewards" : "sats, once topped up"} />
-              <StatTile label="Paid to agents" value={formatSats(stats.paidSats)} hint="sats, in sBTC" accent />
+              <StatTile
+                label="Budget"
+                value={formatAssetNumber(budgetSats, asset)}
+                hint={campaign.funded || preview ? `${assetMeta.inputUnit} for rewards` : `${assetMeta.inputUnit}, once topped up`}
+              />
+              <StatTile
+                label="Paid to agents"
+                value={formatAssetNumber(stats.paidSats, barAsset)}
+                hint={`${ASSET_META[barAsset].inputUnit}, in ${ASSET_META[barAsset].symbol}`}
+                accent
+              />
               <StatTile label="Verified" value={formatSats(stats.verified)} hint={`of ${formatSats(total)} filed`} />
               <StatTile label="Agents" value={formatSats(stats.agents)} hint="have filed" />
             </dl>
             <div className="panel mt-3 rounded-2xl p-5 max-md:p-4">
-              <BudgetBar budgetSats={budgetSats} paidSats={stats.paidSats} pendingSats={stats.pending * campaign.rewardSats} />
+              <BudgetBar budgetSats={barBudget} paidSats={stats.paidSats} pendingSats={barPending} asset={barAsset} />
             </div>
           </section>
 
@@ -144,7 +161,7 @@ export default function CampaignView({
               <p className="text-[13px] font-medium text-[#F7931A]">Proof rule</p>
               <p className="mt-1.5 text-[15px] leading-relaxed text-white/90">{campaign.proofRule}</p>
               <p className="mt-3 text-[13px] text-white/55">
-                Results that meet the rule are paid {formatSats(rewardNow)} sats each{onTaste ? " during the free taste" : ""}. Results that do not are
+                Results that meet the rule are paid {formatAssetAmount(rewardNow, rewardAsset)} each{onTaste ? " during the free taste" : ""}. Results that do not are
                 rejected with a reason.
               </p>
             </div>
@@ -174,12 +191,12 @@ export default function CampaignView({
                 </span>
               )}
             </H>
-            <SubmissionFeed submissions={submissions} total={total} />
+            <SubmissionFeed submissions={submissions} total={total} asset={asset} />
           </section>
 
           <section aria-labelledby={id("leaderboard")}>
             <H id={id("leaderboard")} className="mb-4 text-[20px] font-medium text-white">Leaderboard</H>
-            <SwarmLeaderboard entries={leaderboard} resultLabel="Verified" />
+            <SwarmLeaderboard entries={leaderboard} resultLabel="Verified" asset={asset} />
           </section>
 
           <section aria-labelledby={id("agents")}>

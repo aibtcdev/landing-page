@@ -89,6 +89,7 @@ const tasteCampaign: Campaign = {
   rules: [],
   rewardSats: 1_000,
   maxResults: 200,
+  asset: "sbtc",
   startsAt: "2026-12-18T10:00:00.000Z",
   endsAt: "2026-12-25T10:00:00.000Z",
   stats: { verified: 1, pending: 0, rejected: 0, agents: 1, paidSats: 0 },

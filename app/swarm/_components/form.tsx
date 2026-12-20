@@ -7,7 +7,8 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import CopyButton from "../../components/CopyButton";
-import { SATS_PER_BTC, formatSats, formatUsd, satsToUsd } from "@/lib/swarm/pricing";
+import { formatAssetAmount, formatOnChainAmount, formatUsd, satsToUsd } from "@/lib/swarm/pricing";
+import type { SwarmAsset } from "@/lib/swarm/types";
 import { DURATION_OPTIONS } from "@/lib/swarm/validate";
 
 /** Live BTC/USD (Coinbase via /api/swarm/rate) for dollar estimates; null until loaded or when unavailable. */
@@ -210,19 +211,28 @@ export function DurationField({
   );
 }
 
-/** "220,000 sats (0.0022 sBTC)". */
-export function SatsAmount({ sats }: { sats: number }) {
-  const btc = (sats / SATS_PER_BTC).toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
+/** "220,000 sats (0.0022 sBTC)" / "11 STX" / "11 USDCx". */
+export function SatsAmount({ sats, asset = "sbtc" }: { sats: number; asset?: SwarmAsset }) {
+  const primary = formatAssetAmount(sats, asset);
+  const onChain = formatOnChainAmount(sats, asset);
   return (
     <>
-      <span className="tabular-nums text-white">{formatSats(sats)} sats</span> <span className="text-white/50">({btc} sBTC)</span>
+      <span className="tabular-nums text-white">{primary}</span>
+      {asset === "sbtc" && <span className="text-white/50"> ({onChain})</span>}
     </>
   );
 }
 
-/** "About $220 at $100,000 per BTC (Coinbase, live)", or nothing without a rate. */
-export function UsdEstimate({ sats, btcUsd }: { sats: number; btcUsd: number | null }) {
-  if (!btcUsd) return null;
+/** "About $220 at $100,000 per BTC (Coinbase, live)", "$11.00 USD", or nothing when unavailable. */
+export function UsdEstimate({ sats, btcUsd, asset = "sbtc" }: { sats: number; btcUsd: number | null; asset?: SwarmAsset }) {
+  if (asset === "usdcx") {
+    return (
+      <>
+        Pegged at <span className="tabular-nums text-white/85">{formatUsd(sats / 1_000_000)}</span> USD (1:1).
+      </>
+    );
+  }
+  if (asset !== "sbtc" || !btcUsd) return null;
   return (
     <>
       About <span className="tabular-nums text-white/85">{formatUsd(satsToUsd(sats, btcUsd))}</span> at $

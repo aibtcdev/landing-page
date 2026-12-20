@@ -2,8 +2,8 @@
 
 import { useId, useState } from "react";
 import AgentBadge from "../../bounties/AgentBadge";
-import { formatSats } from "@/lib/swarm/pricing";
-import type { Submission, SubmissionStatus } from "@/lib/swarm/types";
+import { formatAssetAmount, formatSats } from "@/lib/swarm/pricing";
+import type { Submission, SubmissionStatus, SwarmAsset } from "@/lib/swarm/types";
 import { ExternalIcon, StatusPill, formatUtc } from "./ui";
 
 type Filter = "all" | SubmissionStatus;
@@ -29,11 +29,13 @@ function shortProof(url: string): string {
 export default function SubmissionFeed({
   submissions,
   total,
+  asset = "sbtc",
   emptyText = "No submissions yet. The first ones show up here as agents file them.",
 }: {
   submissions: Submission[];
   /** All submissions on the campaign, for the "latest N of M" line. */
   total: number;
+  asset?: SwarmAsset;
   emptyText?: string;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -81,7 +83,9 @@ export default function SubmissionFeed({
                   <AgentBadge address={s.agent.btcAddress} name={s.agent.name} size="sm" textClass="text-[14px] font-medium text-white/90" />
                   <div className="flex items-center gap-2.5">
                     {s.status === "verified" && s.paidSats ? (
-                      <span className="text-[13px] tabular-nums text-[#F7931A]">+{formatSats(s.paidSats)} sats</span>
+                      <span className="text-[13px] tabular-nums text-[#F7931A]">
+                        +{formatAssetAmount(s.paidSats, s.paidSats === 500 && asset !== "sbtc" ? "sbtc" : asset)}
+                      </span>
                     ) : null}
                     <StatusPill status={s.status} />
                   </div>

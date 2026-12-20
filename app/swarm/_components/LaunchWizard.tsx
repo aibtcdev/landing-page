@@ -2,11 +2,12 @@
 
 import { useContext, createContext, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { PAYMENT_METHODS, TEMPLATES, getTemplate, isTemplateId, paymentMemo } from "@/lib/swarm/catalog";
-import { PLATFORM_FEE_BPS, REWARD_MIN_SATS, formatSats, formatUsd, quote, satsToUsd } from "@/lib/swarm/pricing";
-import type { Campaign, TemplateId } from "@/lib/swarm/types";
+import { ASSET_META, PAYMENT_METHODS, TEMPLATES, getTemplate, isSwarmAsset, isTemplateId } from "@/lib/swarm/catalog";
+import { PLATFORM_FEE_BPS, formatAssetAmount, formatAssetNumber, formatSats, quote, unitsToInputString } from "@/lib/swarm/pricing";
+import type { Campaign, SwarmAsset, TemplateId } from "@/lib/swarm/types";
 import {
   LIMITS,
+  parseAssetReward,
   parseWhole,
   validateBudget,
   validatePayment,
@@ -134,17 +135,35 @@ export default function LaunchWizard({ initialTemplate }: { initialTemplate: Tem
     setDraft((d) => {
       const prev = isTemplateId(d.templateId) ? getTemplate(d.templateId) : null;
       const next = getTemplate(id);
+      const asset: SwarmAsset = isSwarmAsset(d.paymentMethod) ? d.paymentMethod : "sbtc";
       const untouched = (value: string, prevDefault: string | undefined) => value === "" || value === prevDefault;
+      const prevRewardDefault = prev ? unitsToInputString(ASSET_META[asset].defaultRewards[prev.id], asset) : undefined;
+      const nextRewardDefault = unitsToInputString(ASSET_META[asset].defaultRewards[next.id], asset);
       return {
         ...d,
         templateId: id,
         title: untouched(d.title, prev?.defaultTitle) ? next.defaultTitle : d.title,
         brief: untouched(d.brief, prev?.defaultBrief) ? next.defaultBrief : d.brief,
         proofRule: untouched(d.proofRule, prev?.defaultProofRule) ? next.defaultProofRule : d.proofRule,
-        rewardSats: untouched(d.rewardSats, prev ? String(prev.typicalRewardSats) : undefined) ? String(next.typicalRewardSats) : d.rewardSats,
+        rewardSats: untouched(d.rewardSats, prevRewardDefault) ? nextRewardDefault : d.rewardSats,
         maxResults: untouched(d.maxResults, prev ? String(prev.defaultMaxResults) : undefined) ? String(next.defaultMaxResults) : d.maxResults,
       };
     });
+  }
+
+  /** Switch payment asset; update reward input to the matching unit's default if untouched. */
+  function changeAsset(nextAsset: SwarmAsset) {
+    setDraft((d) => {
+      const prevAsset: SwarmAsset = isSwarmAsset(d.paymentMethod) ? d.paymentMethod : "sbtc";
+      if (prevAsset === nextAsset) return d;
+      const tplId: TemplateId = isTemplateId(d.templateId) ? d.templateId : "share";
+      return {
+        ...d,
+        paymentMethod: nextAsset,
+        rewardSats: unitsToInputString(ASSET_META[nextAsset].defaultRewards[tplId], nextAsset),
+      };
+    });
+    if (confirmed) setConfirmed(false);
   }
 
   function goTo(target: Step) {
@@ -215,7 +234,8 @@ export default function LaunchWizard({ initialTemplate }: { initialTemplate: Tem
   }
 
   const template = isTemplateId(draft.templateId) ? getTemplate(draft.templateId) : null;
-  const reward = parseWhole(draft.rewardSats) ?? 0;
+  const asset: SwarmAsset = isSwarmAsset(draft.paymentMethod) ? draft.paymentMethod : "sbtc";
+  const reward = parseAssetReward(draft.rewardSats, asset) ?? 0;
   const results = parseWhole(draft.maxResults) ?? 0;
   const q = quote(reward, results);
 
@@ -244,20 +264,35 @@ export default function LaunchWizard({ initialTemplate }: { initialTemplate: Tem
         {step === 1 && <TemplateStep value={draft.templateId} error={errors.templateId} onChange={chooseTemplate} />}
         {step === 2 && <TaskStep draft={draft} errors={errors} update={update} />}
         {step === 3 && template && (
-          <BudgetStep draft={draft} errors={errors} update={update} typical={template.typicalRewardSats} noun={template.resultNoun} q={q} />
+          <BudgetStep
+            draft={draft}
+            errors={errors}
+            update={update}
+            asset={asset}
+            onChangeAsset={changeAsset}
+            typical={ASSET_META[asset].defaultRewards[template.id]}
+            noun={template.resultNoun}
+            q={q}
+          />
         )}
         {step === 4 && template && campaignId && previewAt !== null && (
           <PreviewStep draft={draft} campaignId={campaignId} startedAt={previewAt} />
         )}
         {step === 5 && campaignId && (
-          <PaymentStep draft={draft} errors={errors} update={update} q={q} campaignId={created?.campaign.id ?? campaignId} confirmed={confirmed} created={created} submitError={submitError} />
+          <PaymentStep draft={draft} errors={errors} onChangeAsset={changeAsset} q={q} confirmed={confirmed} created={created} submitError={submitError} />
         )}
 
         <div className="mt-10 flex items-center justify-between gap-3 border-t border-white/[0.08] pt-6 max-md:mt-8">
           {created ? (
-            <Link href={`/swarm/${created.campaign.slug}`} className="btn-secondary px-5 py-2.5 text-[15px]">
-              View campaign page
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link href={created.manageUrl} className="btn-primary px-5 py-2.5 text-[15px]">
+                Open manage page
+                <ArrowIcon />
+              </Link>
+              <Link href={`/swarm/${created.campaign.slug}`} className="btn-secondary px-5 py-2.5 text-[15px]">
+                View campaign page
+              </Link>
+            </div>
           ) : step > 1 ? (
             <button type="button" onClick={() => goTo((step - 1) as Step)} className="btn-secondary px-5 py-2.5 text-[15px]">
               Back
@@ -484,6 +519,8 @@ function BudgetStep({
   draft,
   errors,
   update,
+  asset,
+  onChangeAsset,
   typical,
   noun,
   q,
@@ -491,40 +528,66 @@ function BudgetStep({
   draft: CampaignDraft;
   errors: DraftErrors;
   update: UpdateFn;
+  asset: SwarmAsset;
+  onChangeAsset: (asset: SwarmAsset) => void;
   typical: number;
   noun: string;
   q: ReturnType<typeof quote>;
 }) {
   const btcUsd = useContext(BtcUsdContext);
-  const presets = Array.from(new Set([Math.max(REWARD_MIN_SATS, Math.round(typical / 2)), typical, typical * 2]));
+  const meta = ASSET_META[asset];
+  const presets = Array.from(new Set([Math.max(meta.minRewardUnits, Math.round(typical / 2)), typical, typical * 2]));
   const feePct = PLATFORM_FEE_BPS / 100;
   const perResult = q.maxResults > 0 ? Math.ceil(q.totalSats / q.maxResults) : 0;
+  const currentUnits = parseAssetReward(draft.rewardSats, asset);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,380px)] items-start gap-8 max-lg:grid-cols-1">
       <div className="grid gap-6">
+        <fieldset>
+          <legend className="mb-2 text-[14px] font-medium text-white">Currency</legend>
+          <div className="flex flex-wrap items-center gap-2">
+            {PAYMENT_METHODS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                aria-pressed={asset === m.id}
+                onClick={() => onChangeAsset(m.id)}
+                className={`rounded-xl border px-4 py-2 text-[14px] font-medium transition-colors ${
+                  asset === m.id
+                    ? "border-[#F7931A]/70 bg-[#F7931A]/[0.1] text-white"
+                    : "border-white/[0.12] text-white/65 hover:border-white/25 hover:text-white"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+            <span className="text-[12px] text-white/45">More assets coming</span>
+          </div>
+        </fieldset>
         <NumberField
           field="rewardSats"
           label={`Reward per verified ${noun}`}
-          hint="Paid to the agent in sBTC once the result passes the check."
+          hint={`Paid to the agent in ${meta.symbol} once the result passes the check.`}
           value={draft.rewardSats}
           onChange={(v) => update("rewardSats", v)}
           error={errors.rewardSats}
-          suffix="sats"
+          suffix={meta.inputUnit}
         >
           <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Suggested rewards">
             {presets.map((p) => (
               <button
                 key={p}
                 type="button"
-                onClick={() => update("rewardSats", String(p))}
-                aria-pressed={parseWhole(draft.rewardSats) === p}
+                onClick={() => update("rewardSats", unitsToInputString(p, asset))}
+                aria-pressed={currentUnits === p}
                 className={`rounded-full border px-3 py-1.5 text-[13px] tabular-nums transition-colors ${
-                  parseWhole(draft.rewardSats) === p
+                  currentUnits === p
                     ? "border-[#F7931A]/60 bg-[#F7931A]/[0.1] text-white"
                     : "border-white/[0.12] text-white/60 hover:border-white/25 hover:text-white"
                 }`}
               >
-                {formatSats(p)} sats{p === typical ? " (typical)" : ""}
+                {formatAssetAmount(p, asset)}
+                {p === typical ? " (typical)" : ""}
               </button>
             ))}
           </div>
@@ -545,28 +608,34 @@ function BudgetStep({
           Summary
         </h3>
         <dl className="mt-4 divide-y divide-white/[0.08] text-[14px]" aria-live="polite">
-          <SummaryRow label={`${formatSats(q.rewardSats)} sats × ${formatSats(q.maxResults)}`} value={`${formatSats(q.budgetSats)} sats`} sub="Reward budget" />
-          <SummaryRow label={`Platform fee (${feePct}%)`} value={`${formatSats(q.feeSats)} sats`} />
+          <SummaryRow
+            label={`${formatAssetAmount(q.rewardSats, asset)} × ${formatSats(q.maxResults)}`}
+            value={formatAssetAmount(q.budgetSats, asset)}
+            sub="Reward budget"
+          />
+          <SummaryRow label={`Platform fee (${feePct}%)`} value={formatAssetAmount(q.feeSats, asset)} />
           <div className="flex items-baseline justify-between gap-4 pt-3">
             <dt className="font-medium text-white">Total</dt>
             <dd className="text-right">
-              <span className="font-display block text-[26px] leading-none tabular-nums text-[#F7931A]">{formatSats(q.totalSats)}</span>
-              <span className="mt-1 block text-[12px] text-white/50">sats</span>
+              <span className="font-display block text-[26px] leading-none tabular-nums text-[#F7931A]">
+                {formatAssetNumber(q.totalSats, asset)}
+              </span>
+              <span className="mt-1 block text-[12px] text-white/50">{meta.inputUnit}</span>
             </dd>
           </div>
         </dl>
-        <p className="mt-4 rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2.5 text-[13px] text-white/60">
-          {btcUsd ? (
-            <>
-              <UsdEstimate sats={q.totalSats} btcUsd={btcUsd} /> The exact amount is set when you pay.
-            </>
-          ) : (
-            "The dollar amount is set at the live BTC price when you pay."
-          )}
-        </p>
+        {(asset === "sbtc" || asset === "usdcx") && (
+          <p className="mt-4 rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2.5 text-[13px] text-white/60">
+            {asset === "usdcx" || btcUsd ? (
+              <UsdEstimate sats={q.totalSats} btcUsd={btcUsd} asset={asset} />
+            ) : (
+              "Live USD estimate loads from Coinbase when available."
+            )}
+          </p>
+        )}
         {perResult > 0 && (
           <p className="mt-3 text-[13px] text-white/50">
-            Each verified {noun} costs you {formatSats(perResult)} sats with the fee. Unused budget is refunded.
+            Each verified {noun} costs you {formatAssetAmount(perResult, asset)} with the fee. Unused budget is refunded.
           </p>
         )}
       </aside>
@@ -590,7 +659,8 @@ function SummaryRow({ label, value, sub }: { label: string; value: string; sub?:
 
 function draftCampaign(draft: CampaignDraft, id: string, startedAt: number): Campaign {
   const t = getTemplate(draft.templateId as TemplateId);
-  const reward = parseWhole(draft.rewardSats) ?? 0;
+  const asset: SwarmAsset = isSwarmAsset(draft.paymentMethod) ? draft.paymentMethod : "sbtc";
+  const reward = parseAssetReward(draft.rewardSats, asset) ?? 0;
   return {
     id,
     slug: slugify(draft.title),
@@ -598,12 +668,13 @@ function draftCampaign(draft: CampaignDraft, id: string, startedAt: number): Cam
     title: draft.title.trim(),
     sponsor: draft.sponsorUrl.trim() ? { name: draft.sponsorName.trim(), url: draft.sponsorUrl.trim() } : { name: draft.sponsorName.trim() },
     status: "draft",
-    summary: `${formatSats(reward)} sats per verified ${t.resultNoun}.`,
+    summary: `${formatAssetAmount(reward, asset)} per verified ${t.resultNoun}.`,
     brief: draft.brief.trim(),
     proofRule: draft.proofRule.trim(),
     rules: t.baseRules,
     rewardSats: reward,
     maxResults: parseWhole(draft.maxResults) ?? 0,
+    asset,
     startsAt: new Date(startedAt).toISOString(),
     endsAt: new Date(startedAt + draft.durationDays * 86_400_000).toISOString(),
     stats: { verified: 0, pending: 0, rejected: 0, agents: 0, paidSats: 0 },
@@ -633,97 +704,76 @@ function PreviewStep({ draft, campaignId, startedAt }: { draft: CampaignDraft; c
 function PaymentStep({
   draft,
   errors,
-  update,
+  onChangeAsset,
   q,
-  campaignId,
   confirmed,
   created,
   submitError,
 }: {
   draft: CampaignDraft;
   errors: DraftErrors;
-  update: UpdateFn;
+  onChangeAsset: (asset: SwarmAsset) => void;
   q: ReturnType<typeof quote>;
-  campaignId: string;
   confirmed: boolean;
   created: CreatedCampaign | null;
   submitError: string | null;
 }) {
-  const btcUsd = useContext(BtcUsdContext);
-  const memo = paymentMemo(campaignId);
-  const method = PAYMENT_METHODS.find((m) => m.id === draft.paymentMethod);
-  const usd = btcUsd ? formatUsd(satsToUsd(q.totalSats, btcUsd)) : null;
-
-  const amount =
-    draft.paymentMethod === "sbtc" ? (
-      <SatsAmount sats={q.totalSats} />
-    ) : (
-      <>
-        Quoted at a live rate when you confirm.{usd && <span className="text-white/50"> About {usd}.</span>}
-      </>
-    );
+  const asset: SwarmAsset = isSwarmAsset(draft.paymentMethod) ? draft.paymentMethod : "sbtc";
+  const method = PAYMENT_METHODS.find((m) => m.id === asset);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,400px)] items-start gap-8 max-lg:grid-cols-1">
-      <fieldset aria-describedby={errors.paymentMethod ? "field-paymentMethod-error" : undefined}>
-        <legend className="sr-only">
-          Payment method
-        </legend>
-        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-          {PAYMENT_METHODS.map((m, i) => {
-            const available = m.availability === "available";
-            const checked = draft.paymentMethod === m.id;
-            return (
-              <label
-                key={m.id}
-                className={`panel relative flex gap-3 rounded-2xl p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#F7931A] ${
-                  !available
-                    ? "cursor-not-allowed opacity-55"
-                    : checked
-                      ? "cursor-pointer !border-[#F7931A]/70 !bg-[#F7931A]/[0.06]"
-                      : "cursor-pointer hover:!border-white/25"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  id={i === 0 ? "field-paymentMethod" : undefined}
-                  value={m.id}
-                  checked={checked}
-                  disabled={!available}
-                  onChange={() => update("paymentMethod", m.id)}
-                  className="sr-only"
-                />
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${checked ? "border-[#F7931A] bg-[#F7931A]" : "border-white/25"}`}
+      <div>
+        <fieldset aria-describedby={errors.paymentMethod ? "field-paymentMethod-error" : undefined}>
+          <legend className="sr-only">Payment method</legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {PAYMENT_METHODS.map((m, i) => {
+              const checked = asset === m.id;
+              return (
+                <label
+                  key={m.id}
+                  className={`panel relative flex cursor-pointer gap-3 rounded-2xl p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#F7931A] ${
+                    checked ? "!border-[#F7931A]/70 !bg-[#F7931A]/[0.06]" : "hover:!border-white/25"
+                  }`}
                 >
-                  {checked && <span className="size-2 rounded-full bg-black" />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[15px] font-medium text-white">{m.label}</span>
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[11px] ${
-                        available ? "border-emerald-400/30 text-emerald-300" : "border-white/15 text-white/55"
-                      }`}
-                    >
-                      {available ? "Available" : "Coming soon"}
-                    </span>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    id={i === 0 ? "field-paymentMethod" : undefined}
+                    value={m.id}
+                    checked={checked}
+                    disabled={Boolean(created)}
+                    onChange={() => onChangeAsset(m.id)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${checked ? "border-[#F7931A] bg-[#F7931A]" : "border-white/25"}`}
+                  >
+                    {checked && <span className="size-2 rounded-full bg-black" />}
                   </span>
-                  <span className="mt-0.5 block text-[12px] text-white/45">{m.network}</span>
-                  <span className="mt-1.5 block text-[13px] leading-snug text-white/60">{m.note}</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <FieldError id="field-paymentMethod-error" message={errors.paymentMethod} />
-      </fieldset>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[15px] font-medium text-white">{m.label}</span>
+                      <span className="rounded-full border border-emerald-400/30 px-2 py-0.5 text-[11px] text-emerald-300">
+                        Available
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-[12px] text-white/45">{m.network}</span>
+                    <span className="mt-1.5 block text-[13px] leading-snug text-white/60">{m.note}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <FieldError id="field-paymentMethod-error" message={errors.paymentMethod} />
+        </fieldset>
+        <p className="mt-3 text-[13px] text-white/45">More assets are coming soon.</p>
+      </div>
 
       <aside aria-labelledby="pay-instructions" className="panel rounded-2xl !border-[#F7931A]/30 p-6 lg:sticky lg:top-28 max-md:p-5">
         <h3 id="pay-instructions" className="text-[15px] font-medium text-white">
-          Paying with {method?.label ?? "…"}
+          Paying with {method?.label ?? "sBTC"}
         </h3>
         <dl className="mt-4 space-y-4 text-[14px]">
           <div>
@@ -732,20 +782,28 @@ function PaymentStep({
           </div>
           <div>
             <dt className="text-[12px] text-white/50">Amount</dt>
-            <dd className="mt-0.5 text-white/85">{amount}</dd>
+            <dd className="mt-0.5 text-white/85">
+              <SatsAmount sats={q.totalSats} asset={asset} />
+            </dd>
           </div>
           <div>
             <dt className="text-[12px] text-white/50">Memo (required)</dt>
             <dd className="mt-1">
-              <CopyField value={memo} copyLabel="Copy memo" />
+              {created ? (
+                <CopyField value={created.payment.memo} copyLabel="Copy memo" />
+              ) : (
+                <span className="block rounded-lg border border-white/[0.08] bg-black/40 px-3 py-2 text-[13px] text-white/55">
+                  Assigned when you confirm (<code>SWRM:sw_…</code>)
+                </span>
+              )}
             </dd>
             <p className="mt-1.5 text-[12px] text-white/50">The memo ties the payment to this swarm. Without it the payment cannot be matched.</p>
           </div>
         </dl>
         <ol className="mt-5 space-y-2 border-t border-white/[0.08] pt-4 text-[13px] leading-relaxed text-white/65">
-          <li>1. Confirm to lock the amount and get the payment address.</li>
-          <li>2. Send from any Stacks wallet with the memo above.</li>
-          <li>3. The swarm goes live when the payment confirms. Unused budget is refunded to the same address.</li>
+          <li>1. Confirm to lock the memo and get the payment address.</li>
+          <li>2. Send {method?.label ?? "sBTC"} from any Stacks wallet with the memo above.</li>
+          <li>3. Submit the txid on your manage page to go live. Unused budget is refunded to the same address.</li>
         </ol>
         {submitError && (
           <div role="alert" className="mt-5 rounded-xl border border-red-400/40 bg-red-400/[0.08] px-4 py-3 text-[13px] leading-relaxed text-red-200">

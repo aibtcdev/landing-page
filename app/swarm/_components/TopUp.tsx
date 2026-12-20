@@ -5,6 +5,7 @@
  * SWRM:{id}, then the transaction id, which /fund checks on-chain.
  */
 import { useState, type FormEvent } from "react";
+import { ASSET_META, isSwarmAsset } from "@/lib/swarm/catalog";
 import { TXID } from "@/lib/swarm/fund";
 import type { Campaign } from "@/lib/swarm/types";
 import { CopyField, SatsAmount, TextField, UsdEstimate, useBtcUsd } from "./form";
@@ -31,6 +32,8 @@ export default function TopUp({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const onTaste = campaign.status === "live" && !campaign.funded;
+  const asset = isSwarmAsset(payment.method) ? payment.method : "sbtc";
+  const assetLabel = ASSET_META[asset].symbol;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -79,11 +82,11 @@ export default function TopUp({
         <div>
           <dt className="text-[12px] text-white/50">Amount</dt>
           <dd className="mt-0.5 text-white/85">
-            <SatsAmount sats={payment.totalSats} />
+            <SatsAmount sats={payment.totalSats} asset={asset} />
           </dd>
-          {btcUsd ? (
+          {(asset === "sbtc" && btcUsd) || asset === "usdcx" ? (
             <dd className="mt-1 text-[13px] text-white/55">
-              <UsdEstimate sats={payment.totalSats} btcUsd={btcUsd} />
+              <UsdEstimate sats={payment.totalSats} btcUsd={btcUsd} asset={asset} />
             </dd>
           ) : null}
         </div>
@@ -94,7 +97,7 @@ export default function TopUp({
           </dd>
         </div>
         <div className="md:col-span-2">
-          <dt className="text-[12px] text-white/50">Send sBTC to</dt>
+          <dt className="text-[12px] text-white/50">Send {assetLabel} to</dt>
           <dd className="mt-1">
             {payment.address ? (
               <CopyField value={payment.address} copyLabel="Copy payment address" tone="plain" />

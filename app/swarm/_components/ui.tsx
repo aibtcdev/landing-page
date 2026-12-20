@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import BitcoinMark from "../../components/BitcoinMark";
-import { formatSats } from "@/lib/swarm/pricing";
-import type { CampaignStatus, SubmissionStatus, TemplateId } from "@/lib/swarm/types";
-import { getTemplate } from "@/lib/swarm/catalog";
+import { ASSET_META, getTemplate } from "@/lib/swarm/catalog";
+import { formatAssetNumber } from "@/lib/swarm/pricing";
+import type { CampaignStatus, SubmissionStatus, SwarmAsset, TemplateId } from "@/lib/swarm/types";
 import TemplateIcon from "./TemplateIcon";
 
 /** "Dec 17, 09:42 UTC". Fixed zone and locale so server and client agree. */
@@ -48,13 +48,15 @@ export function SectionHeading({
   );
 }
 
-/** Amount in sats with the Bitcoin mark. The unit is always written out. */
+/** Amount in sats / STX / USDCx. The unit is always written out. */
 export function Sats({
   value,
+  asset = "sbtc",
   size = "md",
   className = "",
 }: {
   value: number;
+  asset?: SwarmAsset;
   size?: "sm" | "md" | "lg";
   className?: string;
 }) {
@@ -63,9 +65,9 @@ export function Sats({
   const unit = size === "lg" ? "text-[15px]" : "text-[13px]";
   return (
     <span className={`inline-flex items-baseline gap-1.5 whitespace-nowrap tabular-nums ${className}`}>
-      <BitcoinMark size={mark} className="shrink-0 self-center" />
-      <span className={`${num} text-[#F7931A]`}>{formatSats(value)}</span>
-      <span className={`${unit} text-white/55`}>sats</span>
+      {asset === "sbtc" && <BitcoinMark size={mark} className="shrink-0 self-center" />}
+      <span className={`${num} text-[#F7931A]`}>{formatAssetNumber(value, asset)}</span>
+      <span className={`${unit} text-white/55`}>{ASSET_META[asset].inputUnit}</span>
     </span>
   );
 }

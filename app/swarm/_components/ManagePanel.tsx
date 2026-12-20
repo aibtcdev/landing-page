@@ -5,7 +5,7 @@
  * to the server in the page request); it is sent only as a Bearer header.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { needsFunding } from "@/lib/swarm/taste";
 import type { Campaign, Submission } from "@/lib/swarm/types";
 import { CopyField } from "./form";
@@ -22,49 +22,67 @@ interface ManageData {
   submissions: Submission[];
 }
 
-type Load = { state: "loading" } | { state: "no-token" } | { state: "error"; message: string } | { state: "ok"; data: ManageData };
+type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ok"; data: ManageData };
+
+function subscribeHash(cb: () => void) {
+  window.addEventListener("hashchange", cb);
+  return () => window.removeEventListener("hashchange", cb);
+}
+
+function getHashSnapshot(): string {
+  return window.location.hash.slice(1);
+}
+
+function getLocationSnapshot(): string {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function getWelcomeSnapshot(): boolean {
+  return new URLSearchParams(window.location.search).get("welcome") === "1";
+}
+
+const emptyString = () => "";
+const falseBool = () => false;
 
 export default function ManagePanel({ campaignId, slug }: { campaignId: string; slug: string }) {
-  const [token, setToken] = useState<string | null>(null);
+  const rawHash = useSyncExternalStore(subscribeHash, getHashSnapshot, emptyString);
+  const originPath = useSyncExternalStore(subscribeHash, getLocationSnapshot, emptyString);
+  const welcome = useSyncExternalStore(subscribeHash, getWelcomeSnapshot, falseBool);
+  const token = /^swm_[a-z0-9]{32}$/.test(rawHash) ? rawHash : null;
+  const manageLink = token && originPath ? `${originPath}#${token}` : "";
+
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [reloadTick, setReloadTick] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<"pending" | "all">("pending");
-  const [welcome, setWelcome] = useState(false);
-  const [manageLink, setManageLink] = useState("");
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("Does not meet the proof rule.");
 
   useEffect(() => {
-    const t = window.location.hash.slice(1);
-    if (/^swm_[a-z0-9]{32}$/.test(t)) {
-      setToken(t);
-      setManageLink(`${window.location.origin}${window.location.pathname}#${t}`);
-      setWelcome(new URLSearchParams(window.location.search).get("welcome") === "1");
-    } else setLoad({ state: "no-token" });
-  }, []);
-
-  const refresh = useCallback(async () => {
     if (!token) return;
-    try {
-      const res = await fetch(`/api/swarm/campaigns/${campaignId}/manage`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-      const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
-      if (!res.ok) setLoad({ state: "error", message: body.error ?? `Could not load (HTTP ${res.status}).` });
-      else setLoad({ state: "ok", data: body as ManageData });
-    } catch {
-      setLoad({ state: "error", message: "Network error. Check your connection and reload." });
-    }
-  }, [campaignId, token]);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/swarm/campaigns/${campaignId}/manage`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
+        if (!active) return;
+        if (!res.ok) setLoad({ state: "error", message: body.error ?? `Could not load (HTTP ${res.status}).` });
+        else setLoad({ state: "ok", data: body as ManageData });
+      } catch {
+        if (active) setLoad({ state: "error", message: "Network error. Check your connection and reload." });
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [campaignId, token, reloadTick]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  async function review(s: Submission, status: "verified" | "rejected") {
-    let reason: string | undefined;
-    if (status === "rejected") {
-      const r = window.prompt("Reason shown to the agent (optional):", "Does not meet the proof rule.");
-      if (r === null) return;
-      reason = r;
-    }
+  async function review(s: Submission, status: "verified" | "rejected", reason?: string) {
+    if (!token) return;
     setBusy(s.id);
     setNotice(null);
     try {
@@ -75,20 +93,21 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
       setNotice(res.ok ? `${s.agent.name}: ${status === "verified" ? "accepted" : "rejected"}.` : (body.error ?? `Failed (HTTP ${res.status}).`));
-      await refresh();
+      setRejectingId(null);
+      setReloadTick((n) => n + 1);
     } finally {
       setBusy(null);
     }
   }
 
-  if (load.state === "loading") return <p className="text-white/60">Loading your campaign…</p>;
-  if (load.state === "no-token")
+  if (!token)
     return (
       <div role="alert" className="panel rounded-2xl p-6 text-white/75">
         This page needs the private manage link you got when you launched the campaign (it ends in <code>#swm_…</code>). Open that link to
         review entries. <Link href={`/swarm/${slug}`} className="text-[#F7931A] underline">See the public page</Link>.
       </div>
     );
+  if (load.state === "loading") return <p className="text-white/60">Loading your campaign…</p>;
   if (load.state === "error")
     return (
       <div role="alert" className="panel rounded-2xl !border-red-400/40 p-6 text-red-200">
@@ -132,7 +151,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
           payment={payment}
           onFunded={(message) => {
             setNotice(message);
-            void refresh();
+            setReloadTick((n) => n + 1);
           }}
         />
       )}
@@ -166,7 +185,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
           ))}
         </div>
         <span className="text-[13px] text-white/50">
-          Reward <Sats value={campaign.rewardSats} size="sm" /> each
+          Reward <Sats value={campaign.rewardSats} asset={campaign.asset} size="sm" /> each
         </span>
       </div>
 
@@ -196,17 +215,57 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                 </p>
               </div>
               {s.paidSats == null && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {s.status !== "verified" && (
                     <button type="button" disabled={busy === s.id} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
                       Accept
                     </button>
                   )}
-                  {s.status !== "rejected" && (
-                    <button type="button" disabled={busy === s.id} onClick={() => review(s, "rejected")} className="btn-secondary px-4 py-2 text-[14px] disabled:opacity-60">
+                  {s.status !== "rejected" && rejectingId !== s.id && (
+                    <button
+                      type="button"
+                      disabled={busy === s.id}
+                      onClick={() => {
+                        setRejectingId(s.id);
+                        setRejectReason("Does not meet the proof rule.");
+                      }}
+                      className="btn-secondary px-4 py-2 text-[14px] disabled:opacity-60"
+                    >
                       Reject
                     </button>
                   )}
+                </div>
+              )}
+              {rejectingId === s.id && s.paidSats == null && (
+                <div className="mt-2 flex w-full flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
+                  <label htmlFor={`reject-${s.id}`} className="sr-only">
+                    Rejection reason
+                  </label>
+                  <input
+                    id={`reject-${s.id}`}
+                    type="text"
+                    value={rejectReason}
+                    maxLength={200}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder="Reason shown to the agent"
+                    className="min-w-[200px] flex-1 rounded-xl border border-white/[0.15] bg-black/50 px-3 py-2 text-[13px] text-white focus:border-[#F7931A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy === s.id}
+                    onClick={() => review(s, "rejected", rejectReason)}
+                    className="btn-primary px-3.5 py-2 text-[13px] disabled:opacity-60"
+                  >
+                    Confirm reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === s.id}
+                    onClick={() => setRejectingId(null)}
+                    className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
             </li>

@@ -65,9 +65,11 @@ it("walks all five steps, blocking on invalid input", async () => {
 
   await submit();
   expect(heading()).toBe("Choose how to pay");
-  expect(host.querySelector<HTMLInputElement>("input[value=card]")!.disabled).toBe(true);
+  expect(host.querySelector<HTMLInputElement>("input[value=stx]")!.disabled).toBe(false);
+  expect(host.querySelector<HTMLInputElement>("input[value=usdcx]")!.disabled).toBe(false);
   expect(host.querySelector<HTMLInputElement>("input[value=sbtc]")!.checked).toBe(true);
-  expect(host.textContent).toMatch(/SWRM:sw_[a-z0-9]{6}/);
+  expect(host.textContent).toContain("Assigned when you confirm");
+  expect(host.textContent).not.toMatch(/SWRM:sw_[a-z0-9]{6}/);
   const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
     const sent = JSON.parse(String(init.body));
     expect(sent.sponsorName).toBe("Acme Labs");
