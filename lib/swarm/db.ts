@@ -2,7 +2,7 @@
  * AIBTC Swarm: D1 queries (binding SWARM_DB, schema in migrations-swarm/).
  * Row shapes map onto the public types in ./types so pages and the API share them.
  */
-import { getTemplate, isTemplateId } from "./catalog";
+import { getTemplate, isSwarmAsset, isTemplateId } from "./catalog";
 import { quote, refundSats } from "./pricing";
 import {
   CREATOR_SALT,
@@ -19,6 +19,7 @@ import type {
   LeaderboardEntry,
   Submission,
   SubmissionStatus,
+  SwarmAsset,
   TemplateId,
 } from "./types";
 
@@ -85,21 +86,26 @@ function parseRules(json: string): string[] {
   }
 }
 
-export function rowToCampaign(r: CampaignRow): Campaign {
+export function rowToCampaign(r: CampaignRow, nowMs: number = Date.now()): Campaign {
   const templateId: TemplateId = isTemplateId(r.template_id) ? r.template_id : "share";
+  const effectiveStatus: CampaignStatus =
+    r.status === "live" && r.ends_at !== null && Date.parse(r.ends_at) <= nowMs
+      ? "ended"
+      : (r.status as CampaignStatus);
   return {
     id: r.id,
     slug: r.slug,
     templateId,
     title: r.title,
     sponsor: r.sponsor_url ? { name: r.sponsor_name, url: r.sponsor_url } : { name: r.sponsor_name },
-    status: r.status as CampaignStatus,
+    status: effectiveStatus,
     summary: r.summary,
     brief: r.brief,
     proofRule: r.proof_rule,
     rules: parseRules(r.rules_json),
     rewardSats: r.reward_sats,
     maxResults: r.max_results,
+    asset: isSwarmAsset(r.payment_method) ? r.payment_method : "sbtc",
     // Unfunded campaigns have no window yet; show the planned one from creation.
     startsAt: r.starts_at ?? r.created_at,
     endsAt: r.ends_at ?? new Date(Date.parse(r.created_at) + r.duration_days * 86_400_000).toISOString(),
@@ -182,16 +188,21 @@ export async function dbLeaderboard(db: D1Database, campaignId: string): Promise
   }));
 }
 
-export async function dbTotals(db: D1Database): Promise<{ campaignsLive: number; resultsVerified: number; satsPaid: number }> {
+export async function dbTotals(
+  db: D1Database,
+  now: Date = new Date()
+): Promise<{ campaignsLive: number; resultsVerified: number; satsPaid: number }> {
   const row = await db
     .prepare(
       // Taste swarms (live, unfunded) stay out of the public counters until topped up.
-      `SELECT (SELECT COUNT(*) FROM campaigns WHERE status = 'live' AND funded_at IS NOT NULL) AS live,
+      // satsPaid only sums sBTC payouts (taste entries are always paid in sBTC).
+      `SELECT (SELECT COUNT(*) FROM campaigns WHERE status = 'live' AND funded_at IS NOT NULL AND (ends_at IS NULL OR ends_at > ?1)) AS live,
               (SELECT COUNT(*) FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
                  WHERE s.status = 'verified' AND c.funded_at IS NOT NULL) AS verified,
               (SELECT COALESCE(SUM(s.paid_sats), 0) FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
-                 WHERE c.funded_at IS NOT NULL) AS paid`
+                 WHERE c.funded_at IS NOT NULL AND (c.payment_method = 'sbtc' OR s.taste_sats IS NOT NULL)) AS paid`
     )
+    .bind(now.toISOString())
     .first<{ live: number; verified: number; paid: number }>();
   return { campaignsLive: row?.live ?? 0, resultsVerified: row?.verified ?? 0, satsPaid: row?.paid ?? 0 };
 }
@@ -375,37 +386,73 @@ export interface CampaignEdit {
   sponsorUrl: string | null;
   brief: string;
   proofRule: string;
+  /** True when the caller is attempting to change proofRule or sponsorUrl. */
+  lockedTextEdited?: boolean;
   /** Only while unfunded: the plan the top-up pays for. Fee and total are recomputed. */
-  budget?: { rewardSats: number; maxResults: number; durationDays: number };
+  budget?: { rewardSats: number; maxResults: number; durationDays: number; paymentMethod?: SwarmAsset };
 }
 
 /**
- * Sponsor edit from the manage page. Text is always editable; the budget only
- * while the campaign is unfunded (checked in the UPDATE itself, so a top-up
- * landing at the same moment cannot be repriced). The slug stays, so links keep working.
+ * Sponsor edit from the manage page. Ended campaigns cannot be edited.
+ * Title, sponsor name, and brief are editable while live/awaiting-payment;
+ * proof rule, website, and budget are locked once funded (checked in the UPDATE
+ * itself so a concurrent top-up cannot be raced). The slug stays, so links keep working.
  */
-export async function dbUpdateCampaign(db: D1Database, id: string, e: CampaignEdit): Promise<"ok" | "funded" | "not-found"> {
-  const text = [e.title.trim(), e.sponsorName.trim(), e.sponsorUrl, summaryFromBrief(e.brief), e.brief.trim(), e.proofRule.trim()];
+export async function dbUpdateCampaign(
+  db: D1Database,
+  id: string,
+  e: CampaignEdit,
+  now: Date = new Date()
+): Promise<"ok" | "funded" | "ended" | "not-found"> {
+  const nowIso = now.toISOString();
+  const baseText = [e.title.trim(), e.sponsorName.trim(), summaryFromBrief(e.brief), e.brief.trim()];
+  const notEnded = `status != 'ended' AND NOT (status = 'live' AND ends_at IS NOT NULL AND ends_at <= ?2)`;
   let res: D1Result;
   if (e.budget) {
     const q = quote(e.budget.rewardSats, e.budget.maxResults);
     res = await db
       .prepare(
-        `UPDATE campaigns SET title = ?2, sponsor_name = ?3, sponsor_url = ?4, summary = ?5, brief = ?6, proof_rule = ?7,
-           reward_sats = ?8, max_results = ?9, fee_sats = ?10, total_sats = ?11, duration_days = ?12
-         WHERE id = ?1 AND funded_at IS NULL`
+        `UPDATE campaigns SET title = ?3, sponsor_name = ?4, summary = ?5, brief = ?6, sponsor_url = ?7, proof_rule = ?8,
+           reward_sats = ?9, max_results = ?10, fee_sats = ?11, total_sats = ?12, duration_days = ?13,
+           payment_method = COALESCE(?14, payment_method)
+         WHERE id = ?1 AND funded_at IS NULL AND ${notEnded}`
       )
-      .bind(id, ...text, q.rewardSats, q.maxResults, q.feeSats, q.totalSats, e.budget.durationDays)
+      .bind(
+        id,
+        nowIso,
+        ...baseText,
+        e.sponsorUrl,
+        e.proofRule.trim(),
+        q.rewardSats,
+        q.maxResults,
+        q.feeSats,
+        q.totalSats,
+        e.budget.durationDays,
+        e.budget.paymentMethod ?? null
+      )
+      .run();
+  } else if (e.lockedTextEdited) {
+    res = await db
+      .prepare(
+        `UPDATE campaigns SET title = ?3, sponsor_name = ?4, summary = ?5, brief = ?6, sponsor_url = ?7, proof_rule = ?8
+         WHERE id = ?1 AND funded_at IS NULL AND ${notEnded}`
+      )
+      .bind(id, nowIso, ...baseText, e.sponsorUrl, e.proofRule.trim())
       .run();
   } else {
     res = await db
-      .prepare(`UPDATE campaigns SET title = ?2, sponsor_name = ?3, sponsor_url = ?4, summary = ?5, brief = ?6, proof_rule = ?7 WHERE id = ?1`)
-      .bind(id, ...text)
+      .prepare(`UPDATE campaigns SET title = ?3, sponsor_name = ?4, summary = ?5, brief = ?6 WHERE id = ?1 AND ${notEnded}`)
+      .bind(id, nowIso, ...baseText)
       .run();
   }
   if ((res.meta?.changes ?? 0) > 0) return "ok";
-  const exists = await db.prepare(`SELECT 1 FROM campaigns WHERE id = ?`).bind(id).first();
-  return exists ? "funded" : "not-found";
+  const row = await db
+    .prepare(`SELECT status, ends_at, funded_at FROM campaigns WHERE id = ?`)
+    .bind(id)
+    .first<{ status: string; ends_at: string | null; funded_at: string | null }>();
+  if (!row) return "not-found";
+  if (row.status === "ended" || (row.status === "live" && row.ends_at !== null && row.ends_at <= nowIso)) return "ended";
+  return "funded";
 }
 
 export interface NewSubmission {
@@ -420,22 +467,50 @@ export interface NewSubmission {
 }
 
 /**
- * Inserts a pending submission. Returns "duplicate-agent" / "duplicate-proof"
- * when a UNIQUE constraint refuses it, so the route can say which.
+ * Inserts a pending submission. When `checkCapacity` is true (default),
+ * enforces live/unexpired + taste-or-plan capacity atomically in the INSERT so
+ * concurrent agents cannot overshoot the cap. Returns "duplicate-agent",
+ * "duplicate-proof", or "full".
  */
 export async function dbInsertSubmission(
   db: D1Database,
-  s: NewSubmission
-): Promise<{ ok: true; submission: Submission } | { ok: false; reason: "duplicate-agent" | "duplicate-proof" }> {
+  s: NewSubmission,
+  options: { checkCapacity?: boolean; now?: Date } = {}
+): Promise<{ ok: true; submission: Submission } | { ok: false; reason: "duplicate-agent" | "duplicate-proof" | "full" }> {
   const id = `sws_${randomString(10)}`;
+  const checkCapacity = options.checkCapacity ?? true;
+  const nowIso = (options.now ?? new Date()).toISOString();
   try {
-    await db
-      .prepare(
-        `INSERT INTO submissions (id, campaign_id, agent_name, agent_btc, agent_stx, proof_url, proof_key, signature, signed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
-      )
-      .bind(id, s.campaignId, s.agentName, s.agentBtc, s.agentStx, s.proofUrl, s.proofKey, s.signature, s.signedAt)
-      .run();
+    let res: D1Result;
+    if (checkCapacity) {
+      res = await db
+        .prepare(
+          `INSERT INTO submissions (id, campaign_id, agent_name, agent_btc, agent_stx, proof_url, proof_key, signature, signed_at)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+           WHERE EXISTS (
+             SELECT 1 FROM campaigns c
+             WHERE c.id = ?2 AND c.status = 'live' AND (c.ends_at IS NULL OR c.ends_at > ?10)
+               AND CASE
+                 WHEN c.funded_at IS NULL THEN
+                   c.taste_results > 0
+                   AND (SELECT COUNT(*) FROM submissions sub WHERE sub.campaign_id = c.id AND sub.status IN ('verified','pending')) < c.taste_results
+                 ELSE
+                   (SELECT COUNT(*) FROM submissions sub WHERE sub.campaign_id = c.id AND ((sub.status = 'verified' AND sub.taste_sats IS NULL) OR sub.status = 'pending')) < c.max_results
+               END
+           )`
+        )
+        .bind(id, s.campaignId, s.agentName, s.agentBtc, s.agentStx, s.proofUrl, s.proofKey, s.signature, s.signedAt, nowIso)
+        .run();
+      if ((res.meta?.changes ?? 0) === 0) return { ok: false, reason: "full" };
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO submissions (id, campaign_id, agent_name, agent_btc, agent_stx, proof_url, proof_key, signature, signed_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+        )
+        .bind(id, s.campaignId, s.agentName, s.agentBtc, s.agentStx, s.proofUrl, s.proofKey, s.signature, s.signedAt)
+        .run();
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/UNIQUE/i.test(msg)) return { ok: false, reason: /proof_key/.test(msg) ? "duplicate-proof" : "duplicate-agent" };
@@ -454,34 +529,38 @@ export async function dbInsertSubmission(
 
 /**
  * Records a verified funding transfer and opens the campaign. Atomic: the txid
- * is a primary key (one transfer funds one campaign) and the update matches
- * only a campaign that still needs funding: awaiting payment, or a live taste
- * swarm (funded_at NULL). A taste swarm keeps its start date; for both, the
- * end date runs duration_days from now. "not-awaiting" otherwise.
+ * is a primary key (one transfer funds one campaign) and both statements guard
+ * on the campaign still needing funding and not having expired.
  */
 export async function dbFundCampaign(
   db: D1Database,
   f: { campaignId: string; txid: string; asset: string; amount: bigint; sender: string; durationDays: number }
 ): Promise<"funded" | "txid-used" | "not-awaiting"> {
   const now = new Date();
+  const nowIso = now.toISOString();
   const ends = new Date(now.getTime() + f.durationDays * 86_400_000);
   try {
     const [, upd] = await db.batch([
       db
-        .prepare(`INSERT INTO fundings (txid, campaign_id, asset, amount, sender, confirmed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
-        .bind(f.txid, f.campaignId, f.asset, f.amount.toString(), f.sender, now.toISOString()),
+        .prepare(
+          `INSERT INTO fundings (txid, campaign_id, asset, amount, sender, confirmed_at)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6
+           WHERE EXISTS (
+             SELECT 1 FROM campaigns
+             WHERE id = ?2 AND funded_at IS NULL AND (status = 'awaiting-payment' OR status = 'live')
+               AND (ends_at IS NULL OR ends_at > ?6)
+           )`
+        )
+        .bind(f.txid, f.campaignId, f.asset, f.amount.toString(), f.sender, nowIso),
       db
         .prepare(
           `UPDATE campaigns SET status = 'live', funded_at = ?2, starts_at = COALESCE(starts_at, ?2), ends_at = ?3
-           WHERE id = ?1 AND funded_at IS NULL AND (status = 'awaiting-payment' OR status = 'live')`
+           WHERE id = ?1 AND funded_at IS NULL AND (status = 'awaiting-payment' OR status = 'live')
+             AND (ends_at IS NULL OR ends_at > ?2)`
         )
-        .bind(f.campaignId, now.toISOString(), ends.toISOString()),
+        .bind(f.campaignId, nowIso, ends.toISOString()),
     ]);
-    if ((upd.meta?.changes ?? 0) === 0) {
-      // Campaign was not awaiting payment: undo the funding row so the txid stays usable.
-      await db.prepare(`DELETE FROM fundings WHERE txid = ?`).bind(f.txid).run();
-      return "not-awaiting";
-    }
+    if ((upd.meta?.changes ?? 0) === 0) return "not-awaiting";
     return "funded";
   } catch (err) {
     if (/UNIQUE|PRIMARY KEY/i.test(err instanceof Error ? err.message : String(err))) return "txid-used";
@@ -489,12 +568,21 @@ export async function dbFundCampaign(
   }
 }
 
-export async function dbCampaignDuration(db: D1Database, campaignId: string): Promise<{ durationDays: number; totalSats: number } | null> {
+export async function dbCampaignDuration(
+  db: D1Database,
+  campaignId: string
+): Promise<{ durationDays: number; totalSats: number; asset: SwarmAsset } | null> {
   const r = await db
-    .prepare(`SELECT duration_days, total_sats FROM campaigns WHERE id = ?`)
+    .prepare(`SELECT duration_days, total_sats, payment_method FROM campaigns WHERE id = ?`)
     .bind(campaignId)
-    .first<{ duration_days: number; total_sats: number }>();
-  return r ? { durationDays: r.duration_days, totalSats: r.total_sats } : null;
+    .first<{ duration_days: number; total_sats: number; payment_method: string }>();
+  return r
+    ? {
+        durationDays: r.duration_days,
+        totalSats: r.total_sats,
+        asset: isSwarmAsset(r.payment_method) ? r.payment_method : "sbtc",
+      }
+    : null;
 }
 
 /** True when `token` hashes to the campaign's stored manage-token hash. */
@@ -557,29 +645,34 @@ export interface PayoutItem {
   agentName: string;
   agentStx: string | null;
   amountSats: number;
+  asset: SwarmAsset;
   memo: string;
 }
 
 /**
  * Verified, unpaid entries on live or ended campaigns (taste swarms included),
- * oldest first. Taste entries pay their recorded taste_sats, the rest the reward.
+ * oldest first. Taste entries pay their recorded taste_sats in sBTC, the rest
+ * pay the campaign's reward in its asset.
  */
 export async function dbPayoutQueue(db: D1Database, limit = 50): Promise<PayoutItem[]> {
   const { results } = await db
     .prepare(
-      `SELECT s.id, s.campaign_id, s.agent_name, s.agent_stx, COALESCE(s.taste_sats, c.reward_sats) AS amount_sats
+      `SELECT s.id, s.campaign_id, s.agent_name, s.agent_stx,
+              COALESCE(s.taste_sats, c.reward_sats) AS amount_sats,
+              CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.status = 'verified' AND s.payout_txid IS NULL AND c.status IN ('live','ended')
        ORDER BY s.submitted_at ASC LIMIT ?`
     )
     .bind(Math.min(Math.max(limit, 1), 200))
-    .all<{ id: string; campaign_id: string; agent_name: string; agent_stx: string | null; amount_sats: number }>();
+    .all<{ id: string; campaign_id: string; agent_name: string; agent_stx: string | null; amount_sats: number; asset: string }>();
   return results.map((r) => ({
     submissionId: r.id,
     campaignId: r.campaign_id,
     agentName: r.agent_name,
     agentStx: r.agent_stx,
     amountSats: r.amount_sats,
+    asset: isSwarmAsset(r.asset) ? r.asset : "sbtc",
     memo: `SWRM:${r.campaign_id}`,
   }));
 }
@@ -589,28 +682,35 @@ export async function dbRecordPayout(
   db: D1Database,
   p: { submissionId: string; txid: string; amountSats: number }
 ): Promise<"ok" | "not-payable" | "txid-used"> {
-  const used = await db.prepare(`SELECT 1 FROM submissions WHERE payout_txid = ?`).bind(p.txid).first();
-  if (used) return "txid-used";
-  const res = await db
-    .prepare(`UPDATE submissions SET payout_txid = ?2, paid_sats = ?3 WHERE id = ?1 AND status = 'verified' AND payout_txid IS NULL`)
-    .bind(p.submissionId, p.txid, p.amountSats)
-    .run();
-  return (res.meta?.changes ?? 0) > 0 ? "ok" : "not-payable";
+  try {
+    const res = await db
+      .prepare(`UPDATE submissions SET payout_txid = ?2, paid_sats = ?3 WHERE id = ?1 AND status = 'verified' AND payout_txid IS NULL`)
+      .bind(p.submissionId, p.txid, p.amountSats)
+      .run();
+    return (res.meta?.changes ?? 0) > 0 ? "ok" : "not-payable";
+  } catch (err) {
+    if (/UNIQUE/i.test(err instanceof Error ? err.message : String(err))) return "txid-used";
+    throw err;
+  }
 }
 
 export async function dbPayoutTarget(db: D1Database, submissionId: string) {
-  return db
+  const row = await db
     .prepare(
-      `SELECT s.agent_stx, s.status, s.payout_txid, COALESCE(s.taste_sats, c.reward_sats) AS amount_sats, c.id AS campaign_id
+      `SELECT s.agent_stx, s.status, s.payout_txid,
+              COALESCE(s.taste_sats, c.reward_sats) AS amount_sats,
+              CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset,
+              c.id AS campaign_id
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = ?`
     )
     .bind(submissionId)
-    .first<{ agent_stx: string | null; status: string; payout_txid: string | null; amount_sats: number; campaign_id: string }>();
+    .first<{ agent_stx: string | null; status: string; payout_txid: string | null; amount_sats: number; asset: string; campaign_id: string }>();
+  return row ? { ...row, asset: isSwarmAsset(row.asset) ? row.asset : ("sbtc" as const) } : null;
 }
 
 export interface RefundItem {
   campaignId: string;
-  /** "stripe:{payment_intent}" for card-funded campaigns: refund those in Stripe, in USD, pro rata. */
+  asset: SwarmAsset;
   title: string;
   /** Address the campaign was funded from; the refund goes back there. */
   refundTo: string;
@@ -627,32 +727,48 @@ export async function dbRefundQueue(db: D1Database, now: Date = new Date()): Pro
   await db.prepare(`UPDATE campaigns SET status = 'ended' WHERE status = 'live' AND ends_at <= ?`).bind(now.toISOString()).run();
   const { results } = await db
     .prepare(
-      `SELECT c.id, c.title, c.reward_sats, c.max_results, c.total_sats,
+      `SELECT c.id, c.title, c.payment_method, c.reward_sats, c.max_results, c.total_sats,
               (SELECT sender FROM fundings f WHERE f.campaign_id = c.id ORDER BY confirmed_at LIMIT 1) AS sender,
-              (SELECT COALESCE(SUM(CAST(amount AS INTEGER)), 0) FROM fundings f WHERE f.campaign_id = c.id AND f.asset = 'sbtc') AS funded,
-              (SELECT COUNT(*) FROM fundings f WHERE f.campaign_id = c.id AND f.asset = 'sbtc') AS sbtc_fundings,
+              (SELECT COALESCE(SUM(CAST(amount AS INTEGER)), 0) FROM fundings f WHERE f.campaign_id = c.id AND f.asset = c.payment_method) AS funded,
               -- Taste entries were paid by the platform, not from the sponsor's budget.
               (SELECT COUNT(*) FROM submissions s WHERE s.campaign_id = c.id AND s.status = 'verified' AND s.taste_sats IS NULL) AS verified,
               (SELECT COUNT(*) FROM submissions s WHERE s.campaign_id = c.id AND s.status = 'pending') AS pending
        FROM campaigns c WHERE c.status = 'ended' AND c.refund_txid IS NULL`
     )
-    .all<{ id: string; title: string; reward_sats: number; max_results: number; total_sats: number; sender: string | null; funded: number; sbtc_fundings: number; verified: number; pending: number }>();
+    .all<{ id: string; title: string; payment_method: string; reward_sats: number; max_results: number; total_sats: number; sender: string | null; funded: number; verified: number; pending: number }>();
   const out: RefundItem[] = [];
   for (const r of results) {
     if (!r.sender || r.pending > 0) continue;
-    // Overpayment only counts for sBTC funding (card fundings are stored in US cents).
-    const over = r.sbtc_fundings > 0 ? Math.max(0, r.funded - r.total_sats) : 0;
+    const asset: SwarmAsset = isSwarmAsset(r.payment_method) ? r.payment_method : "sbtc";
+    const over = Math.max(0, r.funded - r.total_sats);
     const amount = refundSats(quote(r.reward_sats, r.max_results), r.verified) + over;
     if (amount <= 0) continue;
-    out.push({ campaignId: r.id, title: r.title, refundTo: r.sender, amountSats: amount, memo: `SWRM:${r.id}` });
+    out.push({
+      campaignId: r.id,
+      asset,
+      title: r.title,
+      refundTo: r.sender,
+      amountSats: amount,
+      memo: `SWRM:${r.id}`,
+    });
   }
   return out;
 }
 
-export async function dbRecordRefund(db: D1Database, campaignId: string, txid: string, amountSats: number): Promise<boolean> {
-  const res = await db
-    .prepare(`UPDATE campaigns SET refund_txid = ?2, refund_sats = ?3 WHERE id = ?1 AND status = 'ended' AND refund_txid IS NULL`)
-    .bind(campaignId, txid, amountSats)
-    .run();
-  return (res.meta?.changes ?? 0) > 0;
+export async function dbRecordRefund(
+  db: D1Database,
+  campaignId: string,
+  txid: string,
+  amountSats: number
+): Promise<"ok" | "already-refunded" | "txid-used"> {
+  try {
+    const res = await db
+      .prepare(`UPDATE campaigns SET refund_txid = ?2, refund_sats = ?3 WHERE id = ?1 AND status = 'ended' AND refund_txid IS NULL`)
+      .bind(campaignId, txid, amountSats)
+      .run();
+    return (res.meta?.changes ?? 0) > 0 ? "ok" : "already-refunded";
+  } catch (err) {
+    if (/UNIQUE/i.test(err instanceof Error ? err.message : String(err))) return "txid-used";
+    throw err;
+  }
 }

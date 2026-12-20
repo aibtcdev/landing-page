@@ -49,12 +49,13 @@ function oneLine(v: unknown): string {
 }
 
 export function parseQuick(body: Record<string, unknown>): { ok: true; input: QuickInput } | { ok: false; fields: QuickErrors } {
-  const templateId = oneLine(body.templateId);
+  const rawTemplateId = oneLine(body.templateId);
+  const templateId = rawTemplateId || "find";
   const what = oneLine(body.what);
   const link = oneLine(body.link);
   const sponsorName = oneLine(body.sponsorName);
   const fields: QuickErrors = {};
-  if (!isTemplateId(templateId)) fields.templateId = "Pick what kind of swarm this is.";
+  if (rawTemplateId && !isTemplateId(rawTemplateId)) fields.templateId = "Pick what kind of swarm this is.";
   const whatError = lengthError("description", what, WHAT_LIMITS.min, WHAT_LIMITS.max);
   if (whatError) fields.what = whatError;
   const linkError = validateLink(link);

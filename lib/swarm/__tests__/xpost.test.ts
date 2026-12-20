@@ -30,4 +30,16 @@ describe("checkXPost", () => {
   it("does not count the footer's handle or date as post content", () => {
     expect(checkXPost({ ...good, html: html("hello", "sponsored") }, "examplebot", "swarm.example.com").join(" ")).toMatch(/disclosure/);
   });
+  it("keeps text after an em-dash in the post body and requires host boundaries", () => {
+    const withDash = {
+      ...good,
+      html: html("Real work on Bitcoin &mdash; try swarm.example.com/swarm #ad"),
+    };
+    expect(checkXPost(withDash, "examplebot", "swarm.example.com")).toEqual([]);
+    const subdomainTrick = {
+      ...good,
+      html: html("Check aibtc.com #ad"),
+    };
+    expect(checkXPost(subdomainTrick, "examplebot", "btc.com")).toEqual(["The post must link to btc.com."]);
+  });
 });

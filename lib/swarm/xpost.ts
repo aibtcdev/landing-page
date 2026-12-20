@@ -16,7 +16,8 @@ export interface OEmbed {
 
 /** oEmbed html -> plain text of the post (tags stripped, entities decoded). */
 export function postText(html: string): string {
-  const body = html.replace(/&mdash;[\s\S]*$/, ""); // drop the "— name (@handle) date" footer
+  const cut = html.lastIndexOf("&mdash;");
+  const body = cut >= 0 ? html.slice(0, cut) : html; // drop the "— name (@handle) date" footer
   return body
     .replace(/<a [^>]*>([\s\S]*?)<\/a>/gi, " $1 ")
     .replace(/<[^>]+>/g, " ")
@@ -37,9 +38,12 @@ export function checkXPost(o: OEmbed, expectedHandle: string, requiredHost: stri
     problems.push(`The post is by @${author ?? "unknown"}, not @${expectedHandle}.`);
   }
   const text = postText(o.html ?? "");
-  const lower = text.toLowerCase();
   const host = requiredHost?.toLowerCase().replace(/^www\./, "");
-  if (host && !lower.includes(host)) problems.push(`The post must link to ${host}.`);
+  if (host) {
+    const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hostRe = new RegExp(`(?:^|[^a-z0-9.-])${escaped}(?:$|[^a-z0-9.-])`, "i");
+    if (!hostRe.test(text)) problems.push(`The post must link to ${host}.`);
+  }
   if (!/(^|[^a-z0-9_])#ad([^a-z0-9_]|$)/i.test(text) && !/\bsponsored\b/i.test(text)) {
     problems.push('The post must carry a paid-post disclosure: "#ad" or "Sponsored".');
   }

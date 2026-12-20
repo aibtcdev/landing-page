@@ -34,18 +34,22 @@ async function launched(creator = "c1") {
 }
 
 let n = 0;
-async function submit(campaignId: string) {
+async function submit(campaignId: string, checkCapacity = true) {
   n++;
-  const r = await dbInsertSubmission(db, {
-    campaignId,
-    agentName: `agent${n}`,
-    agentBtc: `bc1qagent${n}`,
-    agentStx: `SPAGENT${n}`,
-    proofUrl: `https://x.com/a${n}/status/${100000 + n}`,
-    proofKey: `x.com/a${n}/status/${100000 + n}`,
-    signature: "sig",
-    signedAt: NOW.toISOString(),
-  });
+  const r = await dbInsertSubmission(
+    db,
+    {
+      campaignId,
+      agentName: `agent${n}`,
+      agentBtc: `bc1qagent${n}`,
+      agentStx: `SPAGENT${n}`,
+      proofUrl: `https://x.com/a${n}/status/${100000 + n}`,
+      proofKey: `x.com/a${n}/status/${100000 + n}`,
+      signature: "sig",
+      signedAt: NOW.toISOString(),
+    },
+    { checkCapacity, now: NOW }
+  );
   if (!r.ok) throw new Error(r.reason);
   return r.submission.id;
 }
@@ -96,9 +100,29 @@ describe("quick launch", () => {
 });
 
 describe("taste swarm review and payouts", () => {
+  it("atomically refuses submissions beyond the taste cap by default", async () => {
+    const { campaign } = await launched();
+    for (let i = 0; i < 3; i++) await submit(campaign.id);
+    const fourth = await dbInsertSubmission(
+      db,
+      {
+        campaignId: campaign.id,
+        agentName: "agent-extra",
+        agentBtc: "bc1qextra",
+        agentStx: "SPEXTRA",
+        proofUrl: "https://x.com/extra/status/999999",
+        proofKey: "x.com/extra/status/999999",
+        signature: "sig",
+        signedAt: NOW.toISOString(),
+      },
+      { now: NOW }
+    );
+    expect(fourth).toEqual({ ok: false, reason: "full" });
+  });
+
   it("verifies at most the taste while unfunded and pays those at the taste rate", async () => {
     const { campaign } = await launched();
-    const ids = [await submit(campaign.id), await submit(campaign.id), await submit(campaign.id), await submit(campaign.id)];
+    const ids = [await submit(campaign.id, false), await submit(campaign.id, false), await submit(campaign.id, false), await submit(campaign.id, false)];
     for (const id of ids.slice(0, 3)) expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: id, status: "verified" })).toBe("ok");
     expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: ids[3], status: "verified" })).toBe("full");
 
@@ -109,7 +133,7 @@ describe("taste swarm review and payouts", () => {
 
   it("a rejected taste entry frees its place", async () => {
     const { campaign } = await launched();
-    const ids = [await submit(campaign.id), await submit(campaign.id), await submit(campaign.id), await submit(campaign.id)];
+    const ids = [await submit(campaign.id, false), await submit(campaign.id, false), await submit(campaign.id, false), await submit(campaign.id, false)];
     for (const id of ids.slice(0, 3)) await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: id, status: "verified" });
     await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: ids[0], status: "rejected" });
     expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: ids[3], status: "verified" })).toBe("ok");
@@ -177,8 +201,8 @@ describe("top-up", () => {
     const paid = await submit(campaign.id);
     await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: paid, status: "verified" });
     const [refund] = await dbRefundQueue(db, new Date("2027-01-01T00:00:00.000Z"));
-    // Plan 2 x 1,000; one used from the plan, so 1,000 + 10% fee comes back.
-    expect(refund).toMatchObject({ campaignId: campaign.id, amountSats: 1_100, refundTo: "SPSPONSOR" });
+    // Plan 2 x 1,000; one used from the plan, so 1,000 comes back (0% fee).
+    expect(refund).toMatchObject({ campaignId: campaign.id, amountSats: 1_000, refundTo: "SPSPONSOR" });
   });
 });
 
@@ -201,7 +225,7 @@ describe("dbUpdateCampaign", () => {
     const { campaign } = await launched();
     expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), budget: { rewardSats: 2_000, maxResults: 10, durationDays: 14 } })).toBe("ok");
     const row = sql.prepare("SELECT reward_sats, max_results, fee_sats, total_sats, duration_days FROM campaigns WHERE id = ?").get(campaign.id);
-    expect({ ...row }).toEqual({ reward_sats: 2_000, max_results: 10, fee_sats: 2_000, total_sats: 22_000, duration_days: 14 });
+    expect({ ...row }).toEqual({ reward_sats: 2_000, max_results: 10, fee_sats: 0, total_sats: 20_000, duration_days: 14 });
 
     await fund(campaign.id, "0xtx1");
     expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), budget: { rewardSats: 1, maxResults: 1, durationDays: 7 } })).toBe("funded");
