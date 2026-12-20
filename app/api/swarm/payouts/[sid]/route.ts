@@ -5,10 +5,11 @@
  */
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { fetchStacksTx, keyedHiroClient } from "@/lib/hiro/transactions";
 import { isAdmin } from "@/lib/swarm/admin";
 import { swarmDb } from "@/lib/swarm/data";
 import { dbPayoutTarget, dbRecordPayout } from "@/lib/swarm/db";
-import { TXID, checkPayout, normaliseTxid, type HiroTx } from "@/lib/swarm/fund";
+import { TXID, checkPayout, hiroErrorToHttp, normaliseTxid } from "@/lib/swarm/fund";
 
 function fail(status: number, error: string) {
   return NextResponse.json({ error }, { status });
@@ -32,13 +33,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ sid: st
   if (target.status !== "verified" || target.payout_txid) return fail(409, "This entry is not verified-and-unpaid.");
   if (!target.agent_stx) return fail(409, "The agent has no Stacks address on record.");
 
-  const res = await fetch(`https://api.hiro.so/extended/v1/tx/${txid}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  if (!res || !res.ok) return fail(res?.status === 404 ? 404 : 503, "Could not read the transaction from the Stacks API.");
-  const problem = checkPayout((await res.json()) as HiroTx, {
+  const hiroKey = (env as CloudflareEnv & { HIRO_API_KEY?: string }).HIRO_API_KEY;
+  const txRead = await fetchStacksTx(keyedHiroClient(hiroKey), txid);
+  if (!txRead.ok) {
+    const err = hiroErrorToHttp(txRead.failure);
+    return fail(err.status, err.error);
+  }
+  const problem = checkPayout(txRead.value, {
     payFrom,
     recipient: target.agent_stx,
     amountSats: target.amount_sats,
     campaignId: target.campaign_id,
+    asset: target.asset,
   });
   if (problem) return fail(422, problem);
 

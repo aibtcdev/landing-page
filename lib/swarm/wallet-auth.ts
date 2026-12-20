@@ -1,0 +1,52 @@
+import { verifyStacksMessageSignature } from "@/lib/stacks-signature";
+
+/** Maximum age / clock skew for a swarm launch signature (10 minutes). */
+const MAX_SIGNATURE_AGE_MS = 10 * 60 * 1000;
+
+/**
+ * Deterministic off-chain message signed by the sponsor's Stacks wallet
+ * (via `stx_signMessage` — free, 0 gas) to prove ownership before creating a swarm.
+ */
+export function createSwarmMessage(creatorAddress: string, title: string, signedAt: string): string {
+  return `AIBTC Swarm Launch | ${creatorAddress.trim()} | ${title.trim()} | ${signedAt.trim()}`;
+}
+
+export function isStacksAddress(address: string): boolean {
+  return /^S[PMTN][A-Z0-9]{38,40}$/.test(address.trim());
+}
+
+export function verifySwarmLaunchSignature(params: {
+  creatorAddress: string;
+  creatorSignature: string;
+  signedAt: string;
+  title: string;
+  now?: number;
+}): { ok: true; address: string } | { ok: false; error: string } {
+  const address = params.creatorAddress.trim();
+  const signature = params.creatorSignature.trim();
+  const signedAt = params.signedAt.trim();
+
+  if (!address || !signature || !signedAt) {
+    return { ok: false, error: "Connect your Stacks wallet and sign the free launch message to create a swarm." };
+  }
+  if (!isStacksAddress(address)) {
+    return { ok: false, error: "Invalid Stacks wallet address." };
+  }
+
+  const ts = Date.parse(signedAt);
+  if (Number.isNaN(ts)) {
+    return { ok: false, error: "Invalid signature timestamp." };
+  }
+  const now = params.now ?? Date.now();
+  if (Math.abs(now - ts) > MAX_SIGNATURE_AGE_MS) {
+    return { ok: false, error: "Signature expired. Please sign again to create your swarm." };
+  }
+
+  const message = createSwarmMessage(address, params.title, signedAt);
+  const check = verifyStacksMessageSignature(signature, message);
+  if (!check.valid || check.address !== address) {
+    return { ok: false, error: "Wallet signature did not match your connected Stacks address." };
+  }
+
+  return { ok: true, address };
+}

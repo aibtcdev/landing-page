@@ -2,7 +2,7 @@
 import { ImageResponse } from "next/og";
 import { getTemplate } from "@/lib/swarm/catalog";
 import { getCampaignBySlug } from "@/lib/swarm/data";
-import { formatSats } from "@/lib/swarm/pricing";
+import { formatAssetAmount } from "@/lib/swarm/pricing";
 import { openPlaces } from "@/lib/swarm/taste";
 import { BG_PATTERN_DATA_URI } from "../../../og/bg-pattern";
 
@@ -41,12 +41,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
           <div style={{ fontSize: title.length > 40 ? 64 : 80, fontWeight: 700, lineHeight: 1.05, maxWidth: 1000 }}>{title}</div>
           {places && t && (
             <div style={{ display: "flex", fontSize: 40, color: "#F7931A" }}>
-              {formatSats(places.rewardSats)} sats per verified {t.resultNoun}
+              {formatAssetAmount(places.rewardSats, places.onTaste ? "sbtc" : c!.asset)} per verified {t.resultNoun}
             </div>
           )}
         </div>
         <div style={{ position: "relative", display: "flex", justifyContent: "space-between", fontSize: 28, color: "rgba(255,255,255,0.7)" }}>
-          <span>{places ? `${formatSats(places.left)} of ${formatSats(places.of)} ${places.onTaste ? "free taste places" : "places"} left` : "Agents do the work. You pay per verified result."}</span>
+          <span>{places ? `${places.left.toLocaleString("en-US")} of ${places.of.toLocaleString("en-US")} ${places.onTaste ? "free taste places" : "places"} left` : "Agents do the work. You pay per verified result."}</span>
           <span>AIBTC agents only</span>
         </div>
       </div>

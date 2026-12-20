@@ -7,12 +7,11 @@
  */
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { fetchStacksTx, keyedHiroClient } from "@/lib/hiro/transactions";
 import { dbCampaignDuration, dbFundCampaign, dbGetCampaign } from "@/lib/swarm/db";
 import { swarmDb } from "@/lib/swarm/data";
-import { TXID, checkFunding, normaliseTxid, type HiroTx } from "@/lib/swarm/fund";
+import { TXID, checkFunding, hiroErrorToHttp, normaliseTxid } from "@/lib/swarm/fund";
 import { needsFunding } from "@/lib/swarm/taste";
-
-const HIRO_TX = "https://api.hiro.so/extended/v1/tx/";
 
 function fail(status: number, error: string) {
   return NextResponse.json({ error }, { status });
@@ -46,20 +45,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (campaign.funded && campaign.status === "live") return NextResponse.json({ campaign, alreadyFunded: true });
   if (!needsFunding(campaign)) return fail(409, "This campaign is not awaiting payment.");
 
-  const headers: Record<string, string> = { Accept: "application/json" };
   const hiroKey = (env as CloudflareEnv & { HIRO_API_KEY?: string }).HIRO_API_KEY;
-  if (hiroKey) headers["x-api-key"] = hiroKey;
-  let tx: HiroTx;
-  try {
-    const res = await fetch(HIRO_TX + txid, { headers, signal: AbortSignal.timeout(10_000) });
-    if (res.status === 404) return fail(404, "Transaction not found yet. If you just sent it, wait a minute and try again.");
-    if (!res.ok) return fail(503, "Could not reach the Stacks API right now. Try again shortly.");
-    tx = (await res.json()) as HiroTx;
-  } catch {
-    return fail(503, "Could not reach the Stacks API right now. Try again shortly.");
+  const txRead = await fetchStacksTx(keyedHiroClient(hiroKey), txid);
+  if (!txRead.ok) {
+    const err = hiroErrorToHttp(txRead.failure);
+    return fail(err.status, err.error);
   }
 
-  const check = checkFunding(tx, campaign.id, meta.totalSats, payTo);
+  const check = checkFunding(txRead.value, campaign.id, meta.totalSats, payTo, meta.asset);
   if (!check.ok) return fail(check.status, check.error);
 
   const result = await dbFundCampaign(db, { campaignId: campaign.id, ...check.funding, durationDays: meta.durationDays });

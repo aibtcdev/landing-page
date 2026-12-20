@@ -9,11 +9,14 @@
  * "pending" and are verified against the proof rule before payout.
  */
 import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { verifyBitcoinSignature } from "@/lib/bitcoin-verify";
+import { lookupProfileByBtcAddress } from "@/lib/cache/agent-profile";
 import { submitMessage } from "@/lib/swarm/agent-api";
 import { OEMBED, checkXPost, type OEmbed } from "@/lib/swarm/xpost";
 import { dbGetCampaign, dbInsertSubmission } from "@/lib/swarm/db";
 import { swarmDb } from "@/lib/swarm/data";
+import { limitSwarmWrite } from "@/lib/swarm/http";
 import {
   SIGNATURE_WINDOW_SECONDS,
   campaignOpen,
@@ -32,8 +35,32 @@ interface RegistryAgent {
   owner?: string | null;
 }
 
-/** Looks the address up in the public AIBTC registry. undefined = registry unreachable. */
+/**
+ * Looks the address up directly in Worker D1 / KV when bound (avoiding self-fetch),
+ * falling back to the public AIBTC registry only in standalone deployments.
+ */
 async function registryAgent(btcAddress: string): Promise<RegistryAgent | null | undefined> {
+  try {
+    const { env } = await getCloudflareContext({ async: true });
+    if (env.DB) {
+      const row = await lookupProfileByBtcAddress(env.DB, btcAddress);
+      return row
+        ? {
+            btcAddress: row.btc_address,
+            stxAddress: row.stx_address,
+            displayName: row.display_name ?? undefined,
+            owner: row.owner,
+          }
+        : null;
+    }
+    if (env.VERIFIED_AGENTS) {
+      const kvAgent = await env.VERIFIED_AGENTS.get<RegistryAgent>(`btc:${btcAddress}`, "json");
+      return kvAgent ?? null;
+    }
+  } catch {
+    // Outside Worker context or bindings absent — fall through to HTTP lookup.
+  }
+
   try {
     const res = await fetch(AGENT_API + encodeURIComponent(btcAddress), {
       headers: { Accept: "application/json" },
@@ -64,6 +91,9 @@ function fail(status: number, error: string) {
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const limited = await limitSwarmWrite(req, "swarm-submit");
+  if (limited) return limited;
+
   const { id } = await params;
   const db = await swarmDb();
   if (!db) return fail(503, "Swarm storage is not configured on this deployment.");
@@ -139,6 +169,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     signedAt: b.signedAt,
   });
   if (!result.ok) {
+    if (result.reason === "full") {
+      const fresh = await dbGetCampaign(db, campaign.id).catch(() => null);
+      return fail(409, (fresh && campaignOpen(fresh)) ?? "This campaign has all the results it can pay for.");
+    }
     return fail(
       409,
       result.reason === "duplicate-agent"

@@ -92,24 +92,27 @@ describe("PATCH /api/swarm/campaigns/{id}/manage", () => {
     expect(view.campaign).toMatchObject({ title: "A better title", rewardSats: 2_000 });
     expect(view.campaign.sponsor.url).toBeUndefined();
     expect(view.durationDays).toBe(14);
-    expect(view.payment.totalSats).toBe(22_000);
+    expect(view.payment.totalSats).toBe(20_000);
 
     const got = await manageGet(new Request("https://swarm.test", { headers: { Authorization: `Bearer ${manageToken}` } }), params(campaign.id));
-    expect(((await got.json()) as { payment: { totalSats: number } }).payment.totalSats).toBe(22_000);
+    expect(((await got.json()) as { payment: { totalSats: number } }).payment.totalSats).toBe(20_000);
   });
 
   it("returns 400 with fields, reusing the wizard's validators", async () => {
     const { campaign, manageToken } = await launch();
-    const res = await patch(campaign.id, manageToken, { title: "short", rewardSats: "1.5", durationDays: 3 });
+    const res = await patch(campaign.id, manageToken, { title: "short", rewardSats: "1.5", durationDays: 0 });
     expect(res.status).toBe(400);
     expect(Object.keys(((await res.json()) as { fields: object }).fields).sort()).toEqual(["durationDays", "rewardSats", "title"]);
   });
 
-  it("refuses budget edits once topped up but still takes text", async () => {
+  it("refuses budget, proofRule, and sponsorUrl edits once topped up while keeping title editable, and allows switching asset while unfunded", async () => {
     const { campaign, manageToken } = await launch();
-    await dbFundCampaign(db, { campaignId: campaign.id, txid: "0xtx", asset: "sbtc", amount: BigInt(220_000), sender: "SPX", durationDays: 7 });
+    expect((await patch(campaign.id, manageToken, { paymentMethod: "stx", rewardSats: "2.5", maxResults: 4 })).status).toBe(200);
+    await dbFundCampaign(db, { campaignId: campaign.id, txid: "0xtx", asset: "stx", amount: BigInt(11_000_000), sender: "SPX", durationDays: 7 });
     expect((await patch(campaign.id, manageToken, { maxResults: 5 })).status).toBe(409);
-    expect((await patch(campaign.id, manageToken, { proofRule: "Link to a public post that mentions our wallet by name." })).status).toBe(200);
+    expect((await patch(campaign.id, manageToken, { proofRule: "Link to a public post that mentions our wallet by name." })).status).toBe(409);
+    expect((await patch(campaign.id, manageToken, { sponsorUrl: "https://evil.example" })).status).toBe(409);
+    expect((await patch(campaign.id, manageToken, { title: "Updated campaign title" })).status).toBe(200);
   });
 
   it("needs at least one field", async () => {
