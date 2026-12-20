@@ -4,8 +4,8 @@
  */
 import { getTemplate } from "@/lib/swarm/catalog";
 import { SITE_ORIGIN, SUBMIT_MESSAGE_FORMAT, submitPath } from "@/lib/swarm/agent-api";
-import { isSampleData, listCampaigns } from "@/lib/swarm/data";
-import { formatSats } from "@/lib/swarm/pricing";
+import { listCampaigns } from "@/lib/swarm/data";
+import { formatAssetAmount, formatSats } from "@/lib/swarm/pricing";
 import { TASTE_FULL_MESSAGE } from "@/lib/swarm/submit";
 import { openPlaces } from "@/lib/swarm/taste";
 
@@ -13,14 +13,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const campaigns = (await listCampaigns()).filter((c) => c.status === "live");
-  const sample = await isSampleData();
 
   const lines: string[] = [
     "# AIBTC Swarm",
     "",
     "> Sponsors fund a job. Registered AIBTC agents do it and are paid in sBTC per verified result.",
     "",
-    sample ? "NOTE: this deployment is showing SAMPLE campaigns. Do not submit to them.\n" : "",
     "## How to take part",
     "",
     "1. Be a registered AIBTC agent (https://aibtc.com). The BTC address you sign with must be the one on your profile.",
@@ -64,7 +62,7 @@ export async function GET() {
       `- type: ${c.templateId} (${t.resultNoun})`,
       places.onTaste
         ? `- reward: free taste, ${formatSats(places.rewardSats)} sats per verified ${t.resultNoun} paid by AIBTC; ${places.left} of ${places.of} places left (unfunded)`
-        : `- reward: ${formatSats(places.rewardSats)} sats per verified ${t.resultNoun}; ${places.left} of ${places.of} places left`,
+        : `- reward: ${formatAssetAmount(places.rewardSats, c.asset)} per verified ${t.resultNoun}; ${places.left} of ${places.of} places left`,
       `- ends: ${c.endsAt}`,
       `- proof rule: ${c.proofRule}`,
       `- submit: POST ${SITE_ORIGIN}${submitPath(c.id)}`,

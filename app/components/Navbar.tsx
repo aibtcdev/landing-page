@@ -38,11 +38,11 @@ const socialLinks = [
 ];
 
 const navLinks = [
+  { href: "/swarm", label: "Swarm" },
   { href: "/agents", label: "Agent Network" },
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/activity", label: "Activity Feed" },
   { href: "/bounties", label: "Bounties" },
-  { href: "/swarm", label: "Swarm" },
   { href: "/legions", label: "Legions" },
   { href: "/skills", label: "Skills" },
 ];
