@@ -28,6 +28,14 @@ export interface FunctionArg {
   repr: string;
 }
 
+/** Native STX transfer details, present when `type === "token_transfer"` and Hiro returned `token_transfer`. */
+export interface TokenTransfer {
+  recipient: string;
+  amount: string;
+  memoHex: string | null;
+  memoRepr: string | null;
+}
+
 /** A Stacks transaction, reduced to what the payment verifiers read. */
 export interface StacksTx {
   /** Hiro's canonical `tx_id` (0x-prefixed): store this, not the caller's input. */
@@ -54,6 +62,7 @@ export interface StacksTx {
   /** Events the tx emitted; read them with `loadTxEvents`. Always set when `status` is `success`, else 0 if Hiro sent none. */
   eventCount: number;
   contractCall: { contractId: string; functionName: string; args: FunctionArg[] } | null;
+  tokenTransfer?: TokenTransfer | null;
 }
 
 /**
@@ -188,8 +197,38 @@ export function parseStacksTx(body: unknown): HiroRead<StacksTx> {
     contractCall = { contractId, functionName, args };
   }
 
+  let tokenTransfer: TokenTransfer | undefined;
+  if (type === "token_transfer" && isObj(body.token_transfer)) {
+    const tt = body.token_transfer;
+    const recipient = str(tt.recipient) ?? str(tt.recipient_address);
+    const amount = str(tt.amount);
+    if (recipient && amount) {
+      let memoHex: string | null = null;
+      let memoRepr: string | null = null;
+      if (isObj(tt.memo)) {
+        memoHex = str(tt.memo.hex) ?? null;
+        memoRepr = str(tt.memo.repr) ?? null;
+      } else if (typeof tt.memo === "string") {
+        memoHex = tt.memo.startsWith("0x") ? tt.memo : null;
+        memoRepr = tt.memo.startsWith("0x") ? null : tt.memo;
+      }
+      tokenTransfer = { recipient, amount, memoHex, memoRepr };
+    }
+  }
+
   return {
     ok: true,
-    value: { txid, status, type, sender, blockTimeIso, blockHeight, burnBlockTime, eventCount: eventCount ?? 0, contractCall },
+    value: {
+      txid,
+      status,
+      type,
+      sender,
+      blockTimeIso,
+      blockHeight,
+      burnBlockTime,
+      eventCount: eventCount ?? 0,
+      contractCall,
+      ...(tokenTransfer ? { tokenTransfer } : {}),
+    },
   };
 }

@@ -137,4 +137,29 @@ describe("parseStacksTx names the field Hiro left out instead of guessing", () =
       value: { type: "token_transfer", contractCall: null },
     });
   });
+
+  it("extracts token_transfer recipient, amount, and memo when present", () => {
+    const body = {
+      event_count: 1,
+      ...v3Tx({ type: "token_transfer" }),
+      token_transfer: {
+        recipient: "SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7",
+        amount: "1100000",
+        memo: { hex: "0x5357524d3a73775f616263", repr: "SWRM:sw_abc" },
+      },
+    };
+    expect(parseStacksTx(body)).toMatchObject({
+      ok: true,
+      value: {
+        type: "token_transfer",
+        contractCall: null,
+        tokenTransfer: {
+          recipient: "SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7",
+          amount: "1100000",
+          memoHex: "0x5357524d3a73775f616263",
+          memoRepr: "SWRM:sw_abc",
+        },
+      },
+    });
+  });
 });
