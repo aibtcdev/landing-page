@@ -1,4 +1,4 @@
-import type { PaymentMethod, Template, TemplateId } from "./types";
+import type { PaymentMethod, SwarmAsset, Template, TemplateId } from "./types";
 
 /**
  * Campaign templates. Product config, not mock data: the wizard pre-fills
@@ -107,13 +107,62 @@ export function isTemplateId(value: unknown): value is TemplateId {
 }
 
 export const PAYMENT_METHODS: PaymentMethod[] = [
-  { id: "sbtc", label: "sBTC", network: "Stacks", availability: "available", note: "Exact amount in sats. Settles in about a minute." },
-  { id: "stx", label: "STX", network: "Stacks", availability: "coming-soon", note: "Amount quoted at a live rate when you confirm." },
-  { id: "usdcx", label: "USDCx", network: "Stacks", availability: "coming-soon", note: "Dollar stablecoin on Stacks, quoted when you confirm." },
-  { id: "btc-l1", label: "Bitcoin", network: "Bitcoin L1", availability: "coming-soon", note: "On-chain BTC to a deposit address." },
-  { id: "usdc", label: "USDC", network: "Ethereum and Base", availability: "coming-soon", note: "Stablecoin from other chains." },
-  { id: "card", label: "Card", network: "Card", availability: "coming-soon", note: "Pay by debit or credit card." },
+  { id: "sbtc", label: "sBTC", network: "Stacks", availability: "available", note: "Bitcoin on Stacks (priced in sats). Settles in about a minute." },
+  { id: "stx", label: "STX", network: "Stacks", availability: "available", note: "Native STX transfer with memo on Stacks." },
+  { id: "usdcx", label: "USDCx", network: "Stacks", availability: "available", note: "Dollar stablecoin on Stacks (SIP-010)." },
 ];
+
+export function isSwarmAsset(value: unknown): value is SwarmAsset {
+  return value === "sbtc" || value === "stx" || value === "usdcx";
+}
+
+export interface AssetMeta {
+  id: SwarmAsset;
+  label: string;
+  symbol: string;
+  inputUnit: string;
+  decimals: number;
+  inputScale: number;
+  minRewardUnits: number;
+  maxRewardUnits: number;
+  defaultRewards: Record<TemplateId, number>;
+}
+
+export const ASSET_META: Record<SwarmAsset, AssetMeta> = {
+  sbtc: {
+    id: "sbtc",
+    label: "sBTC",
+    symbol: "sBTC",
+    inputUnit: "sats",
+    decimals: 8,
+    inputScale: 1,
+    minRewardUnits: 100,
+    maxRewardUnits: 1_000_000,
+    defaultRewards: { share: 1_000, research: 5_000, find: 2_000, build: 25_000 },
+  },
+  stx: {
+    id: "stx",
+    label: "STX",
+    symbol: "STX",
+    inputUnit: "STX",
+    decimals: 6,
+    inputScale: 1_000_000,
+    minRewardUnits: 100_000, // 0.1 STX
+    maxRewardUnits: 10_000_000_000, // 10,000 STX
+    defaultRewards: { share: 1_000_000, research: 5_000_000, find: 2_000_000, build: 25_000_000 },
+  },
+  usdcx: {
+    id: "usdcx",
+    label: "USDCx",
+    symbol: "USDCx",
+    inputUnit: "USDCx",
+    decimals: 6,
+    inputScale: 1_000_000,
+    minRewardUnits: 100_000, // 0.10 USDCx
+    maxRewardUnits: 10_000_000_000, // 10,000 USDCx
+    defaultRewards: { share: 1_000_000, research: 5_000_000, find: 2_000_000, build: 25_000_000 },
+  },
+};
 
 /** Memo every campaign payment carries, so it can be matched on-chain. */
 export function paymentMemo(campaignId: string): string {

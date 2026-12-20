@@ -1,7 +1,8 @@
-import type { Quote } from "./types";
+import { ASSET_META } from "./catalog";
+import type { Quote, SwarmAsset } from "./types";
 
-/** Platform fee in basis points: 1000 = 10% of the reward budget. */
-export const PLATFORM_FEE_BPS = 1000;
+/** Platform fee in basis points: 0 = no platform fee for now. */
+export const PLATFORM_FEE_BPS = 0;
 
 /**
  * Fixed BTC/USD rate used only for "approx $" hints in the UI. Never used to
@@ -69,4 +70,39 @@ export function formatUsd(usd: number): string {
 export function paidFraction(paidSats: number, budgetSats: number): number {
   if (budgetSats <= 0) return 0;
   return Math.min(1, Math.max(0, paidSats / budgetSats));
+}
+
+function splitScaled(baseUnits: number, scale: number, withCommas: boolean): string {
+  const n = Math.max(0, Math.round(baseUnits));
+  if (scale <= 1) return withCommas ? n.toLocaleString("en-US") : String(n);
+  const whole = Math.floor(n / scale);
+  const frac = n % scale;
+  const wholeStr = withCommas ? whole.toLocaleString("en-US") : String(whole);
+  if (frac === 0) return wholeStr;
+  const digits = Math.round(Math.log10(scale));
+  const fracStr = String(frac).padStart(digits, "0").replace(/0+$/, "");
+  return `${wholeStr}.${fracStr}`;
+}
+
+/** Formats base units in the asset's display unit: "1,000" (sats) or "1.5" (STX/USDCx). */
+export function formatAssetNumber(baseUnits: number, asset: SwarmAsset): string {
+  return splitScaled(baseUnits, ASSET_META[asset].inputScale, true);
+}
+
+/** Formats base units with unit label: "1,000 sats", "1.5 STX", "1.5 USDCx". */
+export function formatAssetAmount(baseUnits: number, asset: SwarmAsset): string {
+  return `${formatAssetNumber(baseUnits, asset)} ${ASSET_META[asset].inputUnit}`;
+}
+
+/** Formats base units for on-chain payment instructions: "0.00001 sBTC", "1.5 STX", "1.5 USDCx". */
+export function formatOnChainAmount(baseUnits: number, asset: SwarmAsset): string {
+  if (asset === "sbtc") {
+    return `${splitScaled(baseUnits, SATS_PER_BTC, false)} sBTC`;
+  }
+  return `${splitScaled(baseUnits, ASSET_META[asset].inputScale, false)} ${ASSET_META[asset].symbol}`;
+}
+
+/** Plain unformatted input value for a reward field: "1000" for sBTC, "1.5" for STX/USDCx. */
+export function unitsToInputString(baseUnits: number, asset: SwarmAsset): string {
+  return splitScaled(baseUnits, ASSET_META[asset].inputScale, false);
 }

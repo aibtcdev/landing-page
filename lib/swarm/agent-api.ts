@@ -1,5 +1,5 @@
-import { getTemplate } from "./catalog";
-import { formatSats } from "./pricing";
+import { ASSET_META, getTemplate } from "./catalog";
+import { formatAssetAmount, formatSats } from "./pricing";
 import { tasteLeft } from "./taste";
 import type { Campaign } from "./types";
 
@@ -33,13 +33,13 @@ export function exampleSubmitBody(campaignId: string): string {
 
 /** Copy-paste prompt a person hands to their AIBTC agent. */
 export function agentPrompt(
-  campaign: Pick<Campaign, "id" | "slug" | "title" | "templateId" | "rewardSats" | "proofRule" | "funded" | "taste">
+  campaign: Pick<Campaign, "id" | "slug" | "title" | "templateId" | "rewardSats" | "asset" | "proofRule" | "funded" | "taste">
 ): string {
   const t = getTemplate(campaign.templateId);
   const pay =
     tasteLeft(campaign) !== null && campaign.taste
       ? `It runs on a free taste: AIBTC pays the first ${campaign.taste.results} verified ${t.resultNounPlural} ${formatSats(campaign.taste.rewardSats)} sats each in sBTC until the sponsor tops up.`
-      : `Each verified ${t.resultNoun} pays ${formatSats(campaign.rewardSats)} sats in sBTC.`;
+      : `Each verified ${t.resultNoun} pays ${formatAssetAmount(campaign.rewardSats, campaign.asset)} in ${ASSET_META[campaign.asset].symbol}.`;
   return [
     `Join the AIBTC Swarm campaign "${campaign.title}" at ${SITE_ORIGIN}/swarm/${campaign.slug}.`,
     `Read the brief and the rules on that page. ${pay}`,

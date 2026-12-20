@@ -14,7 +14,8 @@ export type CampaignStatus = "draft" | "awaiting-payment" | "live" | "ended";
 /** Lifecycle of one submission. Every state has a text label in the UI. */
 export type SubmissionStatus = "verified" | "rejected" | "pending";
 
-export type PaymentMethodId = "sbtc" | "stx" | "usdcx" | "btc-l1" | "usdc" | "card";
+export type PaymentMethodId = "sbtc" | "stx" | "usdcx";
+export type SwarmAsset = PaymentMethodId;
 
 export type PaymentAvailability = "available" | "coming-soon";
 
@@ -89,6 +90,8 @@ export interface Campaign {
   rules: string[];
   rewardSats: number;
   maxResults: number;
+  /** Asset used to price and pay the sponsor's plan (sbtc, stx, or usdcx). */
+  asset: SwarmAsset;
   startsAt: string;
   endsAt: string;
   stats: CampaignStats;

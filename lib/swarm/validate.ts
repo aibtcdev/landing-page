@@ -1,8 +1,8 @@
+import { ASSET_META, isSwarmAsset } from "./catalog";
 import {
   MAX_RESULTS_MAX,
   MAX_RESULTS_MIN,
-  REWARD_MAX_SATS,
-  REWARD_MIN_SATS,
+  formatAssetAmount,
   formatSats,
 } from "./pricing";
 
@@ -24,7 +24,9 @@ export interface CampaignDraft {
 export type DraftField = keyof CampaignDraft;
 export type DraftErrors = Partial<Record<DraftField, string>>;
 
-export const DURATION_OPTIONS = [7, 14, 30, 60] as const;
+export const DURATION_OPTIONS = [1, 3, 5] as const;
+export const DURATION_MIN_DAYS = 1;
+export const DURATION_MAX_DAYS = 90;
 
 export const LIMITS = {
   title: { min: 8, max: 80 },
@@ -48,6 +50,22 @@ export function parseWhole(value: string): number | null {
   if (!/^\d+$/.test(cleaned)) return null;
   const n = Number(cleaned);
   return Number.isSafeInteger(n) ? n : null;
+}
+
+/**
+ * Parse a reward input into base units for `asset`.
+ * - sbtc: whole sats ("1,000" -> 1000)
+ * - stx / usdcx: decimal with up to 6 fractional digits ("1.5" -> 1_500_000)
+ */
+export function parseAssetReward(value: string, asset: "sbtc" | "stx" | "usdcx"): number | null {
+  if (asset === "sbtc") return parseWhole(value);
+  const cleaned = value.replace(/[,_\s]/g, "");
+  const m = cleaned.match(/^(\d+)(?:\.(\d{1,6}))?$/);
+  if (!m) return null;
+  const whole = Number(m[1]);
+  const frac = m[2] ? Number(m[2].padEnd(6, "0")) : 0;
+  const units = whole * 1_000_000 + frac;
+  return Number.isSafeInteger(units) ? units : null;
 }
 
 /** Optional https link (sponsor site, quick-launch link). Empty is fine. */
@@ -81,18 +99,27 @@ export function validateTask(d: CampaignDraft): DraftErrors {
   }
   const urlError = validateLink(d.sponsorUrl);
   if (urlError) errors.sponsorUrl = urlError;
-  if (!(DURATION_OPTIONS as readonly number[]).includes(d.durationDays)) {
-    errors.durationDays = "Pick how long the swarm runs.";
+  if (!Number.isInteger(d.durationDays) || d.durationDays < DURATION_MIN_DAYS || d.durationDays > DURATION_MAX_DAYS) {
+    errors.durationDays = `Enter a whole number between ${DURATION_MIN_DAYS} and ${DURATION_MAX_DAYS} days.`;
   }
   return errors;
 }
 
 export function validateBudget(d: CampaignDraft): DraftErrors {
   const errors: DraftErrors = {};
-  const reward = parseWhole(d.rewardSats);
-  if (reward === null) errors.rewardSats = "Enter a whole number of sats.";
-  else if (reward < REWARD_MIN_SATS) errors.rewardSats = `The minimum reward is ${formatSats(REWARD_MIN_SATS)} sats.`;
-  else if (reward > REWARD_MAX_SATS) errors.rewardSats = `The maximum reward is ${formatSats(REWARD_MAX_SATS)} sats per result.`;
+  const asset = isSwarmAsset(d.paymentMethod) ? d.paymentMethod : "sbtc";
+  const meta = ASSET_META[asset];
+  const reward = parseAssetReward(d.rewardSats, asset);
+  if (reward === null) {
+    errors.rewardSats =
+      asset === "sbtc"
+        ? "Enter a whole number of sats."
+        : `Enter a valid ${meta.inputUnit} amount (up to ${meta.decimals} decimals).`;
+  } else if (reward < meta.minRewardUnits) {
+    errors.rewardSats = `The minimum reward is ${formatAssetAmount(meta.minRewardUnits, asset)}.`;
+  } else if (reward > meta.maxRewardUnits) {
+    errors.rewardSats = `The maximum reward is ${formatAssetAmount(meta.maxRewardUnits, asset)} per result.`;
+  }
 
   const results = parseWhole(d.maxResults);
   if (results === null) errors.maxResults = "Enter a whole number of results.";

@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { formatSatsShort, formatUsd, paidFraction, quote, refundSats, satsToUsd } from "../pricing";
-import { parseWhole, validateBudget, validatePayment, validateTask, type CampaignDraft } from "../validate";
+import { formatAssetAmount, formatSatsShort, formatUsd, paidFraction, quote, refundSats, satsToUsd } from "../pricing";
+import { parseAssetReward, parseWhole, validateBudget, validatePayment, validateTask, type CampaignDraft } from "../validate";
 import { submitMessage } from "../agent-api";
 import { paymentMemo } from "../catalog";
 
 describe("quote", () => {
-  it("adds a 10% platform fee to the reward budget", () => {
+  it("quotes reward budget with 0% platform fee", () => {
     expect(quote(1_000, 200)).toEqual({
       rewardSats: 1_000,
       maxResults: 200,
       budgetSats: 200_000,
-      feeSats: 20_000,
-      totalSats: 220_000,
+      feeSats: 0,
+      totalSats: 200_000,
     });
   });
 
-  it("rounds the fee up to a whole sat", () => {
+  it("keeps fee at 0 for odd reward amounts", () => {
     const q = quote(101, 1);
-    expect(q.feeSats).toBe(11);
-    expect(q.totalSats).toBe(112);
+    expect(q.feeSats).toBe(0);
+    expect(q.totalSats).toBe(101);
   });
 
   it("floors fractional and clamps negative inputs", () => {
@@ -28,9 +28,9 @@ describe("quote", () => {
 });
 
 describe("refundSats", () => {
-  it("refunds unused rewards and their share of the fee", () => {
+  it("refunds unused reward budget", () => {
     const q = quote(1_000, 250);
-    expect(refundSats(q, 96)).toBe(154 * 1_100);
+    expect(refundSats(q, 96)).toBe(154 * 1_000);
     expect(refundSats(q, 250)).toBe(0);
     expect(refundSats(q, 999)).toBe(0);
   });
@@ -96,7 +96,17 @@ describe("validation", () => {
   });
 
   it("refuses payment methods that are not available", () => {
-    expect(validatePayment({ ...draft, paymentMethod: "card" }, ["sbtc"]).paymentMethod).toBeTruthy();
+    expect(validatePayment({ ...draft, paymentMethod: "card" }, ["sbtc", "stx", "usdcx"]).paymentMethod).toBeTruthy();
+  });
+
+  it("parses and formats STX and USDCx decimal rewards into micro-units", () => {
+    expect(parseAssetReward("1.5", "stx")).toBe(1_500_000);
+    expect(parseAssetReward("0.05", "stx")).toBe(50_000);
+    expect(parseAssetReward("1.1234567", "usdcx")).toBeNull();
+    expect(formatAssetAmount(1_500_000, "stx")).toBe("1.5 STX");
+    expect(formatAssetAmount(2_000_000, "usdcx")).toBe("2 USDCx");
+    expect(validateBudget({ ...draft, paymentMethod: "stx", rewardSats: "2.5" })).toEqual({});
+    expect(validateBudget({ ...draft, paymentMethod: "usdcx", rewardSats: "0.05" }).rewardSats).toMatch(/minimum/);
   });
 });
 
