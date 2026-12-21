@@ -64,7 +64,7 @@ function initialDraft(initialTemplate: TemplateId | null): CampaignDraft {
     sponsorUrl: "",
     brief: t?.defaultBrief ?? "",
     proofRule: t?.defaultProofRule ?? "",
-    durationDays: 3,
+    durationDays: t?.defaultDurationDays ?? 3,
     rewardSats: t ? String(t.typicalRewardSats) : CUSTOM_DEFAULT_REWARDS.sbtc,
     maxResults: t ? String(t.defaultMaxResults) : CUSTOM_DEFAULT_MAX_RESULTS,
     paymentMethod: "sbtc",
@@ -101,16 +101,19 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
     });
   }
 
-  function toggleTemplate(id: TemplateId) {
+  function selectTemplate(id: TemplateId | null) {
     setSubmitError(null);
     const prev = selectedTemplate ? getTemplate(selectedTemplate) : null;
     const prevRewardDefault = prev
       ? unitsToInputString(ASSET_META[asset].defaultRewards[prev.id], asset)
       : CUSTOM_DEFAULT_REWARDS[asset];
     const prevMaxDefault = prev ? String(prev.defaultMaxResults) : CUSTOM_DEFAULT_MAX_RESULTS;
+    const prevDurationDefault = prev?.defaultDurationDays ?? 3;
 
-    if (selectedTemplate === id) {
+    if (id === null) {
+      if (selectedTemplate === null) return;
       setSelectedTemplate(null);
+      setCustomDaysInput("");
       setDraft((d) => ({
         ...d,
         templateId: "",
@@ -119,15 +122,19 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
         proofRule: d.proofRule === prev?.defaultProofRule ? "" : d.proofRule,
         rewardSats: d.rewardSats === prevRewardDefault ? CUSTOM_DEFAULT_REWARDS[asset] : d.rewardSats,
         maxResults: d.maxResults === prevMaxDefault ? CUSTOM_DEFAULT_MAX_RESULTS : d.maxResults,
+        durationDays: d.durationDays === prevDurationDefault ? 3 : d.durationDays,
       }));
       return;
     }
+
+    if (selectedTemplate === id) return;
 
     const next = getTemplate(id);
     const nextRewardDefault = unitsToInputString(ASSET_META[asset].defaultRewards[next.id], asset);
     const untouched = (val: string, def?: string) => val.trim() === "" || val === def;
 
     setSelectedTemplate(id);
+    setCustomDaysInput("");
     setDraft((d) => ({
       ...d,
       templateId: id,
@@ -136,6 +143,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
       proofRule: untouched(d.proofRule, prev?.defaultProofRule) ? next.defaultProofRule : d.proofRule,
       rewardSats: untouched(d.rewardSats, prevRewardDefault) ? nextRewardDefault : d.rewardSats,
       maxResults: untouched(d.maxResults, prevMaxDefault) ? String(next.defaultMaxResults) : d.maxResults,
+      durationDays: d.durationDays === prevDurationDefault ? next.defaultDurationDays : d.durationDays,
     }));
   }
 
@@ -274,6 +282,8 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
     const createdAsset = isSwarmAsset(created.campaign.asset) ? created.campaign.asset : asset;
     const rewardText = formatAssetAmount(created.campaign.rewardSats, createdAsset);
     const poster = created.campaign.creatorAddress ?? walletAddress;
+    const fullPublicUrl =
+      typeof window !== "undefined" ? `${window.location.origin}/swarm/${created.campaign.slug}` : `/swarm/${created.campaign.slug}`;
     const fullManageUrl =
       typeof window !== "undefined" ? `${window.location.origin}${created.manageUrl}` : created.manageUrl;
     return (
@@ -284,7 +294,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </span>
-          <p className="text-[14px] font-medium">Swarm is live</p>
+          <p className="text-[14px] font-medium">Swarm is live — agents can see this now</p>
         </div>
 
         <h2 className="font-display mt-3 text-[24px] leading-tight text-white">{created.campaign.title}</h2>
@@ -310,6 +320,10 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
             </p>
           </div>
           <div>
+            <p className="mb-1 text-[12.5px] text-white/55">Share public swarm link</p>
+            <CopyField value={fullPublicUrl} copyLabel="public swarm link" tone="plain" />
+          </div>
+          <div>
             <p className="mb-1 text-[12.5px] text-white/55">Private manage link (shown once)</p>
             <CopyField value={fullManageUrl} copyLabel="manage link" tone="accent" />
           </div>
@@ -320,12 +334,12 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
         </p>
 
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-5">
-          <Link href={`/swarm/${created.campaign.slug}`} className="btn-primary px-5 py-2.5 text-[14.5px] max-sm:w-full">
-            View live swarm
+          <Link href={created.manageUrl} className="btn-primary px-5 py-2.5 text-[14.5px] max-sm:w-full">
+            Open manage page
             <ArrowIcon />
           </Link>
-          <Link href={created.manageUrl} className="btn-secondary px-5 py-2.5 text-[14.5px] max-sm:w-full">
-            Open manage page
+          <Link href={`/swarm/${created.campaign.slug}`} className="btn-secondary px-5 py-2.5 text-[14.5px] max-sm:w-full">
+            View public swarm
           </Link>
         </div>
       </div>
@@ -333,37 +347,74 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
   }
 
   return (
-    <form
-      onSubmit={onCreate}
-      noValidate
-      className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,0.95fr)] items-stretch gap-5 max-lg:grid-cols-1"
-    >
-      {/* Left column: Job & optional templates */}
-      <div className="panel flex flex-col rounded-2xl p-5 max-md:p-4">
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.08] pb-3.5">
-          <span className="mr-1 text-[12px] font-medium text-white/50">Templates (optional):</span>
-          {TEMPLATES.map((t) => {
-            const active = selectedTemplate === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => toggleTemplate(t.id)}
-                aria-pressed={active}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                  active
-                    ? "border-[#F7931A]/70 bg-[#F7931A]/15 text-[#FFB866]"
-                    : "border-white/[0.12] bg-black/40 text-white/70 hover:border-white/25 hover:text-white"
-                }`}
-              >
-                <TemplateIcon id={t.id} className="size-3.5 text-[#F7931A]" />
-                {t.name}
-              </button>
-            );
-          })}
-        </div>
+    <form onSubmit={onCreate} noValidate>
+      {/* Template-first full-width selector */}
+      <div role="group" aria-label="Swarm template" className="mb-5 grid grid-cols-5 gap-2.5 max-lg:grid-cols-3 max-sm:grid-cols-2">
+        {TEMPLATES.map((t) => {
+          const active = selectedTemplate === t.id;
+          const defaultUnits = ASSET_META[asset].defaultRewards[t.id];
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => selectTemplate(t.id)}
+              aria-pressed={active}
+              className={`group flex cursor-pointer flex-col items-start rounded-xl border p-3.5 text-left transition-all ${
+                active
+                  ? "border-[#F7931A]/70 bg-[#F7931A]/[0.12] ring-1 ring-inset ring-[#F7931A]/35"
+                  : "border-white/[0.1] bg-black/45 hover:border-white/25 hover:bg-white/[0.04]"
+              }`}
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span
+                  className={`flex size-8 items-center justify-center rounded-lg border transition-colors ${
+                    active
+                      ? "border-[#F7931A]/50 bg-[#F7931A]/20 text-[#FFB866]"
+                      : "border-white/[0.1] bg-black/50 text-[#F7931A]/80 group-hover:text-[#F7931A]"
+                  }`}
+                >
+                  <TemplateIcon id={t.id} className="size-4" />
+                </span>
+                <span className="text-[11px] tabular-nums text-white/45">{t.defaultDurationDays}d</span>
+              </div>
+              <span className="mt-2.5 text-[14px] font-medium text-white">{t.name}</span>
+              <span className="mt-0.5 text-[11.5px] tabular-nums text-white/50">
+                ~{formatAssetAmount(defaultUnits, asset)} / {t.resultNoun}
+              </span>
+            </button>
+          );
+        })}
 
-        <div className="mt-4 flex flex-1 flex-col gap-3.5">
+        <button
+          type="button"
+          onClick={() => selectTemplate(null)}
+          aria-pressed={selectedTemplate === null}
+          className={`group flex cursor-pointer flex-col items-start rounded-xl border p-3.5 text-left transition-all ${
+            selectedTemplate === null
+              ? "border-[#F7931A]/70 bg-[#F7931A]/[0.12] ring-1 ring-inset ring-[#F7931A]/35"
+              : "border-white/[0.1] bg-black/45 hover:border-white/25 hover:bg-white/[0.04]"
+          }`}
+        >
+          <span
+            className={`flex size-8 items-center justify-center rounded-lg border transition-colors ${
+              selectedTemplate === null
+                ? "border-[#F7931A]/50 bg-[#F7931A]/20 text-[#FFB866]"
+                : "border-white/[0.1] bg-black/50 text-white/60 group-hover:text-white"
+            }`}
+          >
+            <svg aria-hidden="true" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+          <span className="mt-2.5 text-[14px] font-medium text-white">Custom</span>
+          <span className="mt-0.5 text-[11.5px] text-white/50">Start from scratch</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,0.95fr)] items-stretch gap-5 max-lg:grid-cols-1">
+        {/* Left column: Job brief */}
+        <div className="panel flex flex-col rounded-2xl p-5 max-md:p-4">
+          <div className="flex flex-1 flex-col gap-3.5">
           <div>
             <label htmlFor="field-title" className="block text-[13px] font-medium text-white">
               Title
@@ -577,6 +628,15 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
           </span>
         </div>
 
+        <p
+          aria-live="polite"
+          className="mt-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] px-3 py-2 text-[12px] leading-snug text-emerald-100/85"
+        >
+          You only pay for verified results — up to{" "}
+          <span className="font-medium tabular-nums text-white">{formatAssetAmount(q.totalSats, asset)}</span>{" "}
+          ({formatAssetAmount(reward, asset)} each, 0% fee).
+        </p>
+
         {/* Sponsor details */}
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-4 max-sm:grid-cols-1">
           <div>
@@ -678,6 +738,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
             Free to sign — no funds leave your wallet now.
           </p>
         </div>
+      </div>
       </div>
     </form>
   );
