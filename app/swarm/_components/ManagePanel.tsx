@@ -322,9 +322,11 @@ function Welcome({ campaign, manageLink }: { campaign: Campaign; manageLink: str
           Save this link now. It is shown once and it is the only way to edit, review and top up this swarm. Anyone with it can manage the swarm.
         </p>
       </div>
-      <Link href={`/swarm/${campaign.slug}`} className="btn-secondary mt-5 px-5 py-2.5 text-[14px]">
-        See the public page
-      </Link>
+      {live && (
+        <Link href={`/swarm/${campaign.slug}`} className="btn-secondary mt-5 px-5 py-2.5 text-[14px]">
+          See the public page
+        </Link>
+      )}
     </section>
   );
 }

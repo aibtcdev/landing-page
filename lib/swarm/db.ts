@@ -1,5 +1,5 @@
 /**
- * AIBTC Swarm: D1 queries (binding SWARM_DB, schema in migrations-swarm/).
+ * AIBTC Swarm: D1 queries (binding SWARM_DB or DB, schema in migrations/035_swarm.sql).
  * Row shapes map onto the public types in ./types so pages and the API share them.
  */
 import { getTemplate, isSwarmAsset, isTemplateId } from "./catalog";
@@ -73,7 +73,7 @@ const CAMPAIGN_SELECT = `
     (SELECT COUNT(*) FROM submissions s WHERE s.campaign_id = c.id AND s.status = 'pending')  AS pending,
     (SELECT COUNT(*) FROM submissions s WHERE s.campaign_id = c.id AND s.status = 'rejected') AS rejected,
     (SELECT COUNT(DISTINCT s.agent_btc) FROM submissions s WHERE s.campaign_id = c.id)        AS agents,
-    (SELECT COALESCE(SUM(s.paid_sats), 0) FROM submissions s WHERE s.campaign_id = c.id)     AS paid_sats,
+    (SELECT COALESCE(SUM(s.paid_sats), 0) FROM submissions s WHERE s.campaign_id = c.id AND (c.funded_at IS NULL OR s.taste_sats IS NULL)) AS paid_sats,
     (SELECT COUNT(*) FROM submissions s WHERE s.campaign_id = c.id AND s.status = 'verified' AND s.taste_sats IS NOT NULL) AS taste_verified
   FROM campaigns c`;
 
@@ -172,10 +172,12 @@ export async function dbListSubmissions(db: D1Database, campaignId: string, limi
 export async function dbLeaderboard(db: D1Database, campaignId: string): Promise<LeaderboardEntry[]> {
   const { results } = await db
     .prepare(
-      `SELECT agent_name, agent_btc,
-              SUM(status = 'verified') AS verified, COUNT(*) AS submitted, COALESCE(SUM(paid_sats), 0) AS earned
-       FROM submissions WHERE campaign_id = ?
-       GROUP BY agent_btc ORDER BY verified DESC, earned DESC, MIN(submitted_at) ASC LIMIT 50`
+      `SELECT s.agent_name, s.agent_btc,
+              SUM(s.status = 'verified') AS verified, COUNT(*) AS submitted,
+              COALESCE(SUM(CASE WHEN c.funded_at IS NULL OR s.taste_sats IS NULL THEN s.paid_sats ELSE 0 END), 0) AS earned
+       FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
+       WHERE s.campaign_id = ?
+       GROUP BY s.agent_btc ORDER BY verified DESC, earned DESC, MIN(s.submitted_at) ASC LIMIT 50`
     )
     .bind(campaignId)
     .all<{ agent_name: string; agent_btc: string; verified: number; submitted: number; earned: number }>();
@@ -609,12 +611,17 @@ export async function dbCheckManageToken(db: D1Database, campaignId: string, tok
 export async function dbReviewSubmission(
   db: D1Database,
   r: { campaignId: string; submissionId: string; status: "verified" | "rejected"; reason?: string }
-): Promise<"ok" | "not-found" | "paid" | "full"> {
+): Promise<"ok" | "not-found" | "paid" | "full" | "refunded"> {
   const sub = await db
-    .prepare(`SELECT status, payout_txid FROM submissions WHERE id = ? AND campaign_id = ?`)
+    .prepare(
+      `SELECT s.status, s.payout_txid, c.refund_txid
+       FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
+       WHERE s.id = ? AND s.campaign_id = ?`
+    )
     .bind(r.submissionId, r.campaignId)
-    .first<{ status: string; payout_txid: string | null }>();
+    .first<{ status: string; payout_txid: string | null; refund_txid: string | null }>();
   if (!sub) return "not-found";
+  if (sub.refund_txid) return "refunded";
   if (sub.payout_txid) return "paid";
   if (r.status === "verified" && sub.status !== "verified") {
     const res = await db
@@ -622,6 +629,7 @@ export async function dbReviewSubmission(
         `UPDATE submissions SET status = 'verified', reject_reason = NULL,
            taste_sats = (SELECT CASE WHEN funded_at IS NULL THEN taste_reward_sats END FROM campaigns WHERE id = ?2)
          WHERE id = ?1 AND campaign_id = ?2 AND payout_txid IS NULL
+           AND (SELECT refund_txid FROM campaigns WHERE id = ?2) IS NULL
            AND (SELECT CASE WHEN c.funded_at IS NULL
                   THEN (SELECT COUNT(*) FROM submissions WHERE campaign_id = ?2 AND status = 'verified') < c.taste_results
                   ELSE (SELECT COUNT(*) FROM submissions WHERE campaign_id = ?2 AND status = 'verified' AND taste_sats IS NULL) < c.max_results
@@ -629,16 +637,29 @@ export async function dbReviewSubmission(
       )
       .bind(r.submissionId, r.campaignId)
       .run();
-    return (res.meta?.changes ?? 0) > 0 ? "ok" : "full";
+    if ((res.meta?.changes ?? 0) > 0) return "ok";
+    const latest = await db
+      .prepare(`SELECT s.payout_txid, c.refund_txid FROM submissions s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = ? AND s.campaign_id = ?`)
+      .bind(r.submissionId, r.campaignId)
+      .first<{ payout_txid: string | null; refund_txid: string | null }>();
+    if (latest?.refund_txid) return "refunded";
+    if (latest?.payout_txid) return "paid";
+    return "full";
   }
-  await db
+  const res = await db
     .prepare(
       `UPDATE submissions SET status = ?3, reject_reason = ?4, taste_sats = CASE WHEN ?3 = 'rejected' THEN NULL ELSE taste_sats END
-       WHERE id = ?1 AND campaign_id = ?2 AND payout_txid IS NULL`
+       WHERE id = ?1 AND campaign_id = ?2 AND payout_txid IS NULL
+         AND (SELECT refund_txid FROM campaigns WHERE id = ?2) IS NULL`
     )
     .bind(r.submissionId, r.campaignId, r.status, r.status === "rejected" ? (r.reason?.trim().slice(0, 200) || "Does not meet the proof rule.") : null)
     .run();
-  return "ok";
+  if ((res.meta?.changes ?? 0) > 0) return "ok";
+  const latest = await db
+    .prepare(`SELECT c.refund_txid FROM submissions s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = ? AND s.campaign_id = ?`)
+    .bind(r.submissionId, r.campaignId)
+    .first<{ refund_txid: string | null }>();
+  return latest?.refund_txid ? "refunded" : "paid";
 }
 
 export interface PayoutItem {
@@ -664,6 +685,7 @@ export async function dbPayoutQueue(db: D1Database, limit = 50): Promise<PayoutI
               CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.status = 'verified' AND s.payout_txid IS NULL AND c.status IN ('live','ended')
+         AND (s.taste_sats IS NOT NULL OR c.refund_txid IS NULL)
        ORDER BY s.submitted_at ASC LIMIT ?`
     )
     .bind(Math.min(Math.max(limit, 1), 200))
@@ -703,7 +725,8 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
               COALESCE(s.taste_sats, c.reward_sats) AS amount_sats,
               CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset,
               c.id AS campaign_id
-       FROM submissions s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = ?`
+       FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
+       WHERE s.id = ? AND (s.taste_sats IS NOT NULL OR c.refund_txid IS NULL)`
     )
     .bind(submissionId)
     .first<{ agent_stx: string | null; status: string; payout_txid: string | null; amount_sats: number; asset: string; campaign_id: string }>();

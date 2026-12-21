@@ -6,8 +6,12 @@ import {
   dbFundCampaign,
   dbGetCampaign,
   dbInsertSubmission,
+  dbLeaderboard,
   dbPayoutQueue,
+  dbPayoutTarget,
   dbQuickLaunch,
+  dbRecordPayout,
+  dbRecordRefund,
   dbRefundQueue,
   dbReviewSubmission,
   dbTotals,
@@ -265,5 +269,52 @@ describe("dbUpdateCampaign", () => {
     expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), budget: { rewardSats: 1, maxResults: 1, durationDays: 7 } })).toBe("funded");
     expect(await dbUpdateCampaign(db, campaign.id, { ...edit(campaign), title: "Still editable text" })).toBe("ok");
     expect(await dbUpdateCampaign(db, "sw_missing", edit(campaign))).toBe("not-found");
+  });
+});
+
+describe("post-refund and taste isolation", () => {
+  it("blocks post-refund submission flips and excludes non-taste entries from payout queue", async () => {
+    const { campaign } = await dbCreateCampaign(db, { ...quick(), sponsorName: "Acme" });
+    await fund(campaign.id, "0xtx_fund");
+    const subId = await submit(campaign.id);
+    await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: subId, status: "rejected" });
+
+    const [refund] = await dbRefundQueue(db, new Date("2027-01-01T00:00:00.000Z"));
+    expect(refund.amountSats).toBe(campaign.rewardSats * campaign.maxResults);
+    expect(await dbRecordRefund(db, campaign.id, "0xtx_refund", refund.amountSats)).toBe("ok");
+
+    expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: subId, status: "verified" })).toBe("refunded");
+    expect(await dbPayoutQueue(db)).toEqual([]);
+    expect(await dbPayoutTarget(db, subId)).toBeNull();
+  });
+
+  it("excludes platform-paid taste sBTC payouts from funded campaign paidSats and leaderboard", async () => {
+    const { campaign } = await launched();
+    const tasteSub = await submit(campaign.id);
+    expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: tasteSub, status: "verified" })).toBe("ok");
+    expect(await dbRecordPayout(db, { submissionId: tasteSub, txid: "0xtx_taste_pay", amountSats: 500 })).toBe("ok");
+
+    // While unfunded, taste payout is shown in stats and leaderboard.
+    expect((await dbGetCampaign(db, campaign.id))!.stats.paidSats).toBe(500);
+    expect((await dbLeaderboard(db, campaign.id))[0].earnedSats).toBe(500);
+
+    // Switch to STX and top up: taste sBTC sats must not pollute the STX budget or leaderboard.
+    await dbUpdateCampaign(db, campaign.id, {
+      ...edit(campaign),
+      budget: { rewardSats: 1_000_000, maxResults: 2, durationDays: 7, paymentMethod: "stx" },
+    });
+    expect(
+      await dbFundCampaign(db, {
+        campaignId: campaign.id,
+        txid: "0xtx_stx_fund",
+        asset: "stx",
+        amount: BigInt(2_000_000),
+        sender: "SPSPONSOR",
+        durationDays: 7,
+      })
+    ).toBe("funded");
+
+    expect((await dbGetCampaign(db, campaign.id))!.stats.paidSats).toBe(0);
+    expect((await dbLeaderboard(db, campaign.id))[0].earnedSats).toBe(0);
   });
 });

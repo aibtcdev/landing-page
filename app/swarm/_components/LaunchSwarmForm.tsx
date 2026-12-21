@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ASSET_META, PAYMENT_METHODS, TEMPLATES, getTemplate, isSwarmAsset } from "@/lib/swarm/catalog";
-import { formatAssetAmount, quote, unitsToInputString } from "@/lib/swarm/pricing";
+import { formatAssetAmount, formatOnChainAmount, quote, unitsToInputString } from "@/lib/swarm/pricing";
 import type { Campaign, SwarmAsset, TemplateId } from "@/lib/swarm/types";
 import {
   DURATION_MAX_DAYS,
@@ -53,7 +53,7 @@ interface CreatedCampaign {
 interface StacksWalletProvider {
   request: (method: string, params?: Record<string, unknown>) => Promise<{
     result?: {
-      addresses?: Array<{ symbol?: string; type?: string; address?: string }>;
+      addresses?: Array<{ symbol?: string; type?: string; address?: string; publicKey?: string }>;
       signature?: string;
     };
   }>;
@@ -104,6 +104,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
   const [errors, setErrors] = useState<DraftErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [walletPublicKey, setWalletPublicKey] = useState<string | null>(null);
   const [walletName, setWalletName] = useState<string | null>(null);
   const [walletMissing, setWalletMissing] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -187,7 +188,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
     if (first) requestAnimationFrame(() => document.getElementById(`field-${first}`)?.focus());
   }
 
-  async function connectWallet(): Promise<{ address: string; provider: StacksWalletProvider } | null> {
+  async function connectWallet(): Promise<{ address: string; publicKey: string | null; provider: StacksWalletProvider } | null> {
     setSubmitError(null);
     setWalletMissing(false);
     const detected = getStacksProvider();
@@ -226,8 +227,9 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
         return null;
       }
       setWalletAddress(mainnetStx.address);
+      setWalletPublicKey(mainnetStx.publicKey ?? null);
       setWalletName(detected.name);
-      return { address: mainnetStx.address, provider: detected.provider };
+      return { address: mainnetStx.address, publicKey: mainnetStx.publicKey ?? null, provider: detected.provider };
     } catch {
       setSubmitError("Wallet connection was cancelled.");
       return null;
@@ -263,11 +265,13 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
 
     // Connect wallet if not connected yet
     let activeAddress = walletAddress;
+    let activePublicKey = walletPublicKey;
     let activeProvider = getStacksProvider()?.provider ?? null;
     if (!activeAddress || !activeProvider) {
       const connected = await connectWallet();
       if (!connected) return;
       activeAddress = connected.address;
+      activePublicKey = connected.publicKey;
       activeProvider = connected.provider;
     }
 
@@ -278,7 +282,10 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
       const message = createSwarmMessage(activeAddress, payload.title, signedAt);
       let creatorSignature: string | undefined;
       try {
-        const signResp = await activeProvider.request("stx_signMessage", { message });
+        const signResp = await activeProvider.request("stx_signMessage", {
+          message,
+          ...(activePublicKey ? { publicKey: activePublicKey } : {}),
+        });
         creatorSignature = signResp?.result?.signature;
       } catch {
         setSubmitError("Signature cancelled. Sign the free message in your wallet to launch.");
@@ -331,7 +338,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </span>
-          <p className="text-[14px] font-medium">Swarm created — send payment to go live</p>
+          <p className="text-[14px] font-medium">Swarm created. Send payment to go live.</p>
         </div>
 
         <h2 className="font-display mt-3 text-[24px] leading-tight text-white">{created.campaign.title}</h2>
@@ -341,7 +348,12 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
 
         <div className="mt-5 grid gap-3.5">
           <div>
-            <p className="mb-1 text-[12.5px] text-white/55">Amount to send</p>
+            <p className="mb-1 text-[12.5px] text-white/55">
+              Amount to send
+              {createdAsset === "sbtc" && (
+                <span className="ml-1.5 text-white/40">({formatOnChainAmount(createdQuote.totalSats, "sbtc")})</span>
+              )}
+            </p>
             <CopyField value={amountText} copyLabel="amount" tone="accent" />
           </div>
           <div>
@@ -361,16 +373,13 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
         </div>
 
         <p className="mt-4 text-[13px] text-white/55">
-          Bookmark your manage page — the manage link is shown once and lets you review submissions.
+          Bookmark your manage page. The manage link is shown once and lets you review submissions.
         </p>
 
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-5">
           <Link href={created.manageUrl} className="btn-primary px-5 py-2.5 text-[14.5px] max-sm:w-full">
             Open manage page
             <ArrowIcon />
-          </Link>
-          <Link href={`/swarm/${created.campaign.slug}`} className="btn-secondary px-5 py-2.5 text-[14.5px] max-sm:w-full">
-            View swarm page
           </Link>
         </div>
       </div>
