@@ -11,6 +11,7 @@ import { fetchStacksTx, keyedHiroClient } from "@/lib/hiro/transactions";
 import { dbCampaignDuration, dbFundCampaign, dbGetCampaign } from "@/lib/swarm/db";
 import { swarmDb } from "@/lib/swarm/data";
 import { TXID, checkFunding, hiroErrorToHttp, normaliseTxid } from "@/lib/swarm/fund";
+import { limitSwarmWrite } from "@/lib/swarm/http";
 import { needsFunding } from "@/lib/swarm/taste";
 
 function fail(status: number, error: string) {
@@ -18,6 +19,9 @@ function fail(status: number, error: string) {
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const limited = await limitSwarmWrite(req, "swarm-fund");
+  if (limited) return limited;
+
   const { id } = await params;
   const db = await swarmDb();
   if (!db) return fail(503, "Swarm storage is not configured on this deployment.");

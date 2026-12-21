@@ -1,6 +1,7 @@
 /**
- * Data access for AIBTC Swarm pages. Reads the SWARM_DB D1 database when the
- * Worker has it bound; when unbound or empty, returns clean empty results.
+ * Data access for AIBTC Swarm pages. Reads SWARM_DB if bound, otherwise the
+ * main landing-page D1 database (DB, schema in migrations/035_swarm.sql);
+ * when unbound or empty, returns clean empty results.
  */
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getCachedAgentList } from "@/lib/cache";
@@ -11,7 +12,7 @@ import type { Campaign, LeaderboardEntry, PlatformStats, Submission } from "./ty
 export async function swarmDb(): Promise<D1Database | null> {
   try {
     const { env } = await getCloudflareContext({ async: true });
-    return (env as CloudflareEnv).SWARM_DB ?? null;
+    return (env as CloudflareEnv).SWARM_DB ?? env.DB ?? null;
   } catch {
     return null;
   }

@@ -95,6 +95,8 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       setNotice(res.ok ? `${s.agent.name}: ${status === "verified" ? "accepted" : "rejected"}.` : (body.error ?? `Failed (HTTP ${res.status}).`));
       setRejectingId(null);
       setReloadTick((n) => n + 1);
+    } catch {
+      setNotice("Network error. Check your connection and try again.");
     } finally {
       setBusy(null);
     }

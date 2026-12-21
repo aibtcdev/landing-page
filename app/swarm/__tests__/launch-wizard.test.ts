@@ -52,13 +52,13 @@ it("walks all five steps, blocking on invalid input", async () => {
   await type("#field-sponsorName", "Acme Labs");
   await submit();
   expect(heading()).toBe("Set the reward");
-  expect(host.textContent).toContain("220,000");
+  expect(host.textContent).toContain("200,000");
 
   await type("#field-maxResults", "0");
   await submit();
   expect(heading()).toBe("Set the reward");
   await type("#field-maxResults", "50");
-  expect(host.textContent).toContain("55,000");
+  expect(host.textContent).toContain("50,000");
   await submit();
   expect(heading()).toBe("Preview the campaign page");
   expect(host.textContent).toContain("Sponsored by Acme Labs");

@@ -119,7 +119,7 @@ export default async function SwarmLandingPage() {
                         <span>{c.sponsor.name}</span>
                         <span>
                           {c.stats.agents} {c.stats.agents === 1 ? "agent" : "agents"} ·{" "}
-                          {c.status === "ended" ? "Ended" : <Countdown endsAt={c.endsAt} />}
+                          {c.status === "ended" ? "Ended" : <Countdown endsAt={c.endsAt} size="sm" />}
                         </span>
                       </div>
                     </div>

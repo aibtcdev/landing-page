@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 import { paymentMemo } from "@/lib/swarm/catalog";
 import { creatorHash, dbQuickLaunch } from "@/lib/swarm/db";
 import { payToAddress, swarmDb } from "@/lib/swarm/data";
-import { readJsonObject } from "@/lib/swarm/http";
+import { limitSwarmWrite, readJsonObject } from "@/lib/swarm/http";
 import {
   QUICK_LAUNCHES_PER_CREATOR_PER_DAY,
   TASTE_RESULTS,
@@ -21,6 +21,9 @@ import {
 const MAX_BODY_BYTES = 4_096;
 
 export async function POST(req: Request) {
+  const limited = await limitSwarmWrite(req, "swarm-quick");
+  if (limited) return limited;
+
   const db = await swarmDb();
   if (!db) return NextResponse.json({ error: "Swarm storage is not configured on this deployment." }, { status: 503 });
 

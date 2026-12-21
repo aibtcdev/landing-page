@@ -8,7 +8,8 @@ import { BG_PATTERN_DATA_URI } from "../../../og/bg-pattern";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const c = await getCampaignBySlug(slug);
+  const raw = await getCampaignBySlug(slug);
+  const c = raw && raw.status !== "draft" && raw.status !== "awaiting-payment" ? raw : null;
   const title = c?.title ?? "AIBTC Swarm";
   const t = c ? getTemplate(c.templateId) : null;
   const places = c ? openPlaces(c) : null;

@@ -72,7 +72,7 @@ export default function CampaignView({
           <p className="mt-3 text-[15px] text-white/60">
             Sponsored by{" "}
             {campaign.sponsor.url ? (
-              <a href={campaign.sponsor.url} className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white">
+              <a href={campaign.sponsor.url} target="_blank" rel="noopener noreferrer" className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white">
                 {campaign.sponsor.name}
               </a>
             ) : (

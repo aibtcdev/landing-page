@@ -54,8 +54,17 @@ async function submit(campaignId: string, checkCapacity = true) {
   return r.submission.id;
 }
 
-const fund = (campaignId: string, txid: string) =>
-  dbFundCampaign(db, { campaignId, txid, asset: "sbtc", amount: BigInt(1), sender: "SPSPONSOR", durationDays: 7 });
+const fund = (campaignId: string, txid: string) => {
+  const row = sql.prepare("SELECT total_sats FROM campaigns WHERE id = ?").get(campaignId) as { total_sats: number } | undefined;
+  return dbFundCampaign(db, {
+    campaignId,
+    txid,
+    asset: "sbtc",
+    amount: BigInt(row?.total_sats ?? 1),
+    sender: "SPSPONSOR",
+    durationDays: 7,
+  });
+};
 
 describe("quick launch", () => {
   it("first three swarms of the UTC day get a taste and go live, unfunded", async () => {
@@ -190,6 +199,31 @@ describe("top-up", () => {
     await dbRefundQueue(db, new Date("2027-01-01T00:00:00.000Z"));
     expect((await dbGetCampaign(db, campaign.id))!.status).toBe("ended");
     expect(await fund(campaign.id, "0xtx1")).toBe("not-awaiting");
+  });
+
+  it("refuses underpayment or asset mismatch atomically (TOCTOU guard)", async () => {
+    const { campaign } = await launched();
+    expect(
+      await dbFundCampaign(db, {
+        campaignId: campaign.id,
+        txid: "0xtx_under",
+        asset: "sbtc",
+        amount: BigInt(1),
+        sender: "SPSPONSOR",
+        durationDays: 7,
+      })
+    ).toBe("not-awaiting");
+    expect(
+      await dbFundCampaign(db, {
+        campaignId: campaign.id,
+        txid: "0xtx_asset",
+        asset: "stx",
+        amount: BigInt(1_000_000),
+        sender: "SPSPONSOR",
+        durationDays: 7,
+      })
+    ).toBe("not-awaiting");
+    expect((await dbGetCampaign(db, campaign.id))!.funded).toBe(false);
   });
 
   it("refunds count only entries paid from the sponsor's budget", async () => {

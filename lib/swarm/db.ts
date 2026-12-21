@@ -225,7 +225,7 @@ const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 function randomString(length: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   let out = "";
-  for (const b of bytes) out += ID_ALPHABET[b % ID_ALPHABET.length];
+  for (const b of bytes) out += ID_ALPHABET[b & 0x1f];
   return out;
 }
 
@@ -549,6 +549,7 @@ export async function dbFundCampaign(
              SELECT 1 FROM campaigns
              WHERE id = ?2 AND funded_at IS NULL AND (status = 'awaiting-payment' OR status = 'live')
                AND (ends_at IS NULL OR ends_at > ?6)
+               AND payment_method = ?3 AND total_sats <= CAST(?4 AS INTEGER)
            )`
         )
         .bind(f.txid, f.campaignId, f.asset, f.amount.toString(), f.sender, nowIso),
@@ -556,9 +557,10 @@ export async function dbFundCampaign(
         .prepare(
           `UPDATE campaigns SET status = 'live', funded_at = ?2, starts_at = COALESCE(starts_at, ?2), ends_at = ?3
            WHERE id = ?1 AND funded_at IS NULL AND (status = 'awaiting-payment' OR status = 'live')
-             AND (ends_at IS NULL OR ends_at > ?2)`
+             AND (ends_at IS NULL OR ends_at > ?2)
+             AND payment_method = ?4 AND total_sats <= CAST(?5 AS INTEGER)`
         )
-        .bind(f.campaignId, nowIso, ends.toISOString()),
+        .bind(f.campaignId, nowIso, ends.toISOString(), f.asset, f.amount.toString()),
     ]);
     if ((upd.meta?.changes ?? 0) === 0) return "not-awaiting";
     return "funded";

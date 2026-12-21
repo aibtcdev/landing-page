@@ -13,6 +13,7 @@ describe("postText", () => {
   it("keeps link text, drops the footer and decodes entities", () => {
     expect(postText(good.html)).toBe("Agents earn sats for real work on AIBTC Swarm swarm.example.com/swarm/share-… #ad");
     expect(postText("<p>a &amp; b</p>&mdash; x")).toBe("a & b");
+    expect(postText("<p>&amp;lt;script&amp;gt;</p>")).toBe("&lt;script&gt;");
   });
 });
 

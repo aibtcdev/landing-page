@@ -198,18 +198,36 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
 
     setConnecting(true);
     try {
-      const resp = await detected.provider.request("getAddresses");
-      const addresses = resp?.result?.addresses ?? [];
-      const stx =
-        addresses.find((a) => a.symbol?.toUpperCase() === "STX") ??
-        addresses.find((a) => typeof a.address === "string" && /^S[PMTN]/.test(a.address));
-      if (!stx?.address) {
-        setSubmitError(`Could not read a Stacks address from ${detected.name}.`);
+      let resp: Awaited<ReturnType<StacksWalletProvider["request"]>> | undefined;
+      try {
+        resp = await detected.provider.request("getAddresses");
+      } catch {
+        resp = undefined;
+      }
+      let addresses = resp?.result?.addresses ?? [];
+      if (addresses.length === 0) {
+        try {
+          resp = await detected.provider.request("stx_getAddresses");
+          addresses = resp?.result?.addresses ?? [];
+        } catch {
+          // Propagate empty addresses below if fallback also fails.
+        }
+      }
+      const mainnetStx =
+        addresses.find((a) => typeof a.address === "string" && /^S[PM][A-Z0-9]{38,40}$/.test(a.address)) ??
+        addresses.find((a) => a.symbol?.toUpperCase() === "STX" && typeof a.address === "string" && /^S[PM]/.test(a.address));
+      if (!mainnetStx?.address) {
+        const testnetStx = addresses.find((a) => typeof a.address === "string" && /^S[TN]/.test(a.address));
+        setSubmitError(
+          testnetStx
+            ? "Switch your wallet to Stacks Mainnet to launch a swarm."
+            : `Could not read a Stacks address from ${detected.name}.`
+        );
         return null;
       }
-      setWalletAddress(stx.address);
+      setWalletAddress(mainnetStx.address);
       setWalletName(detected.name);
-      return { address: stx.address, provider: detected.provider };
+      return { address: mainnetStx.address, provider: detected.provider };
     } catch {
       setSubmitError("Wallet connection was cancelled.");
       return null;
@@ -459,7 +477,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[13px] font-medium text-white">Reward &amp; budget</span>
           <div
-            role="tablist"
+            role="group"
             aria-label="Currency"
             className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-black/50 p-0.5"
           >
@@ -469,8 +487,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
                 <button
                   key={m.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => selectAsset(m.id)}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     active
@@ -572,8 +589,6 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
                 }}
                 aria-invalid={Boolean(errors.durationDays)}
                 aria-describedby={errors.durationDays ? "field-durationDays-error" : undefined}
-                min={DURATION_MIN_DAYS}
-                max={DURATION_MAX_DAYS}
                 className={`w-full rounded-xl border bg-black/60 py-1.5 pl-2.5 pr-6 text-[12.5px] tabular-nums text-white placeholder:text-white/35 focus:border-[#F7931A]/70 focus:outline-none ${
                   customDaysInput !== "" ? "border-[#F7931A]/70" : "border-white/[0.12]"
                 }`}

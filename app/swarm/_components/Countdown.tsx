@@ -42,8 +42,15 @@ export default function Countdown({
   const endLabel = formatUtc(endsAt, true);
 
   if (ended) {
+    if (size === "sm") {
+      return (
+        <span className="text-[12px] text-white/60">
+          Ended <time dateTime={endsAt}>{endLabel}</time>
+        </span>
+      );
+    }
     return (
-      <p className={size === "lg" ? "text-[15px] text-white/70" : "text-[13px] text-white/60"}>
+      <p className="text-[15px] text-white/70">
         Ended <time dateTime={endsAt}>{endLabel}</time>
       </p>
     );
@@ -65,14 +72,14 @@ export default function Countdown({
 
   if (size === "sm") {
     return (
-      <p className="text-[13px] text-white/60">
+      <span className="text-[12px] text-white/60">
         <span aria-hidden="true" className="tabular-nums text-white/85">
           {parts ? `${parts.d}d ${pad(parts.h)}h ${pad(parts.m)}m left` : "Ends"}
         </span>
         <span className="sr-only">
           Ends <time dateTime={endsAt}>{endLabel}</time>
         </span>
-      </p>
+      </span>
     );
   }
 

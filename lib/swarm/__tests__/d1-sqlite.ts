@@ -1,13 +1,13 @@
 /**
- * Test helper: a D1Database backed by node:sqlite in memory, with every
- * migration in migrations-swarm/ applied. Covers the D1 surface lib/swarm/db.ts
- * uses (prepare/bind/run/first/all, batch). Not a test file itself.
+ * Test helper: a D1Database backed by node:sqlite in memory, with the Swarm
+ * migration (migrations/035_swarm.sql) applied. Covers the D1 surface
+ * lib/swarm/db.ts uses (prepare/bind/run/first/all, batch). Not a test file itself.
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-const MIGRATIONS = path.resolve(__dirname, "../../../migrations-swarm");
+const SWARM_MIGRATION = path.resolve(__dirname, "../../../migrations/035_swarm.sql");
 
 class Statement {
   constructor(
@@ -34,9 +34,7 @@ class Statement {
 
 export function sqliteD1(): { db: D1Database; sql: DatabaseSync } {
   const sql = new DatabaseSync(":memory:");
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
-    sql.exec(readFileSync(path.join(MIGRATIONS, file), "utf8"));
-  }
+  sql.exec(readFileSync(SWARM_MIGRATION, "utf8"));
   const db = {
     prepare: (query: string) => new Statement(sql, query),
     // D1 runs a batch as one transaction: all statements succeed or none do.

@@ -12,7 +12,7 @@ export function createSwarmMessage(creatorAddress: string, title: string, signed
 }
 
 export function isStacksAddress(address: string): boolean {
-  return /^S[PMTN][A-Z0-9]{38,40}$/.test(address.trim());
+  return /^S[PM][A-Z0-9]{38,40}$/.test(address.trim());
 }
 
 export function verifySwarmLaunchSignature(params: {
@@ -29,6 +29,9 @@ export function verifySwarmLaunchSignature(params: {
   if (!address || !signature || !signedAt) {
     return { ok: false, error: "Connect your Stacks wallet and sign the free launch message to create a swarm." };
   }
+  if (/^S[TN][A-Z0-9]{38,40}$/.test(address)) {
+    return { ok: false, error: "Please switch your Stacks wallet to Mainnet to launch a swarm." };
+  }
   if (!isStacksAddress(address)) {
     return { ok: false, error: "Invalid Stacks wallet address." };
   }
@@ -43,7 +46,12 @@ export function verifySwarmLaunchSignature(params: {
   }
 
   const message = createSwarmMessage(address, params.title, signedAt);
-  const check = verifyStacksMessageSignature(signature, message);
+  let check: ReturnType<typeof verifyStacksMessageSignature>;
+  try {
+    check = verifyStacksMessageSignature(signature, message);
+  } catch {
+    return { ok: false, error: "Invalid wallet signature." };
+  }
   if (!check.valid || check.address !== address) {
     return { ok: false, error: "Wallet signature did not match your connected Stacks address." };
   }

@@ -14,6 +14,15 @@ export interface OEmbed {
   html?: string;
 }
 
+const HTML_ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+};
+
 /** oEmbed html -> plain text of the post (tags stripped, entities decoded). */
 export function postText(html: string): string {
   const cut = html.lastIndexOf("&mdash;");
@@ -21,14 +30,28 @@ export function postText(html: string): string {
   return body
     .replace(/<a [^>]*>([\s\S]*?)<\/a>/gi, " $1 ")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => HTML_ENTITIES[m] ?? m)
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function isHostChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[a-z0-9.-]/i.test(ch);
+}
+
+function containsHost(text: string, host: string): boolean {
+  const haystack = text.toLowerCase();
+  const needle = host.toLowerCase();
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return false;
+    const before = idx === 0 ? undefined : haystack[idx - 1];
+    const after = idx + needle.length >= haystack.length ? undefined : haystack[idx + needle.length];
+    if (!isHostChar(before) && !isHostChar(after)) return true;
+    from = idx + 1;
+  }
+  return false;
 }
 
 export function checkXPost(o: OEmbed, expectedHandle: string, requiredHost: string | null): string[] {
@@ -39,10 +62,8 @@ export function checkXPost(o: OEmbed, expectedHandle: string, requiredHost: stri
   }
   const text = postText(o.html ?? "");
   const host = requiredHost?.toLowerCase().replace(/^www\./, "");
-  if (host) {
-    const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const hostRe = new RegExp(`(?:^|[^a-z0-9.-])${escaped}(?:$|[^a-z0-9.-])`, "i");
-    if (!hostRe.test(text)) problems.push(`The post must link to ${host}.`);
+  if (host && !containsHost(text, host)) {
+    problems.push(`The post must link to ${host}.`);
   }
   if (!/(^|[^a-z0-9_])#ad([^a-z0-9_]|$)/i.test(text) && !/\bsponsored\b/i.test(text)) {
     problems.push('The post must carry a paid-post disclosure: "#ad" or "Sponsored".');
