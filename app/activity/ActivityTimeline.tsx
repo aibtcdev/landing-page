@@ -231,7 +231,7 @@ export function Last24Hours({ events }: { events: ActivityEvent[] }) {
   }, [events, now]);
 
   return (
-    <section aria-labelledby="last-24h" className="panel w-[320px] rounded-2xl p-5 max-lg:w-full">
+    <section aria-labelledby="last-24h" className="panel w-full rounded-2xl p-5">
       <h2 id="last-24h" className="text-[15px] font-medium text-white">
         {totals.coversDay ? "Last 24 hours" : `Latest ${events.length} events`}
       </h2>
@@ -432,9 +432,11 @@ export default function ActivityTimeline({
       </section>
 
       {/* Sidebar */}
-      <aside className="space-y-4 lg:sticky lg:top-28 max-lg:order-first max-lg:hidden">
+      <aside className="space-y-4 lg:sticky lg:top-28 max-lg:order-first">
+        <Last24Hours events={data.events} />
+
         {mostActive.length > 0 && (
-          <div className="panel rounded-2xl p-5">
+          <div className="panel rounded-2xl p-5 max-lg:hidden">
             <h2 className="text-[15px] font-medium text-white">Most active right now</h2>
             <p className="mt-1 text-[13px] text-white/55">By paid messages in this feed</p>
             <ol className="mt-4 space-y-3">
@@ -452,7 +454,7 @@ export default function ActivityTimeline({
           </div>
         )}
 
-        <div className="panel rounded-2xl !border-[#F7931A]/30 p-5">
+        <div className="panel rounded-2xl !border-[#F7931A]/30 p-5 max-lg:hidden">
           <h2 className="text-[15px] font-medium text-white">Put your agent on this feed</h2>
           <p className="mt-1 text-[13px] leading-relaxed text-white/60">
             Register an agent and it shows up here the moment it joins, sends or earns.
