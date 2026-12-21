@@ -49,9 +49,9 @@
      tokens; UI text sits on 11 / 12 / 13 / 14 / 15 / 16 / 18 / 20 / 24. */
   --text-hero: clamp(32px, 3.8vw, 52px);
   --text-hero--line-height: 1.1;
-  --text-h1: clamp(28px, 3.2vw, 40px);
+  --text-h1: clamp(22px, 2.1vw, 28px);
   --text-h1--line-height: 1.1;
-  --text-h2: clamp(22px, 2.6vw, 32px);
+  --text-h2: clamp(20px, 1.9vw, 25px);
   --text-h2--line-height: 1.15;
   --text-h3: clamp(18px, 1.8vw, 22px);
   --text-h3--line-height: 1.25;
