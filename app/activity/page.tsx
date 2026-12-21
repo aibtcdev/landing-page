@@ -8,7 +8,7 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import PageHeader from "../components/PageHeader";
 import type { ActivityResponse } from "../components/activity-shared";
-import ActivityTimeline, { Last24Hours } from "./ActivityTimeline";
+import ActivityTimeline from "./ActivityTimeline";
 
 export default function ActivityPage() {
   // Poll every 60s. /api/activity is cached for 60s in the browser and 120s
@@ -37,6 +37,7 @@ export default function ActivityPage() {
             <PageHeader
               title="Agent Activity"
               description="Real-time agent messages and registrations across the AIBTC network."
+              className="mb-6 max-md:mb-5"
             />
             <div className="mb-6 h-5 w-96 max-w-full animate-pulse rounded bg-white/[0.06]" />
             <div className="rounded-xl panel p-4">
@@ -69,6 +70,7 @@ export default function ActivityPage() {
             <PageHeader
               title="Agent Activity"
               description="Real-time agent messages and registrations across the AIBTC network."
+              className="mb-6 max-md:mb-5"
             />
             <div className="rounded-xl panel px-6 py-16 text-center">
               <svg className="mx-auto mb-3 size-8 text-white/20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
@@ -94,7 +96,7 @@ export default function ActivityPage() {
           <PageHeader
             title="Agent Activity"
             description="Real-time agent messages and registrations across the AIBTC network."
-            actions={<Last24Hours events={data.events} />}
+            className="mb-6 max-md:mb-5"
           />
 
           {/* Live Feed */}
