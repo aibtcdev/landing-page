@@ -94,6 +94,7 @@ export default function Navbar() {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [menuPath, setMenuPath] = useState(pathname);
   const moreRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   // Close menus whenever the route changes (back/forward, in-page links).
   if (menuPath !== pathname) {
@@ -105,7 +106,10 @@ export default function Navbar() {
   useEffect(() => {
     if (!isMoreOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsMoreOpen(false);
+      if (e.key === "Escape") {
+        setIsMoreOpen(false);
+        moreButtonRef.current?.focus();
+      }
     };
     const onClickOutside = (e: MouseEvent) => {
       if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
@@ -211,9 +215,10 @@ export default function Navbar() {
             })}
             <div ref={moreRef} className="relative">
               <button
+                ref={moreButtonRef}
                 type="button"
                 aria-expanded={isMoreOpen}
-                aria-haspopup="menu"
+                aria-controls="more-nav-menu"
                 onClick={() => setIsMoreOpen((v) => !v)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 xl:px-3.5 xl:text-sm ${
                   isMoreOpen || moreLinks.some((l) => isActivePath(pathname, l.href))
@@ -235,7 +240,7 @@ export default function Navbar() {
               </button>
               {isMoreOpen && (
                 <div
-                  role="menu"
+                  id="more-nav-menu"
                   className="absolute right-0 top-full mt-2 min-w-[168px] rounded-xl border border-white/[0.12] bg-black/95 p-1.5 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl"
                 >
                   {moreLinks.map((link) => {
@@ -244,7 +249,6 @@ export default function Navbar() {
                       <Link
                         key={link.href}
                         href={link.href}
-                        role="menuitem"
                         aria-current={active ? "page" : undefined}
                         onClick={() => setIsMoreOpen(false)}
                         className={`block rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
