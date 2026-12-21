@@ -7,13 +7,11 @@ import { dbCheckManageToken, dbReviewSubmission } from "@/lib/swarm/db";
 import { swarmDb } from "@/lib/swarm/data";
 import { bearer } from "@/lib/swarm/auth";
 import { limitSwarmWrite, readJsonObject } from "@/lib/swarm/http";
-import { TASTE_RESULTS } from "@/lib/swarm/taste";
 
 const MESSAGES = {
   "not-found": [404, "Submission not found in this campaign."],
   paid: [409, "This entry has already been paid, so its status cannot change."],
-  refunded: [409, "This campaign has already been refunded, so submissions can no longer be changed."],
-  full: [409, `This swarm already has as many verified results as it can pay for. On the free taste that is ${TASTE_RESULTS}; top up for more.`],
+  full: [409, "This swarm already has as many verified results as its max limit."],
 } as const;
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string; sid: string }> }) {

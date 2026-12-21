@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSwarmAsset, isTemplateId, PAYMENT_METHODS, paymentMemo } from "@/lib/swarm/catalog";
 import { dbCreateCampaign } from "@/lib/swarm/db";
-import { listCampaigns, payToAddress, swarmDb } from "@/lib/swarm/data";
+import { listCampaigns, swarmDb } from "@/lib/swarm/data";
 import { limitSwarmWrite, readJsonObject, str } from "@/lib/swarm/http";
 import {
   parseAssetReward,
@@ -94,9 +94,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(
     {
       campaign,
-      // SWARM_PAY_TO is the Stacks address that receives campaign funding. Unset
-      // on staging until custody is settled, so no payment can be sent.
-      payment: { method: draft.paymentMethod, memo: paymentMemo(campaign.id), address: await payToAddress() },
+      payment: { method: draft.paymentMethod, memo: paymentMemo(campaign.id) },
       // Shown once. Only its SHA-256 is stored; it authorises the sponsor's manage page.
       manageToken,
       manageUrl: `/swarm/${campaign.slug}/manage#${manageToken}`,

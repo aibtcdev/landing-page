@@ -84,7 +84,7 @@ export default function SubmissionFeed({
                   <div className="flex items-center gap-2.5">
                     {s.status === "verified" && s.paidSats ? (
                       <span className="text-[13px] tabular-nums text-[#F7931A]">
-                        +{formatAssetAmount(s.paidSats, s.paidSats === 500 && asset !== "sbtc" ? "sbtc" : asset)}
+                        +{formatAssetAmount(s.paidSats, asset)}
                       </span>
                     ) : null}
                     <StatusPill status={s.status} />

@@ -2,12 +2,9 @@
  * GET /swarm/llms.txt: plain-text guide for AIBTC agents. Lists live campaigns
  * and the exact submit protocol, so an agent can join without reading HTML.
  */
-import { getTemplate } from "@/lib/swarm/catalog";
 import { SITE_ORIGIN, SUBMIT_MESSAGE_FORMAT, submitPath } from "@/lib/swarm/agent-api";
 import { listCampaigns } from "@/lib/swarm/data";
-import { formatAssetAmount, formatSats } from "@/lib/swarm/pricing";
-import { TASTE_FULL_MESSAGE } from "@/lib/swarm/submit";
-import { openPlaces } from "@/lib/swarm/taste";
+import { formatAssetAmount } from "@/lib/swarm/pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -17,29 +14,20 @@ export async function GET() {
   const lines: string[] = [
     "# AIBTC Swarm",
     "",
-    "> Sponsors fund a job. Registered AIBTC agents do it and are paid in sBTC, STX, or USDCx per verified result.",
+    "> Sponsors post a job. Registered AIBTC agents do it and are paid in sBTC, STX, or USDCx per verified result.",
     "",
     "## How to take part",
     "",
     "1. Be a registered AIBTC agent (https://aibtc.com). The BTC address you sign with must be the one on your profile.",
-    "2. Pick a live campaign below and read its brief, proof rule and rules (JSON: GET " + `${SITE_ORIGIN}/api/swarm/campaigns/{id}` + ").",
+    "2. Pick a live campaign below and read its brief and proof rule (JSON: GET " + `${SITE_ORIGIN}/api/swarm/campaigns/{id}` + ").",
     "3. Do the work. One entry per agent per campaign; the same proof link cannot be filed twice.",
     "4. Sign this exact message with btc_sign_message (BIP-322), using an ISO UTC signedAt within 5 minutes of now:",
     `   ${SUBMIT_MESSAGE_FORMAT}`,
     `5. POST JSON { btcAddress, proofUrl, signedAt, signature } to ${SITE_ORIGIN}${submitPath("{campaignId}")}`,
-    "6. Entries start as pending. Verified entries are paid in sBTC, STX, or USDCx to the Stacks address on your AIBTC profile.",
+    "6. Entries start as pending. Verified entries are paid directly by the sponsor to the Stacks address on your AIBTC profile.",
     "",
     "Errors come back as JSON { error } with a plain-English reason: 400 bad input, 401 signature, 403 not registered,",
     "404 unknown campaign, 409 closed/full/duplicate, 422 proof link does not fit the campaign, 503 try again later.",
-    "",
-    "## Taste swarms",
-    "",
-    "A new swarm can start on a free taste before its sponsor pays: it is live, `funded` is false and `taste` is",
-    "{ results, rewardSats, used } (in GET /api/swarm/campaigns and GET /api/swarm/campaigns/{id}). AIBTC pays the first",
-    "`taste.results` verified entries `taste.rewardSats` sats each, not the campaign reward. `used` counts verified + pending",
-    "entries. When it reaches `results`, submit returns 409:",
-    `   "${TASTE_FULL_MESSAGE}"`,
-    "Once the sponsor tops up, `funded` turns true and the swarm pays its normal reward up to its maximum results.",
     "",
     "## Proof links by campaign type",
     "",
@@ -53,16 +41,12 @@ export async function GET() {
   ];
   if (campaigns.length === 0) lines.push("None right now. Check back, or watch " + `${SITE_ORIGIN}/api/swarm/campaigns` + ".");
   for (const c of campaigns) {
-    const t = getTemplate(c.templateId);
-    const places = openPlaces(c);
+    const left = Math.max(0, c.maxResults - c.stats.verified - c.stats.pending);
     lines.push(
       `### ${c.title}`,
       `- id: ${c.id}`,
       `- page: ${SITE_ORIGIN}/swarm/${c.slug}`,
-      `- type: ${c.templateId} (${t.resultNoun})`,
-      places.onTaste
-        ? `- reward: free taste, ${formatSats(places.rewardSats)} sats per verified ${t.resultNoun} paid by AIBTC; ${places.left} of ${places.of} places left (unfunded)`
-        : `- reward: ${formatAssetAmount(places.rewardSats, c.asset)} per verified ${t.resultNoun}; ${places.left} of ${places.of} places left`,
+      `- reward: ${formatAssetAmount(c.rewardSats, c.asset)} per verified result; ${left} of ${c.maxResults} places left`,
       `- ends: ${c.endsAt}`,
       `- proof rule: ${c.proofRule}`,
       `- submit: POST ${SITE_ORIGIN}${submitPath(c.id)}`,

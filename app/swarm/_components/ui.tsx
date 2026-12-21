@@ -21,32 +21,6 @@ export function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
-export function SectionHeading({
-  id,
-  eyebrow,
-  title,
-  description,
-  align = "left",
-}: {
-  id?: string;
-  eyebrow?: string;
-  title: ReactNode;
-  description?: ReactNode;
-  align?: "left" | "center";
-}) {
-  return (
-    <div className={`mb-10 max-md:mb-7 ${align === "center" ? "mx-auto text-center" : ""}`}>
-      {eyebrow && <p className="mb-3 text-[13px] font-medium text-[#F7931A]">{eyebrow}</p>}
-      <h2 id={id} className="font-display mb-3 text-h2 text-white">
-        {title}
-      </h2>
-      {description && (
-        <p className={`max-w-[60ch] text-lead text-white/65 ${align === "center" ? "mx-auto" : ""}`}>{description}</p>
-      )}
-    </div>
-  );
-}
-
 /** Amount in sats / STX / USDCx. The unit is always written out. */
 export function Sats({
   value,
@@ -111,11 +85,6 @@ const SUBMISSION_STATUS: Record<SubmissionStatus, { label: string; cls: string; 
   },
 };
 
-export function submissionStatusLabel(status: SubmissionStatus): string {
-  return SUBMISSION_STATUS[status].label;
-}
-
-/** Status pill: icon + word, so state never depends on color alone. */
 export function StatusPill({ status }: { status: SubmissionStatus }) {
   const s = SUBMISSION_STATUS[status];
   return (
@@ -129,8 +98,6 @@ export function StatusPill({ status }: { status: SubmissionStatus }) {
 }
 
 const CAMPAIGN_STATUS: Record<CampaignStatus, { label: string; cls: string; live?: boolean }> = {
-  draft: { label: "Draft preview", cls: "border-[#7DA2FF]/30 text-[#7DA2FF]" },
-  "awaiting-payment": { label: "Awaiting payment", cls: "border-amber-400/30 text-amber-300" },
   live: { label: "Live", cls: "border-emerald-400/30 text-emerald-300", live: true },
   ended: { label: "Ended", cls: "border-white/15 text-white/60" },
 };

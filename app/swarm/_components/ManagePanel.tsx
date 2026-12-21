@@ -18,7 +18,6 @@ import { CampaignStatusBadge, Sats, StatusPill, formatUtc } from "./ui";
 interface ManageData {
   campaign: Campaign;
   memo: string;
-  durationDays: number;
   submissions: Submission[];
 }
 
@@ -212,7 +211,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       </div>
     );
 
-  const { campaign, memo, submissions, durationDays } = load.data;
+  const { campaign, memo, submissions } = load.data;
   const shown = filter === "pending" ? submissions.filter((s) => s.status === "pending") : submissions;
   const pendingCount = submissions.filter((s) => s.status === "pending").length;
 
@@ -450,9 +449,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
         </summary>
         <div className="border-t border-white/[0.08] px-6 pt-5 pb-6 max-md:px-4">
           <ManageEdit
-            key={`${campaign.funded}`}
             campaign={campaign}
-            durationDays={durationDays}
             token={token!}
             onSaved={(view) => setLoad({ state: "ok", data: view as ManageData })}
           />

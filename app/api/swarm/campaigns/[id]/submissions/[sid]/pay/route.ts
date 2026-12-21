@@ -39,9 +39,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const target = await dbPayoutTarget(db, sid);
     if (!target || target.campaign_id !== id) return fail(404, "Submission not found in this campaign.");
     if (target.status !== "verified" || target.payout_txid) return fail(409, "This entry is not verified-and-unpaid.");
-    if (target.taste_sats != null) {
-      return fail(409, "Free taste entries are paid by the platform, not directly by the sponsor.");
-    }
     if (!target.agent_stx) return fail(409, "The agent has no Stacks address on record.");
     if (!target.creator_address) return fail(409, "This campaign has no registered creator wallet.");
 

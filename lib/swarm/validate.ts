@@ -81,10 +81,6 @@ export function summaryFromBrief(brief: string): string {
   return brief.trim().split(/\n\s*\n/)[0].slice(0, 200);
 }
 
-export function validateTemplate(d: CampaignDraft): DraftErrors {
-  return d.templateId ? {} : { templateId: "Pick a template to start from." };
-}
-
 export function validateTask(d: CampaignDraft): DraftErrors {
   const errors: DraftErrors = {};
   const checks: [DraftField, string, { min: number; max: number }][] = [

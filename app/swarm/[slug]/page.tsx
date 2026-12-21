@@ -19,7 +19,7 @@ function ogImage(slug: string) {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const campaign = await getCampaignBySlug(slug);
-  if (!campaign || campaign.status === "draft" || campaign.status === "awaiting-payment") {
+  if (!campaign) {
     return { title: "Swarm not found" };
   }
   // Document title becomes "{title} | AIBTC" via the root template.
@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function CampaignPage({ params }: PageProps) {
   const { slug } = await params;
   const campaign = await getCampaignBySlug(slug);
-  if (!campaign || campaign.status === "draft" || campaign.status === "awaiting-payment") notFound();
+  if (!campaign) notFound();
   const [submissions, leaderboard] = await Promise.all([listSubmissions(campaign.id), getLeaderboard(campaign.id)]);
 
   return (

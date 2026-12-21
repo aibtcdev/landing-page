@@ -5,20 +5,10 @@
  */
 import type { HiroFailure, StacksTx } from "@/lib/hiro/transactions";
 import { paymentMemo } from "./catalog";
-import { formatAssetAmount } from "./pricing";
 import type { SwarmAsset } from "./types";
 
 export const SBTC_CONTRACT = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token";
 export const USDCX_CONTRACT = "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx";
-
-export interface Funding {
-  txid: string;
-  asset: SwarmAsset;
-  amount: bigint;
-  sender: string;
-}
-
-export type FundCheck = { ok: true; funding: Funding } | { ok: false; status: number; error: string };
 
 export const TXID = /^(0x)?[0-9a-fA-F]{64}$/;
 
@@ -61,85 +51,8 @@ export function decodeMemoRepr(repr: string | undefined): string | null {
   return decodeHexMemo(m[1]);
 }
 
-function stxTransferMemo(tx: StacksTx): string | null {
-  const tt = tx.tokenTransfer;
-  if (!tt) return null;
-  if (tt.memoHex) return decodeHexMemo(tt.memoHex);
-  return tt.memoRepr ? tt.memoRepr.replace(/\0+$/, "") : null;
-}
-
 /**
- * The transaction funds the campaign when it is a confirmed transfer of `asset`
- * (`sbtc`, `stx`, or `usdcx`) to `payTo` of at least `totalUnits`, carrying memo SWRM:{campaignId}.
- */
-export function checkFunding(
-  tx: StacksTx,
-  campaignId: string,
-  totalUnits: number,
-  payTo: string,
-  asset: SwarmAsset = "sbtc"
-): FundCheck {
-  if (tx.status === "pending") return { ok: false, status: 409, error: "The transaction is still pending. Try again after it confirms." };
-  if (tx.status !== "success") return { ok: false, status: 422, error: `The transaction did not succeed (status ${tx.status}).` };
-
-  const want = paymentMemo(campaignId);
-
-  if (asset === "stx") {
-    const tt = tx.tokenTransfer;
-    if (tx.type !== "token_transfer" || !tt) {
-      return { ok: false, status: 422, error: "This is not an STX transfer." };
-    }
-    if (tt.recipient !== payTo) {
-      return { ok: false, status: 422, error: `The transfer was not sent to the campaign address ${payTo}.` };
-    }
-    const memo = stxTransferMemo(tx);
-    if (memo !== want) {
-      return { ok: false, status: 422, error: `The transfer memo must be exactly ${want}${memo ? ` (found ${memo})` : " (none found)"}.` };
-    }
-    if (!/^\d+$/.test(tt.amount)) return { ok: false, status: 422, error: "Could not read the transfer amount." };
-    const amount = BigInt(tt.amount);
-    if (amount < BigInt(totalUnits)) {
-      return {
-        ok: false,
-        status: 422,
-        error: `The transfer is ${formatAssetAmount(Number(amount), "stx")}; this campaign needs ${formatAssetAmount(totalUnits, "stx")}. Partial payments are not supported, so this transfer cannot fund it.`,
-      };
-    }
-    return {
-      ok: true,
-      funding: { txid: normaliseTxid(tx.txid), asset: "stx", amount, sender: tx.sender },
-    };
-  }
-
-  const expectedContract = asset === "sbtc" ? SBTC_CONTRACT : USDCX_CONTRACT;
-  const assetLabel = asset === "sbtc" ? "sBTC" : "USDCx";
-  const call = tx.contractCall;
-  if (tx.type !== "contract_call" || call?.contractId !== expectedContract || call.functionName !== "transfer") {
-    return { ok: false, status: 422, error: `This is not a ${assetLabel} transfer.` };
-  }
-  const arg = (name: string) => call.args.find((a) => a.name === name)?.repr;
-  const recipient = arg("recipient")?.replace(/^'/, "");
-  if (recipient !== payTo) return { ok: false, status: 422, error: `The transfer was not sent to the campaign address ${payTo}.` };
-  const memo = decodeMemoRepr(arg("memo"));
-  if (memo !== want) return { ok: false, status: 422, error: `The transfer memo must be exactly ${want}${memo ? ` (found ${memo})` : " (none found)"}.` };
-  const amountRepr = arg("amount");
-  if (!amountRepr || !/^u\d+$/.test(amountRepr)) return { ok: false, status: 422, error: "Could not read the transfer amount." };
-  const amount = BigInt(amountRepr.slice(1));
-  if (amount < BigInt(totalUnits)) {
-    return {
-      ok: false,
-      status: 422,
-      error: `The transfer is ${formatAssetAmount(Number(amount), asset)}; this campaign needs ${formatAssetAmount(totalUnits, asset)}. Partial payments are not supported, so this transfer cannot fund it.`,
-    };
-  }
-  return {
-    ok: true,
-    funding: { txid: normaliseTxid(tx.txid), asset, amount, sender: arg("sender")?.replace(/^'/, "") ?? tx.sender },
-  };
-}
-
-/**
- * A payout (or refund) is a successful transfer of `asset` from `payFrom` to `recipient`
+ * A payout is a successful transfer of `asset` from `payFrom` (when given) to `recipient`
  * of exactly `amountSats` base units with memo SWRM:{campaignId}.
  */
 export function checkPayout(
@@ -157,7 +70,8 @@ export function checkPayout(
     if (p.payFrom && tx.sender !== p.payFrom) return senderError;
     if (tt.recipient !== p.recipient) return "The payout went to a different address than the agent's.";
     if (tt.amount !== String(p.amountSats)) return `The payout amount is ${tt.amount}, expected ${p.amountSats}.`;
-    if (stxTransferMemo(tx) !== wantMemo) return `The payout memo must be ${wantMemo}.`;
+    const memo = tt.memoHex ? decodeHexMemo(tt.memoHex) : tt.memoRepr ? tt.memoRepr.replace(/\0+$/, "") : null;
+    if (memo !== wantMemo) return `The payout memo must be ${wantMemo}.`;
     return null;
   }
 

@@ -28,16 +28,6 @@ export function quote(rewardSats: number, maxResults: number): Quote {
   return { rewardSats: reward, maxResults: results, budgetSats, feeSats, totalSats: budgetSats + feeSats };
 }
 
-/** Unused reward budget plus its share of the fee, refunded after the end date. */
-export function refundSats(q: Quote, verifiedResults: number): number {
-  const used = Math.min(Math.max(0, Math.floor(verifiedResults)), q.maxResults);
-  return quote(q.rewardSats, q.maxResults - used).totalSats;
-}
-
-export function satsToUsd(sats: number, btcUsd: number): number {
-  return (sats / SATS_PER_BTC) * btcUsd;
-}
-
 /** "250,000". Fixed locale so server and client render the same string. */
 export function formatSats(n: number): string {
   return Math.round(n).toLocaleString("en-US");
@@ -53,17 +43,6 @@ export function formatSatsShort(n: number): string {
 
 function trimZero(s: string): string {
   return s.endsWith(".0") ? s.slice(0, -2) : s;
-}
-
-/** "$220", "$0.50", "$1,250". Cents only below $10. */
-export function formatUsd(usd: number): string {
-  const digits = usd < 10 ? 2 : 0;
-  return usd.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
 }
 
 /** Share of the budget already paid, 0..1. */

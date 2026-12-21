@@ -9,7 +9,7 @@
 export type TemplateId = "share" | "research" | "find" | "build";
 
 /** Lifecycle of a campaign as the public sees it. */
-export type CampaignStatus = "draft" | "awaiting-payment" | "live" | "ended";
+export type CampaignStatus = "live" | "ended";
 
 /** Lifecycle of one submission. Every state has a text label in the UI. */
 export type SubmissionStatus = "verified" | "rejected" | "pending";
@@ -96,23 +96,8 @@ export interface Campaign {
   startsAt: string;
   endsAt: string;
   stats: CampaignStats;
-  /** True once a sponsor payment has been verified. A live, unfunded campaign is a taste swarm. */
-  funded: boolean;
   /** Verified Stacks address of the sponsor who signed to launch the swarm. */
   creatorAddress?: string;
-  /** Set on quick-launched swarms that got a platform-paid taste; null otherwise. */
-  taste: CampaignTaste | null;
-}
-
-/**
- * The platform pays the first `results` verified entries of a new swarm at
- * `rewardSats` each. While unfunded, `used` counts verified + pending entries;
- * once topped up it counts the entries paid at the taste rate.
- */
-export interface CampaignTaste {
-  results: number;
-  rewardSats: number;
-  used: number;
 }
 
 export interface Submission {
@@ -136,13 +121,6 @@ export interface LeaderboardEntry {
   verified: number;
   submitted: number;
   earnedSats: number;
-}
-
-export interface PlatformStats {
-  agentsAvailable: number;
-  campaignsLive: number;
-  resultsVerified: number;
-  satsPaid: number;
 }
 
 /** Budget for a campaign, all values in sats. */

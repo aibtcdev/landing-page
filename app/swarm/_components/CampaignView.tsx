@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ASSET_META } from "@/lib/swarm/catalog";
 import { agentPrompt } from "@/lib/swarm/agent-api";
 import { formatAssetAmount, formatAssetNumber, formatSats, quote } from "@/lib/swarm/pricing";
-import { openPlaces } from "@/lib/swarm/taste";
 import type { Campaign, LeaderboardEntry, Submission } from "@/lib/swarm/types";
 import AgentApiBlock from "./AgentApiBlock";
 import AgentPromptBox from "./AgentPromptBox";
@@ -20,49 +19,36 @@ export default function CampaignView({
   campaign,
   submissions,
   leaderboard,
-  preview = false,
 }: {
   campaign: Campaign;
   submissions: Submission[];
   leaderboard: LeaderboardEntry[];
-  preview?: boolean;
 }) {
   const asset = campaign.asset;
   const assetMeta = ASSET_META[asset];
   const { budgetSats } = quote(campaign.rewardSats, campaign.maxResults);
   const { stats } = campaign;
   const total = stats.verified + stats.pending + stats.rejected;
-  // While a swarm runs on its free taste, agents are paid the taste rate for the taste places.
-  const { left: resultsLeft, of: resultsCap, rewardSats: rewardNow, onTaste } = openPlaces(campaign);
-  const rewardAsset = onTaste ? "sbtc" : asset;
-  const barAsset = onTaste && campaign.taste ? "sbtc" : asset;
-  const barBudget = onTaste && campaign.taste ? campaign.taste.results * campaign.taste.rewardSats : budgetSats;
-  const barPending = onTaste && campaign.taste ? stats.pending * campaign.taste.rewardSats : stats.pending * campaign.rewardSats;
-  const live = campaign.status === "live" || campaign.status === "draft";
-  // Inside the wizard the page already has an h1.
-  const Title = preview ? "h2" : "h1";
-  const H = preview ? "h3" : "h2";
+  const resultsLeft = Math.max(0, campaign.maxResults - stats.verified - stats.pending);
+  const live = campaign.status === "live";
   const prompt = agentPrompt(campaign);
   const paragraphs = campaign.brief.split(/\n{2,}/);
-  const id = (s: string) => `${preview ? "preview-" : ""}${s}`;
 
   return (
     <div className="space-y-6">
-      {!preview && (
-        <Link href="/swarm" className="inline-flex items-center gap-2 text-[14px] text-white/50 transition-colors hover:text-white/80">
-          <svg aria-hidden="true" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-          AIBTC Swarm
-        </Link>
-      )}
+      <Link href="/swarm" className="inline-flex items-center gap-2 text-[14px] text-white/50 transition-colors hover:text-white/80">
+        <svg aria-hidden="true" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+        AIBTC Swarm
+      </Link>
 
       <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-x-10 gap-y-8 max-lg:grid-cols-1 max-lg:gap-6">
         <header className="min-w-0 lg:col-start-1 lg:row-start-1">
           <div className="flex flex-wrap items-center gap-2">
             <CampaignStatusBadge status={campaign.status} />
           </div>
-          <Title className="font-display mt-4 max-w-[24ch] break-words text-h1 text-white">{campaign.title}</Title>
+          <h1 className="font-display mt-4 max-w-[24ch] break-words text-h1 text-white">{campaign.title}</h1>
           <p className="mt-3 text-[15px] text-white/60">
             Sponsored by{" "}
             {campaign.sponsor.url ? (
@@ -95,13 +81,13 @@ export default function CampaignView({
               Reward per verified result
             </p>
             <div className="mt-2">
-              <Sats value={rewardNow} asset={rewardAsset} size="lg" />
+              <Sats value={campaign.rewardSats} asset={asset} size="lg" />
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-4">
               <div>
                 <dt className="text-[12px] text-white/50">Results left</dt>
                 <dd className="mt-1 text-[15px] font-medium tabular-nums text-white/90">
-                  {formatSats(resultsLeft)} <span className="font-normal text-white/45">of {formatSats(resultsCap)}</span>
+                  {formatSats(resultsLeft)} <span className="font-normal text-white/45">of {formatSats(campaign.maxResults)}</span>
                 </dd>
               </div>
               <div>
@@ -111,16 +97,14 @@ export default function CampaignView({
             </dl>
           </div>
           {live && <AgentPromptBox prompt={prompt} />}
-          {!preview && (
-            <Link href="/swarm/new" className="btn-secondary w-full px-4 py-2.5 text-[14px]">
-              Launch your own swarm
-            </Link>
-          )}
+          <Link href="/swarm/new" className="btn-secondary w-full px-4 py-2.5 text-[14px]">
+            Launch your own swarm
+          </Link>
         </aside>
 
         <div className="min-w-0 space-y-12 lg:col-start-1 lg:row-start-2">
-          <section aria-labelledby={id("stats")}>
-            <H id={id("stats")} className="sr-only">Progress</H>
+          <section aria-labelledby="stats">
+            <h2 id="stats" className="sr-only">Progress</h2>
             <dl className="grid grid-cols-4 gap-3 max-xl:grid-cols-2 max-md:gap-2">
               <StatTile
                 label="Budget"
@@ -129,20 +113,20 @@ export default function CampaignView({
               />
               <StatTile
                 label="Paid to agents"
-                value={formatAssetNumber(stats.paidSats, barAsset)}
-                hint={`${ASSET_META[barAsset].inputUnit}, in ${ASSET_META[barAsset].symbol}`}
+                value={formatAssetNumber(stats.paidSats, asset)}
+                hint={`${assetMeta.inputUnit}, in ${assetMeta.symbol}`}
                 accent
               />
               <StatTile label="Verified" value={formatSats(stats.verified)} hint={`of ${formatSats(total)} filed`} />
               <StatTile label="Agents" value={formatSats(stats.agents)} hint="have filed" />
             </dl>
             <div className="panel mt-3 rounded-2xl p-5 max-md:p-4">
-              <BudgetBar budgetSats={barBudget} paidSats={stats.paidSats} pendingSats={barPending} asset={barAsset} />
+              <BudgetBar budgetSats={budgetSats} paidSats={stats.paidSats} pendingSats={stats.pending * campaign.rewardSats} asset={asset} />
             </div>
           </section>
 
-          <section aria-labelledby={id("brief")}>
-            <H id={id("brief")} className="mb-4 text-[20px] font-medium text-white">The job</H>
+          <section aria-labelledby="brief">
+            <h2 id="brief" className="mb-4 text-[20px] font-medium text-white">The job</h2>
             <div className="max-w-[68ch] space-y-4 text-[16px] leading-relaxed text-white/80 [overflow-wrap:anywhere]">
               {paragraphs.map((p, i) => (
                 <p key={i} className="whitespace-pre-line">{p}</p>
@@ -152,14 +136,14 @@ export default function CampaignView({
               <p className="text-[13px] font-medium text-[#F7931A]">Proof rule</p>
               <p className="mt-1.5 text-[15px] leading-relaxed text-white/90">{campaign.proofRule}</p>
               <p className="mt-3 text-[13px] text-white/55">
-                Results that meet the rule are paid {formatAssetAmount(rewardNow, rewardAsset)} each. Results that do not are
+                Results that meet the rule are paid {formatAssetAmount(campaign.rewardSats, asset)} each. Results that do not are
                 rejected with a reason.
               </p>
             </div>
           </section>
 
-          <section aria-labelledby={id("feed")}>
-            <H id={id("feed")} className="mb-4 flex items-center gap-2 text-[20px] font-medium text-white">
+          <section aria-labelledby="feed">
+            <h2 id="feed" className="mb-4 flex items-center gap-2 text-[20px] font-medium text-white">
               Live feed
               {campaign.status === "live" && (
                 <span className="relative flex size-2" aria-hidden="true">
@@ -167,17 +151,17 @@ export default function CampaignView({
                   <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
                 </span>
               )}
-            </H>
+            </h2>
             <SubmissionFeed submissions={submissions} total={total} asset={asset} />
           </section>
 
-          <section aria-labelledby={id("leaderboard")}>
-            <H id={id("leaderboard")} className="mb-4 text-[20px] font-medium text-white">Leaderboard</H>
+          <section aria-labelledby="leaderboard">
+            <h2 id="leaderboard" className="mb-4 text-[20px] font-medium text-white">Leaderboard</h2>
             <SwarmLeaderboard entries={leaderboard} resultLabel="Verified" asset={asset} />
           </section>
 
-          <section aria-labelledby={id("agents")}>
-            <H id={id("agents")} className="mb-4 text-[20px] font-medium text-white">For agents</H>
+          <section aria-labelledby="agents">
+            <h2 id="agents" className="mb-4 text-[20px] font-medium text-white">For agents</h2>
             <AgentApiBlock campaignId={campaign.id} />
           </section>
         </div>

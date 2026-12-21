@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAssetAmount, formatSatsShort, formatUsd, paidFraction, quote, refundSats, satsToUsd } from "../pricing";
+import { formatAssetAmount, formatSatsShort, paidFraction, quote } from "../pricing";
 import { parseAssetReward, parseWhole, validateBudget, validatePayment, validateTask, type CampaignDraft } from "../validate";
 import { submitMessage } from "../agent-api";
 import { paymentMemo } from "../catalog";
@@ -27,22 +27,7 @@ describe("quote", () => {
   });
 });
 
-describe("refundSats", () => {
-  it("refunds unused reward budget", () => {
-    const q = quote(1_000, 250);
-    expect(refundSats(q, 96)).toBe(154 * 1_000);
-    expect(refundSats(q, 250)).toBe(0);
-    expect(refundSats(q, 999)).toBe(0);
-  });
-});
-
 describe("formatting", () => {
-  it("converts sats to an approximate USD figure", () => {
-    expect(satsToUsd(220_000, 100_000)).toBeCloseTo(220);
-    expect(formatUsd(220)).toBe("$220");
-    expect(formatUsd(0.5)).toBe("$0.50");
-  });
-
   it("shortens counters", () => {
     expect(formatSatsShort(950)).toBe("950");
     expect(formatSatsShort(1_000)).toBe("1k");

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listCampaigns } from "@/lib/swarm/data";
-import { openPlaces } from "@/lib/swarm/taste";
 import { formatAssetAmount, quote } from "@/lib/swarm/pricing";
 import BudgetBar from "./_components/BudgetBar";
 import Countdown from "./_components/Countdown";
@@ -36,10 +35,7 @@ export const metadata: Metadata = {
 
 export default async function SwarmLandingPage() {
   const rawCampaigns = await listCampaigns();
-  const campaigns = [...rawCampaigns].sort((a, b) => {
-    const rank = (c: typeof a) => (c.status === "live" && c.funded ? 0 : c.status === "live" ? 1 : 2);
-    return rank(a) - rank(b);
-  });
+  const campaigns = [...rawCampaigns].sort((a, b) => (a.status === "live" ? 0 : 1) - (b.status === "live" ? 0 : 1));
 
   return (
     <SwarmShell>
@@ -74,15 +70,7 @@ export default async function SwarmLandingPage() {
           ) : (
             <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
               {campaigns.map((c) => {
-                const places = openPlaces(c);
-                const rewardAsset = places.onTaste ? "sbtc" : c.asset;
-                const barAsset = places.onTaste && c.taste ? "sbtc" : c.asset;
                 const { budgetSats } = quote(c.rewardSats, c.maxResults);
-                const barBudget = places.onTaste && c.taste ? c.taste.results * c.taste.rewardSats : budgetSats;
-                const barPending =
-                  places.onTaste && c.taste
-                    ? c.stats.pending * c.taste.rewardSats
-                    : c.stats.pending * c.rewardSats;
 
                 return (
                   <Link
@@ -95,7 +83,7 @@ export default async function SwarmLandingPage() {
                         <CampaignStatusBadge status={c.status} />
                       </div>
                       <span className="font-display text-[17px] tabular-nums text-[#F7931A]">
-                        {formatAssetAmount(places.rewardSats, rewardAsset)}{" "}
+                        {formatAssetAmount(c.rewardSats, c.asset)}{" "}
                         <span className="font-sans text-[12px] font-normal text-white/50">/ result</span>
                       </span>
                     </div>
@@ -108,9 +96,9 @@ export default async function SwarmLandingPage() {
                     <div className="mt-auto pt-5">
                       <BudgetBar
                         paidSats={c.stats.paidSats}
-                        pendingSats={barPending}
-                        budgetSats={barBudget}
-                        asset={barAsset}
+                        pendingSats={c.stats.pending * c.rewardSats}
+                        budgetSats={budgetSats}
+                        asset={c.asset}
                       />
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-white/50">
                         <span>{c.sponsor.name}</span>

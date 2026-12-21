@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TASTE_FULL_MESSAGE, campaignOpen, checkProofUrl, normaliseProofUrl, parseSubmitBody, withinWindow, xPostHandle } from "../submit";
+import { campaignOpen, checkProofUrl, normaliseProofUrl, parseSubmitBody, withinWindow, xPostHandle } from "../submit";
 
 const BTC = "bc1qxhj8qdlw2yalqpdwka8en9h29m6h4n3kyw8vcm";
 
@@ -37,29 +37,13 @@ describe("campaignOpen", () => {
     endsAt: "2026-12-31T00:00:00.000Z",
     maxResults: 2,
     stats: { verified: 0, pending: 0, rejected: 0, agents: 0, paidSats: 0 },
-    funded: true,
-    taste: null,
   };
   const now = new Date("2026-12-17T00:00:00Z");
   it("is open when live, before the end, with room", () => expect(campaignOpen(base, now)).toBeNull());
-  it("refuses unfunded, ended and full campaigns", () => {
-    expect(campaignOpen({ ...base, status: "awaiting-payment" }, now)).toMatch(/not live/);
+  it("refuses ended and full campaigns", () => {
+    expect(campaignOpen({ ...base, status: "ended" }, now)).toMatch(/not live/);
     expect(campaignOpen(base, new Date("2027-01-01T00:00:00Z"))).toMatch(/ended/);
     expect(campaignOpen({ ...base, stats: { ...base.stats, verified: 1, pending: 1 } }, now)).toMatch(/all the results/);
-  });
-  it("an unfunded taste swarm takes entries until verified + pending reach the taste", () => {
-    const taste = { ...base, maxResults: 200, funded: false, taste: { results: 3, rewardSats: 500, used: 0 } };
-    expect(campaignOpen(taste, now)).toBeNull();
-    expect(campaignOpen({ ...taste, stats: { ...base.stats, verified: 1, pending: 1, rejected: 5 } }, now)).toBeNull();
-    expect(campaignOpen({ ...taste, stats: { ...base.stats, verified: 2, pending: 1 } }, now)).toBe(TASTE_FULL_MESSAGE);
-  });
-  it("a live unfunded swarm without a taste takes nothing", () => {
-    expect(campaignOpen({ ...base, funded: false }, now)).toBe(TASTE_FULL_MESSAGE);
-  });
-  it("once topped up, taste-rate entries do not use the sponsor's plan", () => {
-    const toppedUp = { ...base, maxResults: 2, taste: { results: 3, rewardSats: 500, used: 3 } };
-    expect(campaignOpen({ ...toppedUp, stats: { ...base.stats, verified: 4 } }, now)).toBeNull();
-    expect(campaignOpen({ ...toppedUp, stats: { ...base.stats, verified: 4, pending: 1 } }, now)).toMatch(/all the results/);
   });
 });
 

@@ -2,7 +2,6 @@
  * AIBTC Swarm: checks on an agent's submission, kept free of I/O so they can be tested.
  * The route does the I/O (campaign row, AIBTC registry lookup, D1 insert).
  */
-import { planVerified } from "./taste";
 import type { Campaign, TemplateId } from "./types";
 
 /** How far signedAt may be from server time, either way. */
@@ -45,24 +44,16 @@ export function withinWindow(signedAt: string, now: Date = new Date()): boolean 
   return !Number.isNaN(t) && Math.abs(now.getTime() - t) <= SIGNATURE_WINDOW_SECONDS * 1000;
 }
 
-export const TASTE_FULL_MESSAGE = "This swarm's free taste is full. It reopens when the sponsor tops up.";
-
 /**
- * Whether the campaign accepts entries now (null), else why not. An unfunded
- * taste swarm takes entries until verified + pending reach the taste; a funded
- * one until its plan is used, not counting entries paid at the taste rate.
+ * Whether the campaign accepts entries now (null), else why not.
  */
 export function campaignOpen(
-  c: Pick<Campaign, "status" | "endsAt" | "maxResults" | "stats" | "funded" | "taste">,
+  c: Pick<Campaign, "status" | "endsAt" | "maxResults" | "stats">,
   now: Date = new Date()
 ): string | null {
   if (c.status !== "live") return "This campaign is not live, so it does not accept submissions.";
   if (Date.parse(c.endsAt) <= now.getTime()) return "This campaign has ended.";
-  if (!c.funded) {
-    if (!c.taste || c.stats.verified + c.stats.pending >= c.taste.results) return TASTE_FULL_MESSAGE;
-    return null;
-  }
-  if (planVerified(c) + c.stats.pending >= c.maxResults) return "This campaign has all the results it can pay for.";
+  if (c.stats.verified + c.stats.pending >= c.maxResults) return "This campaign has all the results it can pay for.";
   return null;
 }
 
