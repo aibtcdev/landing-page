@@ -37,6 +37,7 @@ export interface Template {
   /** Human-readable typical range for the gallery: "500 to 2,000 sats". */
   typicalRange: string;
   defaultMaxResults: number;
+  defaultDurationDays: number;
   defaultTitle: string;
   defaultBrief: string;
   defaultProofRule: string;
