@@ -2,6 +2,7 @@
  * AIBTC Swarm: checks on an agent's submission, kept free of I/O so they can be tested.
  * The route does the I/O (campaign row, AIBTC registry lookup, D1 insert).
  */
+import { isBtcMainnetAddress } from "@/lib/validation/btc-address";
 import type { Campaign, TemplateId } from "./types";
 
 /** How far signedAt may be from server time, either way. */
@@ -15,8 +16,6 @@ export interface SubmitBody {
 }
 
 export type SubmitCheck = { ok: true; body: SubmitBody } | { ok: false; status: number; error: string };
-
-const BTC_ADDRESS = /^(bc1[02-9ac-hj-np-z]{11,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
 
 export function parseSubmitBody(raw: unknown): SubmitCheck {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -32,7 +31,7 @@ export function parseSubmitBody(raw: unknown): SubmitCheck {
   };
   const missing = (Object.keys(body) as (keyof SubmitBody)[]).filter((k) => !body[k]);
   if (missing.length) return { ok: false, status: 400, error: `Missing ${missing.join(", ")}.` };
-  if (!BTC_ADDRESS.test(body.btcAddress)) return { ok: false, status: 400, error: "btcAddress is not a mainnet Bitcoin address." };
+  if (!isBtcMainnetAddress(body.btcAddress)) return { ok: false, status: 400, error: "btcAddress is not a mainnet Bitcoin address." };
   if (body.proofUrl.length > 500) return { ok: false, status: 400, error: "proofUrl is too long (500 characters at most)." };
   if (body.signature.length > 2_000) return { ok: false, status: 400, error: "signature is too long." };
   return { ok: true, body };

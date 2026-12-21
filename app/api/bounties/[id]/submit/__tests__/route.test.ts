@@ -51,8 +51,8 @@ import { NextRequest } from "next/server";
 // Fixtures
 // ---------------------------------------------------------------------------
 
-const SUBMITTER_BTC = "bc1qsubmitter000000000000000000000000000000";
-const POSTER_BTC = "bc1qposter0000000000000000000000000000000000";
+const SUBMITTER_BTC = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+const POSTER_BTC = "bc1qq6hag67dl53wl99vzg42z8eyzfz2xlkvxechjp";
 const BOUNTY_ID = "mtest0000000000000000";
 
 function openBounty() {
@@ -70,8 +70,8 @@ function openBounty() {
   };
 }
 
-const MATE1_BTC = "bc1qmateone00000000000000000000000000000000";
-const MATE2_BTC = "bc1qmatetwo00000000000000000000000000000000";
+const MATE1_BTC = "bc1q0ht9tyks4vh7p5p904t340cr9nvahy7u3re7zg";
+const MATE2_BTC = "bc1qcsh8a7f0mdsr47zy6pj04tv4mwdumlfaslcy8n";
 
 function submitRequest(extra: Record<string, unknown> = {}) {
   const body = {

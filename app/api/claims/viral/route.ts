@@ -58,8 +58,22 @@ async function fetchTweetContent(
       .trim();
 
     // Extract @handle from author_url (e.g. "https://twitter.com/username")
-    const handleMatch = data.author_url?.match(/(?:twitter\.com|x\.com)\/([^/]+)/);
-    const authorHandle = handleMatch ? handleMatch[1] : "";
+    let authorHandle = "";
+    if (data.author_url) {
+      try {
+        const authorUrl = new URL(data.author_url);
+        if (
+          authorUrl.hostname === "twitter.com" ||
+          authorUrl.hostname === "www.twitter.com" ||
+          authorUrl.hostname === "x.com" ||
+          authorUrl.hostname === "www.x.com"
+        ) {
+          authorHandle = authorUrl.pathname.split("/").filter(Boolean)[0] ?? "";
+        }
+      } catch {
+        authorHandle = "";
+      }
+    }
 
     return { text, authorName: data.author_name || "", authorHandle };
   } catch (e) {
