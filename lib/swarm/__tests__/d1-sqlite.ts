@@ -7,7 +7,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-const SWARM_MIGRATION = path.resolve(__dirname, "../../../migrations/035_swarm.sql");
+const SWARM_MIGRATIONS = [
+  path.resolve(__dirname, "../../../migrations/035_swarm.sql"),
+  path.resolve(__dirname, "../../../migrations/036_swarm_creator_address.sql"),
+];
 
 class Statement {
   constructor(
@@ -34,7 +37,9 @@ class Statement {
 
 export function sqliteD1(): { db: D1Database; sql: DatabaseSync } {
   const sql = new DatabaseSync(":memory:");
-  sql.exec(readFileSync(SWARM_MIGRATION, "utf8"));
+  for (const file of SWARM_MIGRATIONS) {
+    sql.exec(readFileSync(file, "utf8"));
+  }
   const db = {
     prepare: (query: string) => new Statement(sql, query),
     // D1 runs a batch as one transaction: all statements succeed or none do.

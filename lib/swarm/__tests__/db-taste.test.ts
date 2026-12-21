@@ -189,13 +189,19 @@ describe("top-up", () => {
     expect(await fund(other.campaign.id, "0xtx1")).toBe("txid-used");
   });
 
-  it("the awaiting-payment path is unchanged: live from now", async () => {
-    const { campaign } = await dbCreateCampaign(db, { ...quick(), sponsorName: "Acme" });
-    expect(campaign).toMatchObject({ status: "awaiting-payment", funded: false, taste: null });
-    expect(await fund(campaign.id, "0xtx1")).toBe("funded");
-    const after = await dbGetCampaign(db, campaign.id);
-    expect(after).toMatchObject({ status: "live", funded: true });
-    expect(Date.parse(after!.endsAt) - Date.parse(after!.startsAt)).toBe(7 * 86_400_000);
+  it("dbCreateCampaign launches live immediately with creatorAddress and no upfront payment", async () => {
+    const { campaign } = await dbCreateCampaign(db, {
+      ...quick(),
+      sponsorName: "Acme",
+      creatorAddress: "SP000000000000000000002Q6VF78",
+    });
+    expect(campaign).toMatchObject({
+      status: "live",
+      funded: true,
+      taste: null,
+      creatorAddress: "SP000000000000000000002Q6VF78",
+    });
+    expect(Date.parse(campaign.endsAt) - Date.parse(campaign.startsAt)).toBe(7 * 86_400_000);
   });
 
   it("does not fund an ended taste swarm", async () => {
@@ -274,7 +280,7 @@ describe("dbUpdateCampaign", () => {
 
 describe("post-refund and taste isolation", () => {
   it("blocks post-refund submission flips and excludes non-taste entries from payout queue", async () => {
-    const { campaign } = await dbCreateCampaign(db, { ...quick(), sponsorName: "Acme" });
+    const { campaign } = await launched();
     await fund(campaign.id, "0xtx_fund");
     const subId = await submit(campaign.id);
     await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: subId, status: "rejected" });

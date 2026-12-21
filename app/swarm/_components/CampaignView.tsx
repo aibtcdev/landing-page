@@ -78,6 +78,15 @@ export default function CampaignView({
             ) : (
               <span className="font-medium text-white/90">{campaign.sponsor.name}</span>
             )}
+            {campaign.creatorAddress && (
+              <>
+                <span aria-hidden="true" className="px-2 text-white/25">/</span>
+                Posted by{" "}
+                <code className="text-[13px] text-white/75" title={campaign.creatorAddress}>
+                  {campaign.creatorAddress.slice(0, 6)}…{campaign.creatorAddress.slice(-4)}
+                </code>
+              </>
+            )}
             <span aria-hidden="true" className="px-2 text-white/25">/</span>
             Started {formatDay(campaign.startsAt)}
           </p>

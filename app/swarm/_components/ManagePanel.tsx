@@ -6,6 +6,9 @@
  */
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { ASSET_META } from "@/lib/swarm/catalog";
+import { TXID } from "@/lib/swarm/fund";
+import { formatAssetAmount, formatOnChainAmount } from "@/lib/swarm/pricing";
 import { needsFunding } from "@/lib/swarm/taste";
 import type { Campaign, Submission } from "@/lib/swarm/types";
 import { CopyField } from "./form";
@@ -58,6 +61,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   const [filter, setFilter] = useState<"pending" | "all">("pending");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("Does not meet the proof rule.");
+  const [payTxids, setPayTxids] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!token) return;
@@ -94,6 +98,40 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
       setNotice(res.ok ? `${s.agent.name}: ${status === "verified" ? "accepted" : "rejected"}.` : (body.error ?? `Failed (HTTP ${res.status}).`));
       setRejectingId(null);
+      setReloadTick((n) => n + 1);
+    } catch {
+      setNotice("Network error. Check your connection and try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function recordPayout(s: Submission) {
+    if (!token) return;
+    const raw = (payTxids[s.id] ?? "").trim();
+    if (!TXID.test(raw)) {
+      setNotice("Paste the 64-character Stacks transaction id (with or without 0x).");
+      return;
+    }
+    setBusy(s.id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/swarm/campaigns/${campaignId}/submissions/${s.id}/pay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ txid: raw }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; txid?: string };
+      if (!res.ok) {
+        setNotice(body.error ?? `Could not verify payment (HTTP ${res.status}).`);
+        return;
+      }
+      setNotice(`${s.agent.name}: payout confirmed and recorded.`);
+      setPayTxids((prev) => {
+        const next = { ...prev };
+        delete next[s.id];
+        return next;
+      });
       setReloadTick((n) => n + 1);
     } catch {
       setNotice("Network error. Check your connection and try again.");
@@ -207,6 +245,25 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-white">{s.agent.name}</span>
                   <StatusPill status={s.status} />
+                  {s.paidSats != null && (
+                    <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                      Paid
+                      {s.payoutTxid ? (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <a
+                            href={`https://explorer.hiro.so/txid/${s.payoutTxid}?chain=mainnet`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline"
+                          >
+                            tx
+                          </a>
+                        </>
+                      ) : null}
+                    </span>
+                  )}
                 </div>
                 <a href={s.proofUrl} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 block truncate text-[13px] text-[#7DA2FF] underline">
                   {s.proofUrl}
@@ -268,6 +325,49 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   >
                     Cancel
                   </button>
+                </div>
+              )}
+              {s.status === "verified" && s.paidSats == null && (
+                <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-white/65">
+                    <span>
+                      Send{" "}
+                      <strong className="text-white">
+                        {formatAssetAmount(campaign.rewardSats, campaign.asset)}
+                        {campaign.asset === "sbtc" ? ` (${formatOnChainAmount(campaign.rewardSats, "sbtc")})` : ""}
+                      </strong>{" "}
+                      in {ASSET_META[campaign.asset].symbol} with memo <code className="text-[#F7931A]">{memo}</code>
+                    </span>
+                  </div>
+                  {s.agent.stxAddress ? (
+                    <CopyField value={s.agent.stxAddress} copyLabel="agent Stacks address" tone="plain" />
+                  ) : (
+                    <p className="text-[12px] text-amber-200/80">This agent has no Stacks address on record.</p>
+                  )}
+                  {s.agent.stxAddress && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor={`pay-${s.id}`} className="sr-only">
+                        Payout transaction id
+                      </label>
+                      <input
+                        id={`pay-${s.id}`}
+                        type="text"
+                        value={payTxids[s.id] ?? ""}
+                        onChange={(e) => setPayTxids((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                        placeholder="Paste payout txid (0x…)"
+                        autoComplete="off"
+                        className="min-w-[220px] flex-1 rounded-xl border border-white/[0.15] bg-black/50 px-3 py-2 font-mono text-[12.5px] text-white placeholder:text-white/35 focus:border-[#F7931A] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy === s.id}
+                        onClick={() => recordPayout(s)}
+                        className="btn-primary px-3.5 py-2 text-[13px] disabled:opacity-60"
+                      >
+                        {busy === s.id ? "Checking…" : "Record payment"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </li>

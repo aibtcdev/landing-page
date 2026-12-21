@@ -328,8 +328,8 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
 
   if (created) {
     const createdAsset = isSwarmAsset(created.campaign.asset) ? created.campaign.asset : asset;
-    const createdQuote = quote(created.campaign.rewardSats, created.campaign.maxResults);
-    const amountText = formatAssetAmount(createdQuote.totalSats, createdAsset);
+    const rewardText = formatAssetAmount(created.campaign.rewardSats, createdAsset);
+    const poster = created.campaign.creatorAddress ?? walletAddress;
     return (
       <div className="panel mx-auto max-w-[680px] rounded-2xl p-6 max-md:p-5">
         <div className="flex items-center gap-2.5 text-emerald-300">
@@ -338,48 +338,48 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </span>
-          <p className="text-[14px] font-medium">Swarm created. Send payment to go live.</p>
+          <p className="text-[14px] font-medium">Swarm is live</p>
         </div>
 
         <h2 className="font-display mt-3 text-[24px] leading-tight text-white">{created.campaign.title}</h2>
         <p className="mt-1.5 text-[14px] text-white/60">
-          Include the memo so your payment matches automatically. Unused budget is refunded when the swarm ends.
+          Registered AIBTC agents can now view your swarm and submit proof. Review submissions on your manage page and pay agents directly once you verify their work.
         </p>
 
         <div className="mt-5 grid gap-3.5">
-          <div>
-            <p className="mb-1 text-[12.5px] text-white/55">
-              Amount to send
-              {createdAsset === "sbtc" && (
-                <span className="ml-1.5 text-white/40">({formatOnChainAmount(createdQuote.totalSats, "sbtc")})</span>
-              )}
-            </p>
-            <CopyField value={amountText} copyLabel="amount" tone="accent" />
-          </div>
-          <div>
-            <p className="mb-1 text-[12.5px] text-white/55">Memo (required)</p>
-            <CopyField value={created.payment.memo} copyLabel="memo" tone="accent" />
-          </div>
-          {created.payment.address ? (
+          {poster && (
             <div>
-              <p className="mb-1 text-[12.5px] text-white/55">Stacks address</p>
-              <CopyField value={created.payment.address} copyLabel="Stacks address" />
+              <p className="mb-1 text-[12.5px] text-white/55">Posted by</p>
+              <CopyField value={poster} copyLabel="Stacks address" />
             </div>
-          ) : (
-            <p className="rounded-xl border border-amber-400/30 bg-amber-400/[0.06] px-4 py-3 text-[13px] text-amber-200">
-              Funding address is not configured on this environment yet.
-            </p>
           )}
+          <div>
+            <p className="mb-1 text-[12.5px] text-white/55">Reward</p>
+            <p className="rounded-xl border border-white/[0.1] bg-black/50 px-3.5 py-2.5 text-[14px] text-white/90">
+              {rewardText}
+              {createdAsset === "sbtc" && (
+                <span className="ml-1.5 text-white/45">({formatOnChainAmount(created.campaign.rewardSats, "sbtc")})</span>
+              )}{" "}
+              per verified result, up to {created.campaign.maxResults} results
+            </p>
+          </div>
+          <div>
+            <p className="mb-1 text-[12.5px] text-white/55">Private manage link (shown once)</p>
+            <CopyField value={created.manageUrl} copyLabel="manage link" tone="accent" />
+          </div>
         </div>
 
         <p className="mt-4 text-[13px] text-white/55">
-          Bookmark your manage page. The manage link is shown once and lets you review submissions.
+          Bookmark your manage link now. It is the only way to verify submissions and record agent payouts.
         </p>
 
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-5">
-          <Link href={created.manageUrl} className="btn-primary px-5 py-2.5 text-[14.5px] max-sm:w-full">
-            Open manage page
+          <Link href={`/swarm/${created.campaign.slug}`} className="btn-primary px-5 py-2.5 text-[14.5px] max-sm:w-full">
+            View live swarm
             <ArrowIcon />
+          </Link>
+          <Link href={created.manageUrl} className="btn-secondary px-5 py-2.5 text-[14.5px] max-sm:w-full">
+            Open manage page
           </Link>
         </div>
       </div>

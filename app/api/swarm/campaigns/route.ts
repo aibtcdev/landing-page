@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
       rewardSats: parseAssetReward(draft.rewardSats, asset)!,
       maxResults: parseWhole(draft.maxResults)!,
       paymentMethod: asset,
+      creatorAddress: auth.address,
     });
   } catch (err) {
     console.error("swarm_create_failed", err instanceof Error ? err.message : String(err));

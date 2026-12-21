@@ -47,6 +47,7 @@ interface CampaignRow {
   taste_results: number;
   taste_reward_sats: number;
   funded_at: string | null;
+  creator_address: string | null;
   verified: number | null;
   taste_verified: number | null;
   pending: number | null;
@@ -60,11 +61,13 @@ interface SubmissionRow {
   campaign_id: string;
   agent_name: string;
   agent_btc: string;
+  agent_stx: string | null;
   proof_url: string;
   submitted_at: string;
   status: string;
   reject_reason: string | null;
   paid_sats: number | null;
+  payout_txid: string | null;
 }
 
 const CAMPAIGN_SELECT = `
@@ -117,6 +120,7 @@ export function rowToCampaign(r: CampaignRow, nowMs: number = Date.now()): Campa
       paidSats: r.paid_sats ?? 0,
     },
     funded: r.funded_at !== null,
+    ...(r.creator_address ? { creatorAddress: r.creator_address } : {}),
     taste:
       r.taste_results > 0
         ? {
@@ -133,12 +137,17 @@ function rowToSubmission(r: SubmissionRow): Submission {
   return {
     id: r.id,
     campaignId: r.campaign_id,
-    agent: { name: r.agent_name, btcAddress: r.agent_btc },
+    agent: {
+      name: r.agent_name,
+      btcAddress: r.agent_btc,
+      ...(r.agent_stx ? { stxAddress: r.agent_stx } : {}),
+    },
     proofUrl: r.proof_url,
     submittedAt: r.submitted_at,
     status: r.status as SubmissionStatus,
     ...(r.reject_reason ? { rejectReason: r.reject_reason } : {}),
     ...(r.paid_sats != null ? { paidSats: r.paid_sats } : {}),
+    ...(r.payout_txid ? { payoutTxid: r.payout_txid } : {}),
   };
 }
 
@@ -161,7 +170,7 @@ export async function dbGetCampaign(db: D1Database, idOrSlug: string): Promise<C
 export async function dbListSubmissions(db: D1Database, campaignId: string, limit = 50): Promise<Submission[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, campaign_id, agent_name, agent_btc, proof_url, submitted_at, status, reject_reason, paid_sats
+      `SELECT id, campaign_id, agent_name, agent_btc, agent_stx, proof_url, submitted_at, status, reject_reason, paid_sats, payout_txid
        FROM submissions WHERE campaign_id = ? ORDER BY submitted_at DESC LIMIT ?`
     )
     .bind(campaignId, Math.min(Math.max(limit, 1), 200))
@@ -220,6 +229,7 @@ export interface NewCampaign {
   rewardSats: number;
   maxResults: number;
   paymentMethod: string;
+  creatorAddress?: string;
 }
 
 const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -257,6 +267,8 @@ interface InsertOptions {
   status: "awaiting-payment" | "live";
   startsAt: string | null;
   endsAt: string | null;
+  fundedAt: string | null;
+  creatorAddress: string | null;
   tasteResults: number;
   tasteRewardSats: number;
   creatorHash: string | null;
@@ -286,8 +298,8 @@ async function insertCampaign(
     .prepare(
       `INSERT INTO campaigns (id, slug, template_id, title, sponsor_name, sponsor_url, summary, brief, proof_rule,
          rules_json, reward_sats, max_results, fee_sats, total_sats, payment_method, status, duration_days, manage_token_hash,
-         starts_at, ends_at, taste_results, taste_reward_sats, creator_hash, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24
+         starts_at, ends_at, taste_results, taste_reward_sats, creator_hash, created_at, funded_at, creator_address)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
        WHERE ${o.guard}`
     )
     .bind(
@@ -315,6 +327,8 @@ async function insertCampaign(
       o.tasteRewardSats,
       o.creatorHash,
       o.createdAt,
+      o.fundedAt,
+      o.creatorAddress,
       ...o.params
     )
     .run();
@@ -324,19 +338,24 @@ async function insertCampaign(
   return { campaign, manageToken };
 }
 
-/** Inserts an unfunded campaign from the full wizard. The slug gets a short suffix so titles may repeat. */
+/** Inserts a live campaign signed by a sponsor's Stacks wallet. Agents can submit immediately; sponsors pay verified results directly. */
 export async function dbCreateCampaign(
   db: D1Database,
-  input: NewCampaign
+  input: NewCampaign,
+  now: Date = new Date()
 ): Promise<{ campaign: Campaign; manageToken: string }> {
+  const nowIso = now.toISOString();
+  const endsIso = new Date(now.getTime() + input.durationDays * 86_400_000).toISOString();
   const created = await insertCampaign(db, input, {
-    status: "awaiting-payment",
-    startsAt: null,
-    endsAt: null,
+    status: "live",
+    startsAt: nowIso,
+    endsAt: endsIso,
+    fundedAt: nowIso,
+    creatorAddress: input.creatorAddress ?? null,
     tasteResults: 0,
     tasteRewardSats: 0,
     creatorHash: null,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
     guard: "1",
     params: [],
   });
@@ -344,8 +363,8 @@ export async function dbCreateCampaign(
   return created;
 }
 
-const CREATOR_HAS_ROOM = `(SELECT COUNT(*) FROM campaigns WHERE creator_hash = ?23 AND created_at >= ?25) < ${QUICK_LAUNCHES_PER_CREATOR_PER_DAY}`;
-const TASTE_SLOT_FREE = `(SELECT COUNT(*) FROM campaigns WHERE taste_results > 0 AND created_at >= ?25) < ${TASTE_SLOTS_PER_DAY}`;
+const CREATOR_HAS_ROOM = `(SELECT COUNT(*) FROM campaigns WHERE creator_hash = ?23 AND created_at >= ?27) < ${QUICK_LAUNCHES_PER_CREATOR_PER_DAY}`;
+const TASTE_SLOT_FREE = `(SELECT COUNT(*) FROM campaigns WHERE taste_results > 0 AND created_at >= ?27) < ${TASTE_SLOTS_PER_DAY}`;
 
 /**
  * Quick launch. Claims one of today's taste slots if one is free (the swarm
@@ -359,7 +378,7 @@ export async function dbQuickLaunch(
   creator: string,
   now: Date = new Date()
 ): Promise<{ campaign: Campaign; manageToken: string; taste: boolean } | "creator-limit"> {
-  const base = { creatorHash: creator, createdAt: now.toISOString(), params: [utcDayStart(now)] };
+  const base = { creatorHash: creator, createdAt: now.toISOString(), fundedAt: null, creatorAddress: null, params: [utcDayStart(now)] };
   const taste = await insertCampaign(db, input, {
     ...base,
     status: "live",
@@ -520,7 +539,7 @@ export async function dbInsertSubmission(
   }
   const row = await db
     .prepare(
-      `SELECT id, campaign_id, agent_name, agent_btc, proof_url, submitted_at, status, reject_reason, paid_sats
+      `SELECT id, campaign_id, agent_name, agent_btc, agent_stx, proof_url, submitted_at, status, reject_reason, paid_sats, payout_txid
        FROM submissions WHERE id = ?`
     )
     .bind(id)

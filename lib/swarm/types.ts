@@ -62,6 +62,7 @@ export interface Sponsor {
 export interface AgentRef {
   name: string;
   btcAddress: string;
+  stxAddress?: string;
 }
 
 export interface CampaignStats {
@@ -97,6 +98,8 @@ export interface Campaign {
   stats: CampaignStats;
   /** True once a sponsor payment has been verified. A live, unfunded campaign is a taste swarm. */
   funded: boolean;
+  /** Verified Stacks address of the sponsor who signed to launch the swarm. */
+  creatorAddress?: string;
   /** Set on quick-launched swarms that got a platform-paid taste; null otherwise. */
   taste: CampaignTaste | null;
 }
@@ -123,6 +126,8 @@ export interface Submission {
   rejectReason?: string;
   /** Sats paid for this result, set when status is "verified". */
   paidSats?: number;
+  /** Stacks transaction id of the payout, once paid. */
+  payoutTxid?: string;
 }
 
 export interface LeaderboardEntry {
