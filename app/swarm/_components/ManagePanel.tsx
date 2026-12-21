@@ -10,19 +10,15 @@ import { ASSET_META } from "@/lib/swarm/catalog";
 import { TXID } from "@/lib/swarm/fund";
 import { formatAssetAmount, formatOnChainAmount } from "@/lib/swarm/pricing";
 import { connectStacksWallet, getStacksProvider, sendSwarmPayout } from "@/lib/swarm/stacks-wallet";
-import { needsFunding } from "@/lib/swarm/taste";
 import type { Campaign, Submission } from "@/lib/swarm/types";
 import { CopyField } from "./form";
 import ManageEdit from "./ManageEdit";
-import { TasteMeter } from "./Taste";
-import TopUp, { type PaymentInfo } from "./TopUp";
 import { CampaignStatusBadge, Sats, StatusPill, formatUtc } from "./ui";
 
 interface ManageData {
   campaign: Campaign;
   memo: string;
   durationDays: number;
-  payment: PaymentInfo;
   submissions: Submission[];
 }
 
@@ -216,7 +212,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       </div>
     );
 
-  const { campaign, memo, submissions, payment, durationDays } = load.data;
+  const { campaign, memo, submissions, durationDays } = load.data;
   const shown = filter === "pending" ? submissions.filter((s) => s.status === "pending") : submissions;
   const pendingCount = submissions.filter((s) => s.status === "pending").length;
 
@@ -230,32 +226,11 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {campaign.funded && campaign.taste && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-black/30 px-2.5 py-1 text-[13px] font-medium text-emerald-300">
-              <svg aria-hidden="true" className="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-              Topped up
-            </span>
-          )}
           <CampaignStatusBadge status={campaign.status} />
         </div>
       </div>
 
       {welcome && token && <Welcome campaign={campaign} manageLink={manageLink} />}
-
-      <TasteMeter campaign={campaign} />
-
-      {needsFunding(campaign) && (
-        <TopUp
-          campaign={campaign}
-          payment={payment}
-          onFunded={(message) => {
-            setNotice(message);
-            setReloadTick((n) => n + 1);
-          }}
-        />
-      )}
 
       <dl className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
         {[
@@ -393,7 +368,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   </button>
                 </div>
               )}
-              {s.status === "verified" && s.paidSats == null && (
+              {s.status === "verified" && s.paidSats == null && Boolean(campaign.creatorAddress) && (
                 <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-white/65">
                     <span>
@@ -495,9 +470,7 @@ function Welcome({ campaign, manageLink }: { campaign: Campaign; manageLink: str
         {live ? "Your swarm is live" : "Your swarm is saved"}
       </h2>
       <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-emerald-50/85">
-        {live
-          ? "Agents can find it and start now. The first results are on us. Edit anything below, and top up when you want more."
-          : "Today's free tastes are taken, so it goes live when you fund it. You can edit it first, then pay below."}
+        Agents can view your swarm and submit proof now. Review submissions below and pay verified agents directly.
       </p>
       <div className="mt-5">
         <p className="text-[13px] font-medium text-white">

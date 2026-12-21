@@ -323,4 +323,47 @@ describe("post-refund and taste isolation", () => {
     expect((await dbGetCampaign(db, campaign.id))!.stats.paidSats).toBe(0);
     expect((await dbLeaderboard(db, campaign.id))[0].earnedSats).toBe(0);
   });
+
+  it("uses clean title slugs and only appends a suffix on collision or reserved words", async () => {
+    const first = await dbCreateCampaign(db, {
+      ...quick(),
+      title: "Announce AIBTC Swarm on X",
+      sponsorName: "Acme",
+    });
+    expect(first.campaign.slug).toBe("announce-aibtc-swarm-on-x");
+
+    const second = await dbCreateCampaign(db, {
+      ...quick(),
+      title: "Announce AIBTC Swarm on X",
+      sponsorName: "Acme",
+    });
+    expect(second.campaign.slug).toMatch(/^announce-aibtc-swarm-on-x-[a-z0-9]{4}$/);
+
+    const reserved = await dbCreateCampaign(db, {
+      ...quick(),
+      title: "New",
+      sponsorName: "Acme",
+    });
+    expect(reserved.campaign.slug).toMatch(/^new-[a-z0-9]{4}$/);
+  });
+
+  it("keeps un-escrowed direct-pay campaigns out of the platform SWARM_PAY_FROM payout queue", async () => {
+    const { campaign: direct } = await dbCreateCampaign(db, {
+      ...quick(),
+      title: "Direct Pay Swarm",
+      sponsorName: "Acme",
+      creatorAddress: "SP000000000000000000002Q6VF78",
+    });
+    const directSub = await submit(direct.id);
+    expect(await dbReviewSubmission(db, { campaignId: direct.id, submissionId: directSub, status: "verified" })).toBe("ok");
+    expect(await dbPayoutQueue(db)).toEqual([]);
+    expect((await dbPayoutTarget(db, directSub))?.has_funding).toBe(0);
+
+    const { campaign: escrowed } = await launched("c-escrow");
+    await fund(escrowed.id, "0xtx_escrow");
+    const escrowedSub = await submit(escrowed.id);
+    expect(await dbReviewSubmission(db, { campaignId: escrowed.id, submissionId: escrowedSub, status: "verified" })).toBe("ok");
+    expect(await dbPayoutQueue(db)).toHaveLength(1);
+    expect((await dbPayoutTarget(db, escrowedSub))?.has_funding).toBe(1);
+  });
 });

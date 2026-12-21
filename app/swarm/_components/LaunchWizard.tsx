@@ -684,7 +684,6 @@ function draftCampaign(draft: CampaignDraft, id: string, startedAt: number): Cam
 }
 
 function PreviewStep({ draft, campaignId, startedAt }: { draft: CampaignDraft; campaignId: string; startedAt: number }) {
-  const btcUsd = useContext(BtcUsdContext);
   const campaign = draftCampaign(draft, campaignId, startedAt);
   return (
     <div className="overflow-hidden rounded-3xl border border-dashed border-[#7DA2FF]/40">
@@ -693,7 +692,7 @@ function PreviewStep({ draft, campaignId, startedAt }: { draft: CampaignDraft; c
         <span className="text-white/50">Counters start at zero</span>
       </div>
       <div className="p-6 max-md:p-4">
-        <CampaignView campaign={campaign} submissions={[]} leaderboard={[]} preview btcUsd={btcUsd} />
+        <CampaignView campaign={campaign} submissions={[]} leaderboard={[]} preview />
       </div>
     </div>
   );

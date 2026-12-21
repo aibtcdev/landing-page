@@ -2,7 +2,7 @@
  * AIBTC Swarm: D1 queries (binding SWARM_DB or DB, schema in migrations/035_swarm.sql).
  * Row shapes map onto the public types in ./types so pages and the API share them.
  */
-import { getTemplate, isSwarmAsset, isTemplateId } from "./catalog";
+import { isSwarmAsset, isTemplateId } from "./catalog";
 import { quote, refundSats } from "./pricing";
 import {
   CREATOR_SALT,
@@ -278,6 +278,8 @@ interface InsertOptions {
   params: unknown[];
 }
 
+const RESERVED_SLUGS = new Set(["new", "llms.txt"]);
+
 /**
  * One conditional INSERT ... SELECT ... WHERE guard. A single statement, so
  * a guard that counts rows (taste slots, creator limit) cannot be raced.
@@ -289,49 +291,65 @@ async function insertCampaign(
   input: NewCampaign,
   o: InsertOptions
 ): Promise<{ campaign: Campaign; manageToken: string } | null> {
-  const template = getTemplate(input.templateId);
   const q = quote(input.rewardSats, input.maxResults);
   const id = `sw_${randomString(8)}`;
-  const slug = `${slugify(input.title)}-${id.slice(3, 7)}`;
+  const baseSlug = slugify(input.title);
+  const fallbackSlug = `${baseSlug}-${id.slice(3, 7)}`;
+  const firstSlug = RESERVED_SLUGS.has(baseSlug) ? fallbackSlug : baseSlug;
   const manageToken = `swm_${randomString(32)}`;
-  const res = await db
-    .prepare(
-      `INSERT INTO campaigns (id, slug, template_id, title, sponsor_name, sponsor_url, summary, brief, proof_rule,
-         rules_json, reward_sats, max_results, fee_sats, total_sats, payment_method, status, duration_days, manage_token_hash,
-         starts_at, ends_at, taste_results, taste_reward_sats, creator_hash, created_at, funded_at, creator_address)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
-       WHERE ${o.guard}`
-    )
-    .bind(
-      id,
-      slug,
-      input.templateId,
-      input.title.trim(),
-      input.sponsorName.trim(),
-      input.sponsorUrl ?? null,
-      summaryFromBrief(input.brief),
-      input.brief.trim(),
-      input.proofRule.trim(),
-      JSON.stringify(template.baseRules),
-      q.rewardSats,
-      q.maxResults,
-      q.feeSats,
-      q.totalSats,
-      input.paymentMethod,
-      o.status,
-      input.durationDays,
-      await sha256Hex(manageToken),
-      o.startsAt,
-      o.endsAt,
-      o.tasteResults,
-      o.tasteRewardSats,
-      o.creatorHash,
-      o.createdAt,
-      o.fundedAt,
-      o.creatorAddress,
-      ...o.params
-    )
-    .run();
+  const manageTokenHash = await sha256Hex(manageToken);
+
+  const runInsert = (slug: string) =>
+    db
+      .prepare(
+        `INSERT INTO campaigns (id, slug, template_id, title, sponsor_name, sponsor_url, summary, brief, proof_rule,
+           rules_json, reward_sats, max_results, fee_sats, total_sats, payment_method, status, duration_days, manage_token_hash,
+           starts_at, ends_at, taste_results, taste_reward_sats, creator_hash, created_at, funded_at, creator_address)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+         WHERE ${o.guard}`
+      )
+      .bind(
+        id,
+        slug,
+        input.templateId,
+        input.title.trim(),
+        input.sponsorName.trim(),
+        input.sponsorUrl ?? null,
+        summaryFromBrief(input.brief),
+        input.brief.trim(),
+        input.proofRule.trim(),
+        "[]",
+        q.rewardSats,
+        q.maxResults,
+        q.feeSats,
+        q.totalSats,
+        input.paymentMethod,
+        o.status,
+        input.durationDays,
+        manageTokenHash,
+        o.startsAt,
+        o.endsAt,
+        o.tasteResults,
+        o.tasteRewardSats,
+        o.creatorHash,
+        o.createdAt,
+        o.fundedAt,
+        o.creatorAddress,
+        ...o.params
+      )
+      .run();
+
+  let res: D1Result;
+  try {
+    res = await runInsert(firstSlug);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/UNIQUE/i.test(msg) && /slug/i.test(msg) && firstSlug !== fallbackSlug) {
+      res = await runInsert(fallbackSlug);
+    } else {
+      throw err;
+    }
+  }
   if ((res.meta?.changes ?? 0) === 0) return null;
   const campaign = await dbGetCampaign(db, id);
   if (!campaign) throw new Error("campaign insert did not persist");
@@ -704,7 +722,10 @@ export async function dbPayoutQueue(db: D1Database, limit = 50): Promise<PayoutI
               CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.status = 'verified' AND s.payout_txid IS NULL AND c.status IN ('live','ended')
-         AND (s.taste_sats IS NOT NULL OR c.refund_txid IS NULL)
+         AND (
+           s.taste_sats IS NOT NULL
+           OR (c.refund_txid IS NULL AND EXISTS (SELECT 1 FROM fundings f WHERE f.campaign_id = c.id))
+         )
        ORDER BY s.submitted_at ASC LIMIT ?`
     )
     .bind(Math.min(Math.max(limit, 1), 200))
@@ -740,10 +761,11 @@ export async function dbRecordPayout(
 export async function dbPayoutTarget(db: D1Database, submissionId: string) {
   const row = await db
     .prepare(
-      `SELECT s.agent_stx, s.status, s.payout_txid,
+      `SELECT s.agent_stx, s.status, s.payout_txid, s.taste_sats,
               COALESCE(s.taste_sats, c.reward_sats) AS amount_sats,
               CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset,
-              c.id AS campaign_id, c.creator_address
+              c.id AS campaign_id, c.creator_address,
+              EXISTS (SELECT 1 FROM fundings f WHERE f.campaign_id = c.id) AS has_funding
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.id = ? AND (s.taste_sats IS NOT NULL OR c.refund_txid IS NULL)`
     )
@@ -752,10 +774,12 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
       agent_stx: string | null;
       status: string;
       payout_txid: string | null;
+      taste_sats: number | null;
       amount_sats: number;
       asset: string;
       campaign_id: string;
       creator_address: string | null;
+      has_funding: number;
     }>();
   return row ? { ...row, asset: isSwarmAsset(row.asset) ? row.asset : ("sbtc" as const) } : null;
 }

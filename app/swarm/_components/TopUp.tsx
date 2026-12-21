@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { ASSET_META, isSwarmAsset } from "@/lib/swarm/catalog";
 import { TXID } from "@/lib/swarm/fund";
 import type { Campaign } from "@/lib/swarm/types";
-import { CopyField, SatsAmount, TextField, UsdEstimate, useBtcUsd } from "./form";
+import { CopyField, SatsAmount, TextField } from "./form";
 
 export interface PaymentInfo {
   method: string;
@@ -26,7 +26,6 @@ export default function TopUp({
   payment: PaymentInfo;
   onFunded: (message: string) => void;
 }) {
-  const btcUsd = useBtcUsd();
   const [txid, setTxid] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -84,11 +83,6 @@ export default function TopUp({
           <dd className="mt-0.5 text-white/85">
             <SatsAmount sats={payment.totalSats} asset={asset} />
           </dd>
-          {(asset === "sbtc" && btcUsd) || asset === "usdcx" ? (
-            <dd className="mt-1 text-[13px] text-white/55">
-              <UsdEstimate sats={payment.totalSats} btcUsd={btcUsd} asset={asset} />
-            </dd>
-          ) : null}
         </div>
         <div>
           <dt className="text-[12px] text-white/50">Memo (required)</dt>

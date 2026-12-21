@@ -274,6 +274,8 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
     const createdAsset = isSwarmAsset(created.campaign.asset) ? created.campaign.asset : asset;
     const rewardText = formatAssetAmount(created.campaign.rewardSats, createdAsset);
     const poster = created.campaign.creatorAddress ?? walletAddress;
+    const fullManageUrl =
+      typeof window !== "undefined" ? `${window.location.origin}${created.manageUrl}` : created.manageUrl;
     return (
       <div className="panel mx-auto max-w-[680px] rounded-2xl p-6 max-md:p-5">
         <div className="flex items-center gap-2.5 text-emerald-300">
@@ -309,7 +311,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
           </div>
           <div>
             <p className="mb-1 text-[12.5px] text-white/55">Private manage link (shown once)</p>
-            <CopyField value={created.manageUrl} copyLabel="manage link" tone="accent" />
+            <CopyField value={fullManageUrl} copyLabel="manage link" tone="accent" />
           </div>
         </div>
 

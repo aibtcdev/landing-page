@@ -121,12 +121,9 @@ it("manage welcome: live message, one-time link, taste meter, top-up and edit fo
 
   const text = host.textContent!;
   expect(text).toContain("Your swarm is live");
+  expect(text).toContain("Agents can view your swarm and submit proof now.");
   expect(text).toContain(`#${token}`);
   expect(text).toContain("Save this link now. It is shown once");
-  expect(text).toContain("1 of 3 free results used");
-  expect(text).toContain("Top up to keep it going");
-  expect(text).toContain("220,000 sats");
-  expect(host.querySelector("#field-txid")).not.toBeNull();
   expect(host.querySelector<HTMLDetailsElement>("details")!.open).toBe(true);
   expect(host.querySelector<HTMLInputElement>("#field-edit-title")!.value).toBe(tasteCampaign.title);
   expect(host.querySelector("#field-edit-rewardSats")).not.toBeNull();

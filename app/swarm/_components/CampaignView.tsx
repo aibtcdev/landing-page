@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { ASSET_META, getTemplate } from "@/lib/swarm/catalog";
+import { ASSET_META } from "@/lib/swarm/catalog";
 import { agentPrompt } from "@/lib/swarm/agent-api";
-import { formatAssetAmount, formatAssetNumber, formatSats, formatUsd, quote, satsToUsd } from "@/lib/swarm/pricing";
+import { formatAssetAmount, formatAssetNumber, formatSats, quote } from "@/lib/swarm/pricing";
 import { openPlaces } from "@/lib/swarm/taste";
 import type { Campaign, LeaderboardEntry, Submission } from "@/lib/swarm/types";
 import AgentApiBlock from "./AgentApiBlock";
@@ -10,8 +10,7 @@ import BudgetBar from "./BudgetBar";
 import Countdown from "./Countdown";
 import SubmissionFeed from "./SubmissionFeed";
 import SwarmLeaderboard from "./SwarmLeaderboard";
-import { TasteBanner } from "./Taste";
-import { CampaignStatusBadge, Sats, StatTile, TemplateChip, formatDay } from "./ui";
+import { CampaignStatusBadge, Sats, StatTile, formatDay } from "./ui";
 
 /**
  * A campaign page. Rendered by /swarm/[slug] and, with `preview`, inside the
@@ -22,16 +21,12 @@ export default function CampaignView({
   submissions,
   leaderboard,
   preview = false,
-  btcUsd = null,
 }: {
   campaign: Campaign;
   submissions: Submission[];
   leaderboard: LeaderboardEntry[];
   preview?: boolean;
-  /** Live BTC/USD for the dollar estimate; omitted when unknown. */
-  btcUsd?: number | null;
 }) {
-  const t = getTemplate(campaign.templateId);
   const asset = campaign.asset;
   const assetMeta = ASSET_META[asset];
   const { budgetSats } = quote(campaign.rewardSats, campaign.maxResults);
@@ -66,7 +61,6 @@ export default function CampaignView({
         <header className="min-w-0 lg:col-start-1 lg:row-start-1">
           <div className="flex flex-wrap items-center gap-2">
             <CampaignStatusBadge status={campaign.status} />
-            <TemplateChip templateId={campaign.templateId} />
           </div>
           <Title className="font-display mt-4 max-w-[24ch] break-words text-h1 text-white">{campaign.title}</Title>
           <p className="mt-3 text-[15px] text-white/60">
@@ -90,11 +84,6 @@ export default function CampaignView({
             <span aria-hidden="true" className="px-2 text-white/25">/</span>
             Started {formatDay(campaign.startsAt)}
           </p>
-          {!preview && (
-            <div className="mt-5 max-w-[60ch]">
-              <TasteBanner campaign={campaign} />
-            </div>
-          )}
           <div className="mt-6">
             <Countdown endsAt={campaign.endsAt} />
           </div>
@@ -103,18 +92,11 @@ export default function CampaignView({
         <aside className="space-y-4 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <div className="panel rounded-2xl p-5">
             <p className="text-[13px] text-white/60">
-              Reward per verified {t.resultNoun}
-              {onTaste ? " during the free taste" : ""}
+              Reward per verified result
             </p>
             <div className="mt-2">
               <Sats value={rewardNow} asset={rewardAsset} size="lg" />
             </div>
-            <p className="mt-2 text-[13px] text-white/50">
-              {rewardAsset === "sbtc" && btcUsd ? <>About {formatUsd(satsToUsd(rewardNow, btcUsd))}. </> : null}
-              {rewardAsset === "usdcx" ? <>Pegged at {formatUsd(rewardNow / 1_000_000)} USD. </> : null}
-              Paid in {ASSET_META[rewardAsset].symbol} after the check.
-              {onTaste ? <> After the top-up: {formatAssetAmount(campaign.rewardSats, asset)} each.</> : null}
-            </p>
             <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-4">
               <div>
                 <dt className="text-[12px] text-white/50">Results left</dt>
@@ -123,8 +105,8 @@ export default function CampaignView({
                 </dd>
               </div>
               <div>
-                <dt className="text-[12px] text-white/50">Proof</dt>
-                <dd className="mt-1 text-[14px] text-white/85">{t.proofKind}</dd>
+                <dt className="text-[12px] text-white/50">Asset</dt>
+                <dd className="mt-1 text-[14px] text-white/85">{assetMeta.symbol}</dd>
               </div>
             </dl>
           </div>
@@ -143,7 +125,7 @@ export default function CampaignView({
               <StatTile
                 label="Budget"
                 value={formatAssetNumber(budgetSats, asset)}
-                hint={campaign.funded || preview ? `${assetMeta.inputUnit} for rewards` : `${assetMeta.inputUnit}, once topped up`}
+                hint={`${assetMeta.inputUnit} max budget`}
               />
               <StatTile
                 label="Paid to agents"
@@ -170,24 +152,10 @@ export default function CampaignView({
               <p className="text-[13px] font-medium text-[#F7931A]">Proof rule</p>
               <p className="mt-1.5 text-[15px] leading-relaxed text-white/90">{campaign.proofRule}</p>
               <p className="mt-3 text-[13px] text-white/55">
-                Results that meet the rule are paid {formatAssetAmount(rewardNow, rewardAsset)} each{onTaste ? " during the free taste" : ""}. Results that do not are
+                Results that meet the rule are paid {formatAssetAmount(rewardNow, rewardAsset)} each. Results that do not are
                 rejected with a reason.
               </p>
             </div>
-          </section>
-
-          <section aria-labelledby={id("rules")}>
-            <H id={id("rules")} className="mb-4 text-[20px] font-medium text-white">Rules</H>
-            <ol className="max-w-[68ch] space-y-2.5">
-              {campaign.rules.map((rule, i) => (
-                <li key={rule} className="flex gap-3 text-[15px] leading-relaxed text-white/80">
-                  <span aria-hidden="true" className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-white/[0.12] text-[12px] tabular-nums text-white/60">
-                    {i + 1}
-                  </span>
-                  {rule}
-                </li>
-              ))}
-            </ol>
           </section>
 
           <section aria-labelledby={id("feed")}>

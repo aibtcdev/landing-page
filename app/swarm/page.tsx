@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getTemplate } from "@/lib/swarm/catalog";
 import { listCampaigns } from "@/lib/swarm/data";
 import { openPlaces } from "@/lib/swarm/taste";
 import { formatAssetAmount, quote } from "@/lib/swarm/pricing";
 import BudgetBar from "./_components/BudgetBar";
 import Countdown from "./_components/Countdown";
 import SwarmShell, { Container } from "./_components/SwarmShell";
-import { ArrowIcon, CampaignStatusBadge, TemplateChip } from "./_components/ui";
+import { ArrowIcon, CampaignStatusBadge } from "./_components/ui";
 
 // Reads live campaign data from D1 on every request.
 export const dynamic = "force-dynamic";
@@ -75,7 +74,6 @@ export default async function SwarmLandingPage() {
           ) : (
             <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
               {campaigns.map((c) => {
-                const tpl = getTemplate(c.templateId);
                 const places = openPlaces(c);
                 const rewardAsset = places.onTaste ? "sbtc" : c.asset;
                 const barAsset = places.onTaste && c.taste ? "sbtc" : c.asset;
@@ -95,11 +93,10 @@ export default async function SwarmLandingPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <CampaignStatusBadge status={c.status} />
-                        <TemplateChip templateId={c.templateId} />
                       </div>
                       <span className="font-display text-[17px] tabular-nums text-[#F7931A]">
                         {formatAssetAmount(places.rewardSats, rewardAsset)}{" "}
-                        <span className="font-sans text-[12px] font-normal text-white/50">/ {tpl.resultNoun}</span>
+                        <span className="font-sans text-[12px] font-normal text-white/50">/ result</span>
                       </span>
                     </div>
 

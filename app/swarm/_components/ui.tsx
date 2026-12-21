@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import BitcoinMark from "../../components/BitcoinMark";
-import { ASSET_META, getTemplate } from "@/lib/swarm/catalog";
+import { ASSET_META } from "@/lib/swarm/catalog";
 import { formatAssetNumber } from "@/lib/swarm/pricing";
-import type { CampaignStatus, SubmissionStatus, SwarmAsset, TemplateId } from "@/lib/swarm/types";
-import TemplateIcon from "./TemplateIcon";
+import type { CampaignStatus, SubmissionStatus, SwarmAsset } from "@/lib/swarm/types";
 
 /** "Dec 17, 09:42 UTC". Fixed zone and locale so server and client agree. */
 export function formatUtc(iso: string, withYear = false): string {
@@ -145,18 +144,6 @@ export function CampaignStatusBadge({ status }: { status: CampaignStatus }) {
         <span className="relative inline-flex size-2 rounded-full bg-current" />
       </span>
       {s.label}
-    </span>
-  );
-}
-
-export function TemplateChip({ templateId }: { templateId: TemplateId }) {
-  const t = getTemplate(templateId);
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 text-[13px] text-white/75">
-      <TemplateIcon id={templateId} className="size-3.5 text-[#F7931A]" />
-      {t.name}
-      <span className="text-white/35" aria-hidden="true">/</span>
-      <span className="text-white/55">{t.resultNounPlural}</span>
     </span>
   );
 }

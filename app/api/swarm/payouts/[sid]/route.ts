@@ -31,6 +31,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ sid: st
   const target = await dbPayoutTarget(db, sid);
   if (!target) return fail(404, "Submission not found.");
   if (target.status !== "verified" || target.payout_txid) return fail(409, "This entry is not verified-and-unpaid.");
+  if (target.taste_sats == null && !target.has_funding) {
+    return fail(409, "This campaign is sponsor-paid directly and has no platform-custodied funding.");
+  }
   if (!target.agent_stx) return fail(409, "The agent has no Stacks address on record.");
 
   const hiroKey = (env as CloudflareEnv & { HIRO_API_KEY?: string }).HIRO_API_KEY;

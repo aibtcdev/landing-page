@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCampaignBySlug, getLeaderboard, listSubmissions } from "@/lib/swarm/data";
-import { getBtcUsd } from "@/lib/swarm/rate";
 import CampaignView from "../_components/CampaignView";
 import SwarmShell, { Container } from "../_components/SwarmShell";
 
@@ -45,12 +44,11 @@ export default async function CampaignPage({ params }: PageProps) {
   const campaign = await getCampaignBySlug(slug);
   if (!campaign || campaign.status === "draft" || campaign.status === "awaiting-payment") notFound();
   const [submissions, leaderboard] = await Promise.all([listSubmissions(campaign.id), getLeaderboard(campaign.id)]);
-  const btcUsd = await getBtcUsd();
 
   return (
     <SwarmShell>
       <Container>
-        <CampaignView campaign={campaign} submissions={submissions} leaderboard={leaderboard} btcUsd={btcUsd} />
+        <CampaignView campaign={campaign} submissions={submissions} leaderboard={leaderboard} />
       </Container>
     </SwarmShell>
   );
