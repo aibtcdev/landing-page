@@ -21,5 +21,9 @@ export default function SwarmShell({ children }: { children: ReactNode }) {
 
 /** Centered content column with the site's gutters. */
 export function Container({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`mx-auto w-full max-w-[1280px] px-12 max-lg:px-8 max-md:px-4 ${className}`}>{children}</div>;
+  return (
+    <div className="px-12 max-lg:px-8 max-md:px-4">
+      <div className={`mx-auto w-full max-w-[1280px] ${className}`}>{children}</div>
+    </div>
+  );
 }
