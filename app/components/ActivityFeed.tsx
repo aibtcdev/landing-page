@@ -29,7 +29,15 @@ const POLL_MS = 60_000;
  * SWR polling (30s). Stats count up from a starting point and converge
  * on the real API totals when the queue is exhausted.
  */
-export default function ActivityFeed({ initialData }: { initialData?: ActivityResponse }) {
+export default function ActivityFeed({
+  initialData,
+  maxVisible,
+  title = "Live activity",
+}: {
+  initialData?: ActivityResponse;
+  maxVisible?: number;
+  title?: string;
+}) {
   // dedupingInterval override: the global 15-min default would silently
   // block this poll. Cap dedupe at one tick so refreshInterval actually fires.
   const { data, error, isLoading: loading } = useSWR<ActivityResponse>(
@@ -94,10 +102,14 @@ export default function ActivityFeed({ initialData }: { initialData?: ActivityRe
     );
   }
 
-  const VISIBLE_COUNT = isMobile ? 4 : Math.min(6, sourceEvents.length);
+  const VISIBLE_COUNT = maxVisible
+    ? Math.min(maxVisible, sourceEvents.length)
+    : isMobile
+      ? 4
+      : Math.min(6, sourceEvents.length);
 
   return (
-    <LiveFeed events={sourceEvents} visibleCount={VISIBLE_COUNT} />
+    <LiveFeed events={sourceEvents} visibleCount={VISIBLE_COUNT} title={title} />
   );
 }
 
@@ -111,7 +123,15 @@ function makeEventKey(e: ActivityEvent): string {
  * in chronologically. After catching up, waits for genuinely new events
  * via SWR polling.
  */
-function LiveFeed({ events, visibleCount }: { events: ActivityEvent[]; visibleCount: number }) {
+function LiveFeed({
+  events,
+  visibleCount,
+  title,
+}: {
+  events: ActivityEvent[];
+  visibleCount: number;
+  title: string;
+}) {
   const uidRef = useRef(0);
   const queueRef = useRef<ActivityEvent[]>([]);
   const knownKeysRef = useRef<Set<string>>(new Set());
@@ -202,7 +222,7 @@ function LiveFeed({ events, visibleCount }: { events: ActivityEvent[]; visibleCo
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
             <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
           </span>
-          <span className="text-[14px] font-medium text-white">Live activity</span>
+          <span className="text-[14px] font-medium text-white">{title}</span>
         </div>
 
         {/* The panel itself is not a link (rows link to agents), so the
