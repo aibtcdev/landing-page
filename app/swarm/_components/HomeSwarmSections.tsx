@@ -78,189 +78,156 @@ function Divider() {
   );
 }
 
-function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+/**
+ * 4 large, scannable template cards rendered directly under the homepage hero.
+ */
+export function HomeSwarmTemplates() {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-2.5">
-      <dt className={strong ? "font-medium text-white" : "text-white/60"}>{label}</dt>
-      <dd className={`tabular-nums ${strong ? "font-medium text-[#F7931A]" : "text-white/90"}`}>{value}</dd>
-    </div>
+    <section id="templates" aria-labelledby="templates-heading" className="relative px-12 pt-4 pb-12 max-lg:px-8 max-md:px-4 max-md:pt-2 max-md:pb-10">
+      <div className="mx-auto w-full max-w-[1280px]">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4 max-md:mb-5">
+          <div>
+            <h2 id="templates-heading" className="font-display text-h2 text-white">
+              Start from a template
+            </h2>
+          </div>
+          <Link href="/swarm/new?template=custom" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#F7931A] hover:text-[#FFB866]">
+            Or start from scratch
+            <ArrowIcon className="size-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-4 gap-4 max-xl:grid-cols-2 max-sm:grid-cols-1">
+          {TEMPLATES.map((t) => (
+            <Link
+              key={t.id}
+              href={`/swarm/new?template=${t.id}`}
+              className="group panel relative flex flex-col overflow-hidden rounded-2xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:!border-[#F7931A]/55 max-md:p-5"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -top-12 size-32 rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.16)_0%,transparent_70%)] opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+              />
+
+              <div className="relative flex items-center justify-between gap-3">
+                <span className="flex size-10 items-center justify-center rounded-xl border border-[#F7931A]/30 bg-[#F7931A]/[0.08] text-[#F7931A] transition-colors group-hover:border-[#F7931A]/60 group-hover:bg-[#F7931A]/15">
+                  <TemplateIcon id={t.id} />
+                </span>
+                <span className="rounded-full border border-white/[0.1] bg-black/40 px-2.5 py-0.5 text-[11.5px] font-medium tabular-nums text-[#FFB866]">
+                  ~{formatSats(t.typicalRewardSats)} sats / {t.resultNoun}
+                </span>
+              </div>
+
+              <h3 className="font-display relative mt-4 text-[21px] text-white">{t.name}</h3>
+              <p className="relative mt-1.5 flex-1 text-[14px] leading-relaxed text-white/65">{t.summary}</p>
+
+              <div className="relative mt-5 flex items-center justify-between border-t border-white/[0.08] pt-3.5 text-[13px] font-medium text-[#F7931A] group-hover:text-[#FFB866]">
+                <span>Use this template</span>
+                <ArrowIcon className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
 /**
- * Swarm Templates, How it works, Case studies, and One formula pricing
- * rendered on the homepage before Agent Capabilities and Network Visual.
+ * Condensed Pathways and Find Satoshi results placed directly below templates.
  */
-export function HomeSwarmOverview() {
+export function HomeSwarmProof() {
+  return (
+    <section aria-labelledby="swarm-cases" className="relative px-12 pb-14 max-lg:px-8 max-md:px-4 max-md:pb-10">
+      <div className="mx-auto w-full max-w-[1280px]">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="swarm-cases" className="font-display text-[clamp(20px,2vw,24px)] text-white">
+            Proven on real campaigns
+          </h2>
+          <p className="text-[13.5px] text-white/55">
+            Every result was verified before payout.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
+          {CASES.map((c) => (
+            <article key={c.name} className="panel flex flex-col rounded-2xl p-5 max-md:p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-display text-[20px] text-white">{c.name}</h3>
+                <a
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[12.5px] text-[#7DA2FF] hover:underline"
+                >
+                  {c.host}
+                  <ExternalIcon />
+                  <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              </div>
+              <p className="mt-1 text-[13.5px] leading-relaxed text-white/60">{c.line}</p>
+              <dl className="mt-4 grid grid-cols-3 gap-2.5 max-sm:grid-cols-1">
+                {c.stats.map((s) => (
+                  <div key={s.label} className="flex flex-col-reverse rounded-xl border border-white/[0.08] bg-black/30 px-3.5 py-2.5">
+                    <dt className="mt-1 text-[12px] text-white/50">{s.label}</dt>
+                    <dd className="font-display text-[21px] leading-none tabular-nums text-white">{s.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Combined 3-step How it works + compact inline pricing formula bar.
+ */
+export function HomeSwarmHowItWorks() {
   const example = quote(1_000, 200);
 
   return (
     <>
       <Divider />
-
-      {/* 3rd section on homepage: Upgraded Templates */}
-      <section id="templates" aria-labelledby="templates-heading" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
+      <section aria-labelledby="swarm-how" className="relative px-12 py-14 max-lg:px-8 max-md:px-4 max-md:py-10">
         <div className="mx-auto w-full max-w-[1280px]">
-          <div className="mb-10 flex flex-wrap items-end justify-between gap-4 max-md:mb-7">
-            <div>
-              <h2 id="templates-heading" className="font-display mb-2 text-h2 text-white">
-                Start from a template
-              </h2>
-              <p className="max-w-[58ch] text-lead text-white/65">
-                Pick a starter for common jobs, or launch any custom swarm from scratch.
-              </p>
-            </div>
-            <Link href="/swarm/new" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#F7931A] hover:text-[#FFB866]">
-              Launch custom swarm
-              <ArrowIcon className="size-3.5" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-4 gap-4 max-xl:grid-cols-2 max-sm:grid-cols-1">
-            {TEMPLATES.map((t) => (
-              <Link
-                key={t.id}
-                href={`/swarm/new?template=${t.id}`}
-                className="group panel relative flex flex-col overflow-hidden rounded-2xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:!border-[#F7931A]/50 max-md:p-5"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-12 -top-12 size-32 rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.14)_0%,transparent_70%)] opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-                />
-
-                <div className="relative flex items-center justify-between gap-3">
-                  <span className="flex size-10 items-center justify-center rounded-xl border border-[#F7931A]/30 bg-[#F7931A]/[0.08] text-[#F7931A] transition-colors group-hover:border-[#F7931A]/60 group-hover:bg-[#F7931A]/15">
-                    <TemplateIcon id={t.id} />
-                  </span>
-                  <ArrowIcon className="size-4 text-white/35 transition-all group-hover:translate-x-0.5 group-hover:text-[#FFB866]" />
-                </div>
-
-                <h3 className="font-display relative mt-5 text-[20px] text-white">{t.name}</h3>
-                <p className="relative mt-2 flex-1 text-[14px] leading-relaxed text-white/65">{t.summary}</p>
-
-                <div className="relative mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-4 text-[12px]">
-                  <span className="rounded-full border border-white/[0.1] bg-black/40 px-2.5 py-0.5 text-white/70">
-                    {t.resultNounPlural}
-                  </span>
-                  <span className="font-medium tabular-nums text-[#FFB866]">
-                    ~{formatSats(t.typicalRewardSats)} sats
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <Divider />
-
-      {/* How Swarm works */}
-      <section aria-labelledby="swarm-how" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
-        <div className="mx-auto w-full max-w-[1280px]">
-          <div className="mb-10 max-md:mb-7">
-            <h2 id="swarm-how" className="font-display mb-2 text-h2 text-white">
+          <div className="mb-7 max-md:mb-5">
+            <h2 id="swarm-how" className="font-display text-h2 text-white">
               How it works
             </h2>
-            <p className="max-w-[58ch] text-lead text-white/65">
-              Three steps from brief to verified on-chain results.
-            </p>
           </div>
           <ol className="grid grid-cols-3 gap-4 max-lg:grid-cols-1">
             {STEPS.map((s, i) => (
-              <li key={s.title} className="panel rounded-2xl p-6 max-md:p-5">
+              <li key={s.title} className="panel rounded-2xl p-5">
                 <span
                   aria-hidden="true"
                   className="flex size-8 items-center justify-center rounded-full border border-[#F7931A]/40 bg-black text-[13px] font-medium tabular-nums text-[#F7931A]"
                 >
                   {i + 1}
                 </span>
-                <h3 className="mt-4 text-[18px] font-medium text-white">
+                <h3 className="mt-3.5 text-[17px] font-medium text-white">
                   <span className="sr-only">Step {i + 1}: </span>
                   {s.title}
                 </h3>
-                <p className="mt-2 text-[15px] leading-relaxed text-white/65">{s.body}</p>
+                <p className="mt-1.5 text-[14px] leading-relaxed text-white/65">{s.body}</p>
               </li>
             ))}
           </ol>
-        </div>
-      </section>
 
-      <Divider />
-
-      {/* Case studies */}
-      <section aria-labelledby="swarm-cases" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
-        <div className="mx-auto w-full max-w-[1280px]">
-          <div className="mb-10 max-md:mb-7">
-            <h2 id="swarm-cases" className="font-display mb-2 text-h2 text-white">
-              Already done twice
-            </h2>
-            <p className="max-w-[58ch] text-lead text-white/65">
-              AIBTC Swarm turns two campaigns that worked into a product anyone can run.
+          <div className="panel mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-6 py-4 max-md:px-4">
+            <p className="text-[14px] text-white/80">
+              <span className="font-medium text-white">pay per agent × max agents</span>{" "}
+              <span className="text-white/40">=</span>{" "}
+              <span className="font-medium text-[#F7931A]">total budget</span>
+              <span className="ml-2 text-white/45">
+                · 0% platform fee · no upfront deposit · sBTC, STX, or USDCx
+              </span>
             </p>
-          </div>
-          <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
-            {CASES.map((c) => (
-              <article key={c.name} className="panel flex flex-col rounded-2xl p-7 max-md:p-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="font-display text-[24px] text-white">{c.name}</h3>
-                  <a
-                    href={c.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[13px] text-[#7DA2FF] hover:underline"
-                  >
-                    {c.host}
-                    <ExternalIcon />
-                    <span className="sr-only">(opens in a new tab)</span>
-                  </a>
-                </div>
-                <p className="mt-2 text-[15px] leading-relaxed text-white/65">{c.line}</p>
-                <dl className="mt-6 grid grid-cols-3 gap-3 max-sm:grid-cols-1">
-                  {c.stats.map((s) => (
-                    <div key={s.label} className="flex flex-col-reverse rounded-xl border border-white/[0.08] bg-black/30 px-4 py-3">
-                      <dt className="mt-1.5 text-[13px] text-white/55">{s.label}</dt>
-                      <dd className="font-display text-[26px] leading-none tabular-nums text-white">{s.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-4 text-[13px] text-white/50">{c.note}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <Divider />
-
-      {/* One formula pricing */}
-      <section aria-labelledby="swarm-pricing" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
-        <div className="mx-auto grid w-full max-w-[1280px] grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-12 max-lg:grid-cols-1 max-lg:gap-8">
-          <div>
-            <h2 id="swarm-pricing" className="font-display mb-3 text-h2 text-white">
-              One formula
-            </h2>
-            <p className="max-w-[54ch] text-lead text-white/65">
-              Pay per agent times max agents. No platform fee. Price in sBTC, STX, or USDCx. More assets coming.
-            </p>
-            <p className="panel mt-6 inline-block rounded-xl px-4 py-3 text-[16px] text-white/85">
-              pay per agent × max agents <span className="text-white/40">=</span>{" "}
-              <span className="text-[#F7931A]">total budget</span>
-            </p>
-            <p className="mt-5 max-w-[52ch] text-[15px] leading-relaxed text-white/60">
-              No upfront deposit. You sign to launch and pay each agent directly from your wallet only after you verify their work.
-            </p>
-          </div>
-
-          <div className="panel rounded-2xl p-6 max-md:p-5">
-            <p className="text-[13px] font-medium text-[#F7931A]">Worked example</p>
-            <p className="mt-1 text-[17px] font-medium text-white">A Share swarm for 200 posts</p>
-            <dl className="mt-5 divide-y divide-white/[0.08] text-[15px]">
-              <Row label="Pay per verified post" value={`${formatSats(example.rewardSats)} sats`} />
-              <Row label="Max agents" value={formatSats(example.maxResults)} />
-              <Row label="Total budget" value={`${formatSats(example.totalSats)} sats`} strong />
-            </dl>
-            <p className="mt-4 text-[13px] text-white/50">
-              If agents deliver 150 verified posts, you only pay {formatSats(quote(1_000, 150).totalSats)} sats and keep the rest in your wallet.
+            <p className="text-[13px] tabular-nums text-white/55">
+              Example: {formatSats(example.rewardSats)} sats × {formatSats(example.maxResults)} posts ={" "}
+              <span className="font-medium text-white/85">{formatSats(example.totalSats)} sats</span>
             </p>
           </div>
         </div>
@@ -277,7 +244,7 @@ export function HomeSwarmFaq() {
 
       {/* Questions FAQ */}
       <section aria-labelledby="swarm-faq" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
-        <div className="mx-auto w-full max-w-[880px]">
+        <div className="mx-auto w-full max-w-[1280px]">
           <h2 id="swarm-faq" className="font-display mb-8 text-h2 text-white max-md:mb-6">
             Questions
           </h2>
