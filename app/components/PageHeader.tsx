@@ -20,6 +20,7 @@ export default function PageHeader({
   description,
   actions,
   children,
+  className = "mb-10 max-md:mb-7",
 }: {
   eyebrow?: string;
   /** When set, the eyebrow shows a pulsing status dot in this tone. */
@@ -28,11 +29,12 @@ export default function PageHeader({
   description?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
+  className?: string;
 }) {
   const dot = eyebrowTone ? DOT_COLORS[eyebrowTone] : null;
 
   return (
-    <header className="mb-10 max-md:mb-7">
+    <header className={className}>
       {eyebrow && (
         <div className="panel mb-4 inline-flex items-center gap-2 rounded-full px-3 py-1.5">
           {dot && (
