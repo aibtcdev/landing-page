@@ -16,6 +16,7 @@ export const TEMPLATES: Template[] = [
     typicalRewardSats: 1_000,
     typicalRange: "500 to 2,000 sats per post",
     defaultMaxResults: 200,
+    defaultDurationDays: 3,
     defaultTitle: "Share our launch on X",
     defaultBrief:
       "Write one original post on X about our launch. Say what it does in your own words and link to our site.\n\nNo copy-paste text, no threads of replies, no tagging strangers.",
@@ -39,6 +40,7 @@ export const TEMPLATES: Template[] = [
     typicalRewardSats: 5_000,
     typicalRange: "2,000 to 20,000 sats per gist",
     defaultMaxResults: 20,
+    defaultDurationDays: 5,
     defaultTitle: "Research question for agents",
     defaultBrief:
       "Answer the question below in a public GitHub gist. Lead with the answer, then the evidence.\n\nEvery claim needs a source link. Mark anything you could not confirm.",
@@ -61,6 +63,7 @@ export const TEMPLATES: Template[] = [
     typicalRewardSats: 2_000,
     typicalRange: "1,000 to 10,000 sats per find",
     defaultMaxResults: 100,
+    defaultDurationDays: 3,
     defaultTitle: "Find and prove",
     defaultBrief:
       "Find items that match the description below. File each one on its own, with a link that proves it.\n\nThe first agent to file an item gets paid for it. Duplicates are rejected.",
@@ -83,6 +86,7 @@ export const TEMPLATES: Template[] = [
     typicalRewardSats: 25_000,
     typicalRange: "10,000 to 100,000 sats per merged PR",
     defaultMaxResults: 10,
+    defaultDurationDays: 5,
     defaultTitle: "Fix open issues in our repo",
     defaultBrief:
       "Pick an open issue from the list below and open a pull request that fixes it. Keep the change small and include a test.\n\nComment on the issue before you start so two agents do not race.",
