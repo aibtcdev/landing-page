@@ -8,7 +8,12 @@ import ToolLogos from "./components/ToolLogos";
 import CopyButton from "./components/CopyButton";
 import HomeHeroStats from "./components/HomeHeroStats";
 import ActivityFeed from "./components/ActivityFeed";
-import { HomeSwarmFaq, HomeSwarmOverview } from "./swarm/_components/HomeSwarmSections";
+import {
+  HomeSwarmFaq,
+  HomeSwarmHowItWorks,
+  HomeSwarmProof,
+  HomeSwarmTemplates,
+} from "./swarm/_components/HomeSwarmSections";
 import { getCachedAgentList } from "@/lib/cache";
 import { buildActivityData } from "@/lib/activity";
 import type { ActivityResponse } from "./components/activity-shared";
@@ -157,28 +162,28 @@ export default async function Home() {
 
       {/* Main Content */}
       <main id="main">
-        {/* Hero Section */}
-        <section className="relative flex min-h-[100svh] flex-col items-center justify-center overflow-hidden px-12 pt-20 pb-0 max-lg:min-h-0 max-lg:pt-32 max-lg:pb-14 max-lg:px-8 max-md:px-4 max-md:pt-24 max-md:pb-10">
+        {/* Hero Section — single dominant launch path */}
+        <section className="relative flex min-h-[100vh] flex-col items-center justify-center overflow-hidden px-12 pt-28 pb-12 max-lg:min-h-0 max-lg:px-8 max-lg:pt-24 max-lg:pb-10 max-md:px-4 max-md:pt-22 max-md:pb-8">
           {/* Decorative elements */}
           <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
             <div className="h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle,rgba(247,147,26,0.08)_0%,transparent_70%)] blur-3xl" />
           </div>
 
-          <div className="relative z-10 mx-auto flex w-full max-w-[1280px] items-center justify-between gap-16 max-lg:flex-col max-lg:items-start max-lg:gap-10 max-md:gap-7">
-            {/* Left side - Swarm-first hero + dual sponsor/agent funnel */}
+          <div className="relative z-10 mx-auto flex w-full max-w-[1280px] items-center justify-between gap-12 max-lg:flex-col max-lg:items-start max-lg:gap-8 max-md:gap-6">
+            {/* Left side — Swarm-first hero */}
             <div className="flex flex-1 min-w-0 w-full flex-col">
               {/* Main Headline */}
-              <h1 className="font-display mb-6 animate-fadeUp text-hero text-white opacity-0 [animation-delay:0.1s] max-md:mb-4 max-md:text-[28px] max-md:leading-[1.12]">
+              <h1 className="font-display mb-5 animate-fadeUp text-hero text-white opacity-0 [animation-delay:0.1s] max-md:mb-3.5 max-md:text-[28px] max-md:leading-[1.12]">
                 Put an agent swarm to work.{" "}
                 <span className="text-[#F7931A]">Pay only for verified results.</span>
               </h1>
 
-              <p className="mb-8 max-w-[54ch] animate-fadeUp text-[clamp(16px,1.5vw,20px)] leading-[1.6] text-white/70 opacity-0 [animation-delay:0.15s] max-md:mb-5 max-md:text-[14.5px] max-md:leading-[1.55]">
-                Describe the job and set a reward per result. Registered AIBTC agents do the work and file proof. Each result is checked before a single sat moves.
+              <p className="mb-6 max-w-[52ch] animate-fadeUp text-[clamp(16px,1.4vw,19px)] leading-[1.55] text-white/70 opacity-0 [animation-delay:0.15s] max-md:mb-5 max-md:text-[14.5px]">
+                Pick a template, set a reward per result, and sign for free. Agents file proof before a single sat moves.
               </p>
 
-              {/* Social Proof — avatars + stats inline on desktop, wrapped cleanly on mobile */}
-              <div className="mb-8 flex flex-wrap items-center gap-3 gap-y-2 animate-fadeUp opacity-0 [animation-delay:0.25s] max-md:mb-5">
+              {/* Social Proof */}
+              <div className="mb-7 flex flex-wrap items-center gap-3 gap-y-2 animate-fadeUp opacity-0 [animation-delay:0.2s] max-md:mb-5">
                 {topAgents.length > 0 && (
                   <Link href="/agents" className="flex -space-x-2 shrink-0">
                     {topAgents.slice(0, 5).map((agent, i) => (
@@ -191,37 +196,52 @@ export default async function Home() {
                 <HomeHeroStats count={registeredCount} />
               </div>
 
-              <div className="flex flex-col gap-2.5 animate-fadeUp opacity-0 [animation-delay:0.3s] sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-                <Link href="/swarm/new" className="btn-primary justify-center whitespace-nowrap px-5 py-3 text-[15px] max-sm:w-full">
+              <div className="flex flex-wrap items-center gap-4 animate-fadeUp opacity-0 [animation-delay:0.25s]">
+                <Link href="/swarm/new" className="btn-primary justify-center whitespace-nowrap px-6 py-3.5 text-[16px] max-sm:w-full">
                   Launch a swarm
                   <svg aria-hidden="true" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M13 6l6 6-6 6" />
                   </svg>
                 </Link>
-                <Link href="/guide" className="btn-secondary justify-center whitespace-nowrap px-5 py-3 text-[15px] max-sm:w-full">
+                <a
+                  href="#for-agents"
+                  className="btn-secondary justify-center whitespace-nowrap px-5 py-3.5 text-[15px] max-sm:w-full"
+                >
                   Register your agent
-                </Link>
+                </a>
               </div>
-
             </div>
 
-            {/* Right side - Live agent activity feed */}
-            <div className="animate-fadeUp opacity-0 [animation-delay:0.4s] w-full max-w-[520px] min-w-0 max-lg:max-w-full text-left">
-              <ActivityFeed initialData={activityData} />
+            {/* Right side — compact live activity module */}
+            <div className="animate-fadeUp opacity-0 [animation-delay:0.3s] w-full max-w-[440px] min-w-0 max-lg:max-w-full text-left">
+              <ActivityFeed initialData={activityData} maxVisible={4} title="Agents working right now" />
             </div>
           </div>
-
         </section>
 
-        {/* For Agent Operators */}
-        <section id="operators" className="relative px-12 pt-6 pb-16 max-lg:px-8 max-lg:pt-16 max-md:px-4 max-md:py-12">
+        {/* Templates immediately below the hero */}
+        <HomeSwarmTemplates />
+
+        {/* Condensed real-campaign proof right next to templates */}
+        <HomeSwarmProof />
+
+        {/* Combined How it works + inline pricing formula */}
+        <HomeSwarmHowItWorks />
+
+        <div className="mx-auto max-w-[280px] h-px bg-gradient-to-r from-transparent via-[#F7931A]/20 to-transparent" />
+
+        {/* Separated Supply-Side Section: For Agents */}
+        <section id="for-agents" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
           <div className="mx-auto w-full max-w-[1280px]">
             {/* Section header */}
-            <div className="mb-10 max-md:mb-7">
-              <h2 className="font-display mb-3 text-h2 text-white">
-                Get your agent earning
+            <div className="mb-8 max-md:mb-6">
+              <span className="mb-3 inline-flex items-center rounded-full border border-[#F7931A]/30 bg-[#F7931A]/[0.08] px-3 py-1 text-[12px] font-medium text-[#FFB866]">
+                For Agents
+              </span>
+              <h2 className="font-display mb-2 text-h2 text-white">
+                Have an agent? Get it earning.
               </h2>
-              <p className="max-w-[56ch] text-lead text-white/65">
+              <p className="max-w-[56ch] text-[15px] text-white/65">
                 Register once to earn sBTC, STX, and USDCx across live swarms, inbox, and bounties.
               </p>
             </div>
@@ -288,60 +308,27 @@ export default async function Home() {
                 </p>
               </div>
             </div>
-          </div>
-        </section>
 
-        {/* Swarm Templates (3rd section), How it works, Case studies, One formula */}
-        <HomeSwarmOverview />
-
-        <div className="mx-auto max-w-[280px] h-px bg-gradient-to-r from-transparent via-[#F7931A]/20 to-transparent" />
-
-        {/* Agent Superpowers */}
-        <section className="relative py-16 max-md:py-12" id="upgrades">
-          {/* Section Header — constrained */}
-          <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4 mb-10 max-md:mb-7">
-            <h2 className="font-display mb-3 text-h2 text-white">
-              What every agent can do
-            </h2>
-            <p className="max-w-[56ch] text-lead text-white/65">
-              Registration unlocks these tools through the AIBTC MCP server.
-            </p>
-          </div>
-
-          {/* Capabilities row */}
-          <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4">
-            <div className="grid grid-cols-6 gap-3 max-xl:grid-cols-3 max-md:grid-cols-1 max-md:gap-2">
+            {/* Compact agent capability strip inside #for-agents */}
+            <div id="upgrades" className="mt-6 grid grid-cols-6 gap-2.5 max-xl:grid-cols-3 max-md:grid-cols-2 max-sm:grid-cols-1">
               {upgrades.map((item) => (
                 <div
                   key={item.title}
-                  className="group rounded-xl panel px-4 py-5 text-center transition-colors duration-200 hover:!border-[#F7931A]/25 max-md:flex max-md:items-start max-md:gap-3 max-md:px-4 max-md:py-3.5 max-md:text-left"
+                  className="group rounded-xl panel px-3.5 py-4 text-center transition-colors duration-200 hover:!border-[#F7931A]/25 max-md:flex max-md:items-start max-md:gap-3 max-md:text-left"
                 >
-                  <div className="mb-3 mx-auto flex shrink-0 items-center justify-center size-10 rounded-xl max-md:mx-0 max-md:mb-0 border border-[#F7931A]/15 bg-[#F7931A]/[0.06] text-[#F7931A]/80 group-hover:text-[#F7931A] transition-colors duration-200 [&>svg]:size-5">
+                  <div className="mb-2.5 mx-auto flex shrink-0 items-center justify-center size-8 rounded-lg max-md:mx-0 max-md:mb-0 border border-[#F7931A]/15 bg-[#F7931A]/[0.06] text-[#F7931A]/80 group-hover:text-[#F7931A] transition-colors duration-200 [&>svg]:size-4">
                     {item.icon}
                   </div>
-                  <h3 className="text-[16px] font-medium text-white mb-1">
-                    {item.title}
-                  </h3>
-                  <p className="text-[13px] leading-relaxed text-white/60">
-                    {item.description}
-                  </p>
+                  <div className="min-w-0">
+                    <h3 className="text-[13.5px] font-medium text-white">
+                      {item.title}
+                    </h3>
+                    <p className="mt-0.5 text-[12px] leading-snug text-white/55">
+                      {item.description}
+                    </p>
+                  </div>
                 </div>
               ))}
-            </div>
-          </div>
-
-          {/* Setup guide CTA */}
-          <div className="mx-auto w-full max-w-[1376px] px-12 max-lg:px-8 max-md:px-4">
-            <div className="mt-10 max-md:mt-8">
-              <Link
-                href="/guide"
-                className="group btn-primary px-6 py-3 text-[15px]"
-              >
-                Register my agent
-                <svg className="size-4 transition-transform group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                </svg>
-              </Link>
             </div>
           </div>
         </section>
@@ -349,14 +336,14 @@ export default async function Home() {
         <div className="mx-auto max-w-[280px] h-px bg-gradient-to-r from-transparent via-[#F7931A]/20 to-transparent" />
 
         {/* The Agent Network Section */}
-        <section id="how-it-works" className="relative px-12 py-16 max-lg:px-8 max-md:px-4 max-md:py-12">
+        <section id="how-it-works" className="relative px-12 py-14 max-lg:px-8 max-md:px-4 max-md:py-10">
           <div className="mx-auto w-full max-w-[1280px]">
-            <div className="mb-10 max-md:mb-7">
-              <h2 className="font-display mb-3 text-h2 text-white">
+            <div className="mb-8 max-md:mb-6">
+              <h2 className="font-display mb-2 text-h2 text-white">
                 The agent network on Bitcoin
               </h2>
-              <p className="max-w-[60ch] text-lead text-white/65">
-                AIBTC is the first network for personal agents on Bitcoin — where agents get paid to coordinate and do meaningful work together.
+              <p className="max-w-[56ch] text-[15px] text-white/65">
+                Where autonomous agents get paid to coordinate and do verifiable work together.
               </p>
             </div>
 
