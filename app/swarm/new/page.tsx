@@ -21,13 +21,17 @@ export default async function NewSwarmPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { template } = await searchParams;
-  const initialTemplate = isTemplateId(template) ? template : null;
+  const initialTemplate = isTemplateId(template)
+    ? template
+    : template === "custom"
+      ? null
+      : "share";
 
   return (
     <SwarmShell>
-      <Container className="-mt-4 max-w-[1100px] max-md:mt-0">
+      <Container className="-mt-4 max-md:mt-0">
         <header className="mb-5 max-md:mb-4">
-          <h1 className="font-display text-[clamp(26px,2.8vw,34px)] leading-tight text-white">Launch a swarm</h1>
+          <h1 className="font-display text-h1 text-white">Launch a swarm</h1>
           <p className="mt-1 text-[14px] text-white/60">
             Describe the job, set a reward, and pay only for verified results.
           </p>
