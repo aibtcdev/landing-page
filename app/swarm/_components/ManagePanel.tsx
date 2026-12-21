@@ -210,30 +210,48 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   async function acceptAllPending(pendingSubmissions: Submission[]) {
     if (!token || pendingSubmissions.length === 0) return;
     setBatchBusy(true);
-    setConfirmBatchAccept(false);
     setNotice(null);
     let okCount = 0;
     let failCount = 0;
-    for (const s of pendingSubmissions) {
-      try {
-        const res = await fetch(`/api/swarm/campaigns/${campaignId}/submissions/${s.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ status: "verified" }),
-        });
-        if (res.ok) okCount += 1;
-        else failCount += 1;
-      } catch {
-        failCount += 1;
+    let stopReason: string | null = null;
+    try {
+      for (const s of pendingSubmissions) {
+        try {
+          const res = await fetch(`/api/swarm/campaigns/${campaignId}/submissions/${s.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ status: "verified" }),
+          });
+          if (res.ok) {
+            okCount += 1;
+          } else {
+            const body = (await res.json().catch(() => ({}))) as { error?: string };
+            if (res.status === 429 || res.status === 409) {
+              stopReason =
+                body.error ??
+                (res.status === 429
+                  ? "Rate limit reached. Wait a moment and try again."
+                  : "Campaign reached its maximum verified results.");
+              break;
+            }
+            failCount += 1;
+          }
+        } catch {
+          failCount += 1;
+        }
       }
+      setNotice(
+        stopReason
+          ? `Accepted ${okCount} before stopping: ${stopReason}`
+          : failCount === 0
+            ? `Accepted ${okCount} pending ${okCount === 1 ? "submission" : "submissions"}.`
+            : `Accepted ${okCount}, failed ${failCount}.`
+      );
+      setReloadTick((n) => n + 1);
+    } finally {
+      setBatchBusy(false);
+      setConfirmBatchAccept(false);
     }
-    setNotice(
-      failCount === 0
-        ? `Accepted ${okCount} pending ${okCount === 1 ? "submission" : "submissions"}.`
-        : `Accepted ${okCount}, failed ${failCount}.`
-    );
-    setBatchBusy(false);
-    setReloadTick((n) => n + 1);
   }
 
   async function copyPublicLink() {
@@ -433,14 +451,14 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
               {s.paidSats == null && (
                 <div className="flex flex-wrap items-center gap-2">
                   {s.status !== "verified" && (
-                    <button type="button" disabled={busy === s.id} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
+                    <button type="button" disabled={busy === s.id || batchBusy} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
                       Accept
                     </button>
                   )}
                   {s.status !== "rejected" && rejectingId !== s.id && (
                     <button
                       type="button"
-                      disabled={busy === s.id}
+                      disabled={busy === s.id || batchBusy}
                       onClick={() => {
                         setRejectingId(s.id);
                         setRejectReason("Does not meet the proof rule.");
@@ -485,7 +503,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                     />
                     <button
                       type="button"
-                      disabled={busy === s.id}
+                      disabled={busy === s.id || batchBusy}
                       onClick={() => review(s, "rejected", rejectReason)}
                       className="btn-primary px-3.5 py-2 text-[13px] disabled:opacity-60"
                     >
@@ -493,7 +511,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                     </button>
                     <button
                       type="button"
-                      disabled={busy === s.id}
+                      disabled={busy === s.id || batchBusy}
                       onClick={() => setRejectingId(null)}
                       className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
                     >
@@ -526,6 +544,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                           type="button"
                           disabled={
                             busy === s.id ||
+                            batchBusy ||
                             !campaign.creatorAddress ||
                             (walletAddress !== null && walletAddress !== campaign.creatorAddress)
                           }
@@ -559,7 +578,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                         />
                         <button
                           type="button"
-                          disabled={busy === s.id}
+                          disabled={busy === s.id || batchBusy}
                           onClick={() => recordPayout(s)}
                           className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
                         >
