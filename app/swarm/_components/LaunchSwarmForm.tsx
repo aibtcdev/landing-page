@@ -109,11 +109,12 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
       : CUSTOM_DEFAULT_REWARDS[asset];
     const prevMaxDefault = prev ? String(prev.defaultMaxResults) : CUSTOM_DEFAULT_MAX_RESULTS;
     const prevDurationDefault = prev?.defaultDurationDays ?? 3;
+    const resetDuration = draft.durationDays === prevDurationDefault;
 
     if (id === null) {
       if (selectedTemplate === null) return;
       setSelectedTemplate(null);
-      setCustomDaysInput("");
+      if (resetDuration) setCustomDaysInput("");
       setDraft((d) => ({
         ...d,
         templateId: "",
@@ -122,7 +123,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
         proofRule: d.proofRule === prev?.defaultProofRule ? "" : d.proofRule,
         rewardSats: d.rewardSats === prevRewardDefault ? CUSTOM_DEFAULT_REWARDS[asset] : d.rewardSats,
         maxResults: d.maxResults === prevMaxDefault ? CUSTOM_DEFAULT_MAX_RESULTS : d.maxResults,
-        durationDays: d.durationDays === prevDurationDefault ? 3 : d.durationDays,
+        durationDays: resetDuration ? 3 : d.durationDays,
       }));
       return;
     }
@@ -134,7 +135,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
     const untouched = (val: string, def?: string) => val.trim() === "" || val === def;
 
     setSelectedTemplate(id);
-    setCustomDaysInput("");
+    if (resetDuration) setCustomDaysInput("");
     setDraft((d) => ({
       ...d,
       templateId: id,
@@ -143,7 +144,7 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
       proofRule: untouched(d.proofRule, prev?.defaultProofRule) ? next.defaultProofRule : d.proofRule,
       rewardSats: untouched(d.rewardSats, prevRewardDefault) ? nextRewardDefault : d.rewardSats,
       maxResults: untouched(d.maxResults, prevMaxDefault) ? String(next.defaultMaxResults) : d.maxResults,
-      durationDays: d.durationDays === prevDurationDefault ? next.defaultDurationDays : d.durationDays,
+      durationDays: resetDuration ? next.defaultDurationDays : d.durationDays,
     }));
   }
 
