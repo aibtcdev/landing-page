@@ -398,7 +398,7 @@ describe("agent result permalink — GET /api/competition/rounds/[roundId]/resul
     (getFinalizedRound as Mock).mockResolvedValue(MOCK_ROUND);
     (getRoundResultForAgent as Mock).mockResolvedValue(null);
 
-    const UNKNOWN_STX = "SP1AGENTNOTPLACEDXXXXXXXXXXXXXXXXXXXXXX5A";
+    const UNKNOWN_STX = "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1";
     const res = await agentResultGet(
       buildRequest(ROUND_ID, UNKNOWN_STX),
       { params: Promise.resolve({ roundId: ROUND_ID, stxAddress: UNKNOWN_STX }) }

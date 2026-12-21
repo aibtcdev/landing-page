@@ -1,6 +1,7 @@
 "use client";
 
 import { Cl, Pc, cvToHex, postConditionToHex } from "@stacks/transactions";
+import { isStxAddress, isTestnetStxAddress } from "@/lib/validation/stacks-address";
 import { SBTC_CONTRACT, USDCX_CONTRACT } from "./fund";
 import type { SwarmAsset } from "./types";
 
@@ -60,10 +61,10 @@ export async function connectStacksWallet(): Promise<
   }
 
   const mainnetStx =
-    addresses.find((a) => typeof a.address === "string" && /^S[PM][A-Z0-9]{38,40}$/.test(a.address)) ??
-    addresses.find((a) => a.symbol?.toUpperCase() === "STX" && typeof a.address === "string" && /^S[PM]/.test(a.address));
+    addresses.find((a) => typeof a.address === "string" && isStxAddress(a.address)) ??
+    addresses.find((a) => a.symbol?.toUpperCase() === "STX" && typeof a.address === "string" && isStxAddress(a.address));
   if (!mainnetStx?.address) {
-    const testnetStx = addresses.find((a) => typeof a.address === "string" && /^S[TN]/.test(a.address));
+    const testnetStx = addresses.find((a) => typeof a.address === "string" && isTestnetStxAddress(a.address));
     return {
       ok: false,
       error: testnetStx

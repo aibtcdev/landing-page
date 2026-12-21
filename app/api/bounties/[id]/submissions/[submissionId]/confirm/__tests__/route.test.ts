@@ -33,8 +33,8 @@ import { NextRequest } from "next/server";
 
 const BOUNTY_ID = "mtest0000000000000000";
 const SUB_ID = "sub00000000000000001";
-const LEAD = "bc1qlead00000000000000000000000000000000000";
-const MATE = "bc1qmate00000000000000000000000000000000000";
+const LEAD = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+const MATE = "bc1qq6hag67dl53wl99vzg42z8eyzfz2xlkvxechjp";
 
 function team(mateConfirmed: boolean) {
   return [

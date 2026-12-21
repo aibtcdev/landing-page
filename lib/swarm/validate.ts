@@ -71,8 +71,25 @@ export function parseAssetReward(value: string, asset: "sbtc" | "stx" | "usdcx")
 /** Optional https link (sponsor site, quick-launch link). Empty is fine. */
 export function validateLink(value: string): string | undefined {
   const url = value.trim();
-  if (url && !/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(url)) return "Use a full link that starts with https://, or leave it empty.";
-  if (url.length > 200) return "The link can be at most 200 characters.";
+  if (url) {
+    if (url.length > 200) return "The link can be at most 200 characters.";
+    if (/\s/.test(url)) return "Use a full link that starts with https://, or leave it empty.";
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return "Use a full link that starts with https://, or leave it empty.";
+    }
+    const host = parsed.hostname;
+    if (
+      parsed.protocol !== "https:" ||
+      !host.includes(".") ||
+      host.startsWith(".") ||
+      host.endsWith(".")
+    ) {
+      return "Use a full link that starts with https://, or leave it empty.";
+    }
+  }
   return undefined;
 }
 

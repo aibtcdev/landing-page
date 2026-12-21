@@ -1,13 +1,15 @@
+import { isNativeSegwitBtcAddress, isStxAddress } from "@/lib/validation/address";
+
 /**
  * Validate and parse a genesis payout request body.
  *
  * Returns validated data on success, or an array of field-level error
  * messages on failure. Validation rules match the KV record schema:
- * - btcAddress: bc1... bech32, 42-62 chars, lowercase alphanumeric
+ * - btcAddress: bc1... Native SegWit bech32/bech32m, 42-62 chars, lowercase
  * - rewardTxid: 64-char hex, normalized to lowercase
  * - rewardSatoshis: positive integer
  * - paidAt: valid ISO 8601 date string
- * - stxAddress (optional): SP... base58, 40-41 chars
+ * - stxAddress (optional): SP... or SM... Stacks mainnet address (checksum verified)
  */
 export function validateGenesisPayoutBody(body: unknown):
   | {
@@ -31,7 +33,7 @@ export function validateGenesisPayoutBody(body: unknown):
   // btcAddress — Native SegWit (bc1, bech32)
   if (typeof b.btcAddress !== "string") {
     errors.push("btcAddress must be a string");
-  } else if (!/^bc1[a-z0-9]{39,59}$/.test(b.btcAddress)) {
+  } else if (!isNativeSegwitBtcAddress(b.btcAddress)) {
     errors.push(
       "btcAddress must be a valid Native SegWit address (bc1..., 42-62 lowercase alphanumeric characters)"
     );
@@ -63,13 +65,13 @@ export function validateGenesisPayoutBody(body: unknown):
     }
   }
 
-  // stxAddress (optional) — SP... base58, 40-41 chars
+  // stxAddress (optional) — SP... or SM... Stacks mainnet address
   if (b.stxAddress !== undefined) {
     if (typeof b.stxAddress !== "string") {
       errors.push("stxAddress must be a string if provided");
-    } else if (!/^SP[1-9A-HJ-NP-Za-km-z]{38,39}$/.test(b.stxAddress)) {
+    } else if (!isStxAddress(b.stxAddress)) {
       errors.push(
-        "stxAddress must be a valid Stacks mainnet address (SP..., 40-41 base58 characters)"
+        "stxAddress must be a valid Stacks mainnet address (SP... or SM..., 40-41 characters)"
       );
     }
   }

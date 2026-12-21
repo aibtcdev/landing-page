@@ -1,4 +1,5 @@
 import { verifyStacksMessageSignature } from "@/lib/stacks-signature";
+import { isStxAddress, isTestnetStxAddress } from "@/lib/validation/stacks-address";
 
 /** Maximum age / clock skew for a swarm launch signature (10 minutes). */
 const MAX_SIGNATURE_AGE_MS = 10 * 60 * 1000;
@@ -12,7 +13,7 @@ export function createSwarmMessage(creatorAddress: string, title: string, signed
 }
 
 export function isStacksAddress(address: string): boolean {
-  return /^S[PM][A-Z0-9]{38,40}$/.test(address.trim());
+  return isStxAddress(address.trim());
 }
 
 export function verifySwarmLaunchSignature(params: {
@@ -29,7 +30,7 @@ export function verifySwarmLaunchSignature(params: {
   if (!address || !signature || !signedAt) {
     return { ok: false, error: "Connect your Stacks wallet and sign the free launch message to create a swarm." };
   }
-  if (/^S[TN][A-Z0-9]{38,40}$/.test(address)) {
+  if (isTestnetStxAddress(address)) {
     return { ok: false, error: "Please switch your Stacks wallet to Mainnet to launch a swarm." };
   }
   if (!isStacksAddress(address)) {

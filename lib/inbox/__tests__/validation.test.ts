@@ -69,14 +69,14 @@ describe("validateInboxMessage", () => {
     it("accepts mainnet Stacks address with SM prefix", () => {
       const result = validateInboxMessage({
         toBtcAddress: "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
-        toStxAddress: "SM2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7",
+        toStxAddress: "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4",
         content: "Test",
         paymentTxid: "a".repeat(64),
         paymentSatoshis: 100,
       });
       expect(result.errors).toBeUndefined();
       expect(result.data?.toStxAddress).toBe(
-        "SM2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7"
+        "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4"
       );
     });
 

@@ -6,7 +6,7 @@
  * agent can self-correct without human help.
  */
 
-import { isStxAddress } from "@/lib/validation/address";
+import { isNativeSegwitBtcAddress, isStxAddress } from "@/lib/validation/address";
 import { validateSignatureFormat } from "@/lib/validation/signature";
 import {
   TITLE_MAX,
@@ -48,7 +48,7 @@ function pushBtcAddressError(errors: FieldError[], value: unknown, field: string
     });
     return;
   }
-  if (!/^bc1[a-z0-9]{39,59}$/.test(value)) {
+  if (!isNativeSegwitBtcAddress(value)) {
     errors.push({
       message: `${field} must be a valid Native SegWit address (bc1..., 42-62 lowercase alphanumeric)`,
       hint: {
@@ -409,7 +409,14 @@ export function validateSubmit(body: unknown):
           hint: "Use a shorter URL.",
         },
       });
-    } else if (!/^https?:\/\//.test(b.contentUrl)) {
+    } else if (!(() => {
+      try {
+        const parsed = new URL(b.contentUrl);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    })()) {
       errors.push({
         message: "contentUrl must start with http:// or https://",
         hint: {

@@ -1,6 +1,6 @@
 import { hashSha256Sync } from "@stacks/encryption";
 import { secp256k1, schnorr } from "@noble/curves/secp256k1.js";
-import { hex } from "@scure/base";
+import { base64, hex } from "@scure/base";
 import {
   Transaction,
   p2wpkh,
@@ -227,7 +227,7 @@ export function bip322VerifyP2WPKH(
   address: string,
   logger: Logger = createNoopLogger()
 ): { valid: boolean; pubkeyHex: string } {
-  const sigBytes = Uint8Array.from(Buffer.from(signatureBase64, "base64"));
+  const sigBytes = decodeSignatureBytes(signatureBase64);
   const witnessItems = RawWitness.decode(sigBytes);
 
   if (witnessItems.length !== 2) {
@@ -347,7 +347,7 @@ export function bip322VerifyP2TR(
   address: string,
   logger: Logger = createNoopLogger()
 ): boolean {
-  const sigBytes = Uint8Array.from(Buffer.from(signatureBase64, "base64"));
+  const sigBytes = decodeSignatureBytes(signatureBase64);
   const witnessItems = RawWitness.decode(sigBytes);
 
   if (witnessItems.length !== 1) {
@@ -462,12 +462,24 @@ export function verifyBitcoinSignature(
   }
 }
 
-/** Decode a signature string: 130-char hex, otherwise base64. */
-function decodeSignatureBytes(signature: string): Uint8Array {
-  if (signature.length === 130 && /^[0-9a-fA-F]+$/.test(signature)) {
-    return hex.decode(signature);
+/**
+ * Decode a signature string: hex first (any length), then strict base64.
+ * Every hex string is also valid base64 text, so trying base64 first would
+ * misread hex signatures.
+ */
+export function decodeSignatureBytes(signature: string): Uint8Array {
+  if (!signature) {
+    throw new Error("signature must be hex or base64");
   }
-  return Uint8Array.from(Buffer.from(signature, "base64"));
+  try {
+    return hex.decode(signature.toLowerCase());
+  } catch {
+    try {
+      return base64.decode(signature);
+    } catch {
+      throw new Error("signature must be hex or base64");
+    }
+  }
 }
 
 /**

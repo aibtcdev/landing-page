@@ -1,13 +1,22 @@
 /**
- * Shared address format detection helpers.
+ * Shared address validation helpers.
  *
- * Used across outbox, inbox validation, and other API routes that need
- * to detect address types for routing or error messaging.
+ * Re-exports checksum-verified Stacks and Bitcoin helpers from focused modules.
+ * Client components that only need Stacks validation should import directly from
+ * `@/lib/validation/stacks-address` to avoid bundling `@scure/btc-signer`.
  */
 
-const STX_ADDRESS_PATTERN = /^S[MP][0-9A-Z]{38,40}$/;
+export {
+  isContractName,
+  isStacksAddress,
+  isStxAddress,
+  isTestnetStxAddress,
+  isStacksPrincipal,
+  isContractPrincipal,
+} from "./stacks-address";
 
-/** Check if a string looks like a Stacks mainnet address (SP.../SM...). */
-export function isStxAddress(address: string): boolean {
-  return STX_ADDRESS_PATTERN.test(address);
-}
+export {
+  isBtcMainnetAddress,
+  isNativeSegwitBtcAddress,
+  isTaprootBtcAddress,
+} from "./btc-address";

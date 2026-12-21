@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { lookupAgent } from "@/lib/agent-lookup";
+import { isNativeSegwitBtcAddress } from "@/lib/validation/btc-address";
 import {
   SIGNATURE_MESSAGE_FORMATS,
   buildTeamConfirmMessage,
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
       { headers: { "Cache-Control": "public, max-age=3600" } }
     );
   }
-  if (!/^bc1[a-z0-9]{39,59}$/.test(address)) {
+  if (!isNativeSegwitBtcAddress(address)) {
     return NextResponse.json(
       { error: "invalid_address", message: "address must be a bc1 BTC address." },
       { status: 400 }

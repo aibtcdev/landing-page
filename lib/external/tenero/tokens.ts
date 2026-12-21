@@ -25,6 +25,8 @@
  * dynamic list confusing. Keep them decoupled.
  */
 
+import { isContractName, isContractPrincipal } from "@/lib/validation/stacks-address";
+
 export const STATIC_TOKEN_IDS: readonly string[] = [
   "stx",
   "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token",
@@ -42,19 +44,19 @@ export const STATIC_TOKEN_IDS: readonly string[] = [
 export const MAX_TRACKED_TOKENS = 50;
 
 /**
- * Accepts the literal `stx` OR a `SP|SM|ST{38-40-hex}.contract-name(::asset)?`
- * shape. Filters out the `"unknown"` sentinel and anything else the parser
- * might emit that isn't a legitimate Stacks identifier.
- *
- * The character classes follow the Stacks crockford-base32 alphabet (no I/L/O/U)
- * and the standard SIP-010 contract-name + asset-name rules (alphanumeric +
- * `-`/`_`, the SIP-010 `::asset` suffix optional on the trait reference).
+ * Accepts the literal `stx` OR a checksum-verified Stacks contract principal
+ * `<address>.<contract-name>` with an optional `::<asset-name>` suffix.
+ * Filters out the `"unknown"` sentinel and anything else the parser might emit
+ * that isn't a legitimate Stacks identifier.
  */
-const TOKEN_ID_RE =
-  /^(?:stx|S[PMTN][0-9A-HJKMNP-TV-Z]{38,40}\.[A-Za-z][A-Za-z0-9_-]*(?:::[A-Za-z][A-Za-z0-9_-]*)?)$/;
-
 export function isValidTokenId(id: string): boolean {
-  return TOKEN_ID_RE.test(id);
+  if (id === "stx") return true;
+  const sep = id.indexOf("::");
+  if (sep === -1) return isContractPrincipal(id);
+  const principal = id.slice(0, sep);
+  const asset = id.slice(sep + 2);
+  if (asset.includes("::")) return false;
+  return isContractPrincipal(principal) && isContractName(asset);
 }
 
 interface TrackedTokenRow {

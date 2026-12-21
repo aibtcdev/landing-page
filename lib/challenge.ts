@@ -8,6 +8,7 @@
 import type { AgentRecord } from "@/lib/types";
 import { type Logger, createNoopLogger } from "@/lib/logging";
 import { validateNostrPubkey } from "@/lib/nostr";
+import { isTaprootBtcAddress } from "@/lib/validation/btc-address";
 import { p2wpkh, p2tr, NETWORK as BTC_NETWORK } from "@scure/btc-signer";
 import { hex } from "@scure/base";
 
@@ -127,9 +128,7 @@ export function validateChallenge(
  * Validate a taproot Bitcoin address (bc1p... Bech32m format).
  */
 export function validateTaprootAddress(address: string): boolean {
-  // Taproot addresses are Bech32m encoded, starting with bc1p
-  // P2TR mainnet addresses are always exactly 62 characters: "bc1p" (4) + 58 data chars
-  return /^bc1p[a-z0-9]{58}$/.test(address);
+  return isTaprootBtcAddress(address);
 }
 
 /**

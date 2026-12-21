@@ -54,18 +54,18 @@ describe("validateGenesisPayoutBody", () => {
       expect(result.errors).toBeUndefined();
     });
 
-    it("accepts 40-character stxAddress", () => {
+    it("accepts 40-character SP stxAddress", () => {
       const result = validateGenesisPayoutBody({
         ...validPayoutData,
-        stxAddress: "SP" + "1".repeat(38), // 40 chars total
+        stxAddress: "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1", // 40 chars total, valid checksum
       });
       expect(result.errors).toBeUndefined();
     });
 
-    it("accepts 41-character stxAddress", () => {
+    it("accepts 41-character SM stxAddress", () => {
       const result = validateGenesisPayoutBody({
         ...validPayoutData,
-        stxAddress: "SP" + "1".repeat(39), // 41 chars total
+        stxAddress: "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4", // 41 chars total, valid checksum
       });
       expect(result.errors).toBeUndefined();
     });
@@ -258,9 +258,17 @@ describe("validateGenesisPayoutBody", () => {
     it("rejects stxAddress with invalid characters", () => {
       const result = validateGenesisPayoutBody({
         ...validPayoutData,
-        stxAddress: "SP0OIl" + "1".repeat(35), // Contains 0, O, I, l (invalid in base58)
+        stxAddress: "SP0OIl" + "1".repeat(35), // Contains 0, O, I, l
       });
-      expect(result.errors?.some(e => e.includes("base58"))).toBe(true);
+      expect(result.errors?.some(e => e.includes("Stacks mainnet"))).toBe(true);
+    });
+
+    it("rejects stxAddress with bad checksum", () => {
+      const result = validateGenesisPayoutBody({
+        ...validPayoutData,
+        stxAddress: "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE2",
+      });
+      expect(result.errors?.some(e => e.includes("Stacks mainnet"))).toBe(true);
     });
 
     it("rejects non-string stxAddress", () => {

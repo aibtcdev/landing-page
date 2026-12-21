@@ -8,7 +8,7 @@
 
 import { MAX_MESSAGE_LENGTH, MAX_REPLY_LENGTH } from "./constants";
 import { validateSignatureFormat } from "@/lib/validation/signature";
-import { isStxAddress } from "@/lib/validation/address";
+import { isNativeSegwitBtcAddress, isStxAddress } from "@/lib/validation/address";
 
 /**
  * Sentinel/placeholder messageId values that agents sometimes use when polling
@@ -43,7 +43,7 @@ type FieldError = {
 /** Validate Bitcoin address format (Native SegWit). */
 function validateBtcAddress(address: string, fieldName: string): FieldError[] {
   const errors: FieldError[] = [];
-  if (!/^bc1[a-z0-9]{39,59}$/.test(address)) {
+  if (!isNativeSegwitBtcAddress(address)) {
     const message = `${fieldName} must be a valid Native SegWit address (bc1..., 42-62 lowercase alphanumeric characters)`;
     errors.push({
       message,
@@ -299,7 +299,7 @@ export function validateInboxMessage(body: unknown):
           hint: "If provided, replyTo must be a valid message ID (msg_... format). Omit this field if you are not replying to a specific message.",
         },
       });
-    } else if (!/^msg_/.test(b.replyTo)) {
+    } else if (!b.replyTo.startsWith("msg_")) {
       const message = "replyTo must be a valid message ID (msg_... format)";
       fieldErrors.push({
         message,
