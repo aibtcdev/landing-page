@@ -743,12 +743,20 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
       `SELECT s.agent_stx, s.status, s.payout_txid,
               COALESCE(s.taste_sats, c.reward_sats) AS amount_sats,
               CASE WHEN s.taste_sats IS NOT NULL THEN 'sbtc' ELSE c.payment_method END AS asset,
-              c.id AS campaign_id
+              c.id AS campaign_id, c.creator_address
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.id = ? AND (s.taste_sats IS NOT NULL OR c.refund_txid IS NULL)`
     )
     .bind(submissionId)
-    .first<{ agent_stx: string | null; status: string; payout_txid: string | null; amount_sats: number; asset: string; campaign_id: string }>();
+    .first<{
+      agent_stx: string | null;
+      status: string;
+      payout_txid: string | null;
+      amount_sats: number;
+      asset: string;
+      campaign_id: string;
+      creator_address: string | null;
+    }>();
   return row ? { ...row, asset: isSwarmAsset(row.asset) ? row.asset : ("sbtc" as const) } : null;
 }
 

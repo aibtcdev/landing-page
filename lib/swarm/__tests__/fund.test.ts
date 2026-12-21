@@ -108,6 +108,12 @@ describe("checkPayout", () => {
     expect(checkPayout(payout("u999"), want)).toMatch(/amount/);
     expect(checkPayout(payout("u1000", PAY_TO), want)).toMatch(/different address/);
     expect(checkPayout(payout("u1000", AGENT, AGENT), want)).toMatch(/payout address/);
+    expect(
+      checkPayout(payout("u1000", AGENT, AGENT), {
+        ...want,
+        payFromError: `Only the creator wallet (${PAY_TO}) can pay submissions for this swarm.`,
+      })
+    ).toBe(`Only the creator wallet (${PAY_TO}) can pay submissions for this swarm.`);
     expect(checkPayout(payout("u1000", AGENT, PAY_TO, "none"), want)).toMatch(/memo/);
   });
 });

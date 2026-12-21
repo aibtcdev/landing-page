@@ -19,6 +19,7 @@ import {
   type DraftField,
 } from "@/lib/swarm/validate";
 import { createSwarmMessage } from "@/lib/swarm/wallet-auth";
+import { connectStacksWallet, getStacksProvider, type StacksWalletProvider } from "@/lib/swarm/stacks-wallet";
 import AssetIcon from "./AssetIcon";
 import { CopyField, FieldError } from "./form";
 import TemplateIcon from "./TemplateIcon";
@@ -48,33 +49,6 @@ interface CreatedCampaign {
   payment: { method: string; memo: string; address: string | null };
   manageToken: string;
   manageUrl: string;
-}
-
-interface StacksWalletProvider {
-  request: (method: string, params?: Record<string, unknown>) => Promise<{
-    result?: {
-      addresses?: Array<{ symbol?: string; type?: string; address?: string; publicKey?: string }>;
-      signature?: string;
-    };
-  }>;
-}
-
-declare global {
-  interface Window {
-    LeatherProvider?: StacksWalletProvider;
-    XverseProviders?: { StacksProvider?: StacksWalletProvider };
-    StacksProvider?: StacksWalletProvider;
-  }
-}
-
-function getStacksProvider(): { name: string; provider: StacksWalletProvider } | null {
-  if (typeof window === "undefined") return null;
-  if (window.LeatherProvider?.request) return { name: "Leather", provider: window.LeatherProvider };
-  if (window.XverseProviders?.StacksProvider?.request) {
-    return { name: "Xverse", provider: window.XverseProviders.StacksProvider };
-  }
-  if (window.StacksProvider?.request) return { name: "Stacks Wallet", provider: window.StacksProvider };
-  return null;
 }
 
 function shortAddress(addr: string): string {
@@ -191,48 +165,18 @@ export default function LaunchSwarmForm({ initialTemplate }: { initialTemplate: 
   async function connectWallet(): Promise<{ address: string; publicKey: string | null; provider: StacksWalletProvider } | null> {
     setSubmitError(null);
     setWalletMissing(false);
-    const detected = getStacksProvider();
-    if (!detected) {
-      setWalletMissing(true);
-      return null;
-    }
-
     setConnecting(true);
     try {
-      let resp: Awaited<ReturnType<StacksWalletProvider["request"]>> | undefined;
-      try {
-        resp = await detected.provider.request("getAddresses");
-      } catch {
-        resp = undefined;
-      }
-      let addresses = resp?.result?.addresses ?? [];
-      if (addresses.length === 0) {
-        try {
-          resp = await detected.provider.request("stx_getAddresses");
-          addresses = resp?.result?.addresses ?? [];
-        } catch {
-          // Propagate empty addresses below if fallback also fails.
-        }
-      }
-      const mainnetStx =
-        addresses.find((a) => typeof a.address === "string" && /^S[PM][A-Z0-9]{38,40}$/.test(a.address)) ??
-        addresses.find((a) => a.symbol?.toUpperCase() === "STX" && typeof a.address === "string" && /^S[PM]/.test(a.address));
-      if (!mainnetStx?.address) {
-        const testnetStx = addresses.find((a) => typeof a.address === "string" && /^S[TN]/.test(a.address));
-        setSubmitError(
-          testnetStx
-            ? "Switch your wallet to Stacks Mainnet to launch a swarm."
-            : `Could not read a Stacks address from ${detected.name}.`
-        );
+      const conn = await connectStacksWallet();
+      if (!conn.ok) {
+        if (conn.missing) setWalletMissing(true);
+        else setSubmitError(conn.error);
         return null;
       }
-      setWalletAddress(mainnetStx.address);
-      setWalletPublicKey(mainnetStx.publicKey ?? null);
-      setWalletName(detected.name);
-      return { address: mainnetStx.address, publicKey: mainnetStx.publicKey ?? null, provider: detected.provider };
-    } catch {
-      setSubmitError("Wallet connection was cancelled.");
-      return null;
+      setWalletAddress(conn.address);
+      setWalletPublicKey(conn.publicKey);
+      setWalletName(conn.name);
+      return { address: conn.address, publicKey: conn.publicKey, provider: conn.provider };
     } finally {
       setConnecting(false);
     }

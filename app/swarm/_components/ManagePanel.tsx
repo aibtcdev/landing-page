@@ -9,6 +9,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { ASSET_META } from "@/lib/swarm/catalog";
 import { TXID } from "@/lib/swarm/fund";
 import { formatAssetAmount, formatOnChainAmount } from "@/lib/swarm/pricing";
+import { connectStacksWallet, getStacksProvider, sendSwarmPayout } from "@/lib/swarm/stacks-wallet";
 import { needsFunding } from "@/lib/swarm/taste";
 import type { Campaign, Submission } from "@/lib/swarm/types";
 import { CopyField } from "./form";
@@ -62,6 +63,9 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("Does not meet the proof rule.");
   const [payTxids, setPayTxids] = useState<Record<string, string>>({});
+  const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [walletName, setWalletName] = useState<string | null>(null);
+  const [walletError, setWalletError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -106,9 +110,9 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     }
   }
 
-  async function recordPayout(s: Submission) {
+  async function recordPayout(s: Submission, overrideTxid?: string) {
     if (!token) return;
-    const raw = (payTxids[s.id] ?? "").trim();
+    const raw = (overrideTxid ?? payTxids[s.id] ?? "").trim();
     if (!TXID.test(raw)) {
       setNotice("Paste the 64-character Stacks transaction id (with or without 0x).");
       return;
@@ -123,7 +127,11 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; txid?: string };
       if (!res.ok) {
-        setNotice(body.error ?? `Could not verify payment (HTTP ${res.status}).`);
+        setNotice(
+          res.status === 404 || res.status === 409
+            ? (body.error ?? `Could not verify payment (HTTP ${res.status}).`)
+            : (body.error ?? `Could not verify payment (HTTP ${res.status}).`)
+        );
         return;
       }
       setNotice(`${s.agent.name}: payout confirmed and recorded.`);
@@ -135,6 +143,59 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       setReloadTick((n) => n + 1);
     } catch {
       setNotice("Network error. Check your connection and try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function payWithWallet(s: Submission, campaign: Campaign, memo: string) {
+    if (!s.agent.stxAddress) return;
+    setWalletError(null);
+    setNotice(null);
+
+    if (!campaign.creatorAddress) {
+      setWalletError("This campaign has no registered creator wallet, so wallet payouts are disabled.");
+      return;
+    }
+
+    let activeAddress = walletAddress;
+    let activeProvider = getStacksProvider()?.provider ?? null;
+    if (!activeAddress || !activeProvider) {
+      const conn = await connectStacksWallet();
+      if (!conn.ok) {
+        setWalletError(conn.error);
+        return;
+      }
+      setWalletAddress(conn.address);
+      setWalletName(conn.name);
+      activeAddress = conn.address;
+      activeProvider = conn.provider;
+    }
+
+    if (activeAddress !== campaign.creatorAddress) {
+      setWalletError(
+        `Connected wallet (${activeAddress.slice(0, 6)}…${activeAddress.slice(-4)}) does not match the creator wallet (${campaign.creatorAddress.slice(0, 6)}…${campaign.creatorAddress.slice(-4)}). Switch to the creator wallet to pay.`
+      );
+      return;
+    }
+
+    setBusy(s.id);
+    try {
+      const sent = await sendSwarmPayout({
+        provider: activeProvider,
+        senderAddress: activeAddress,
+        recipientAddress: s.agent.stxAddress,
+        amountUnits: campaign.rewardSats,
+        asset: campaign.asset,
+        memo,
+      });
+      if (!sent.ok) {
+        setWalletError(sent.error);
+        return;
+      }
+      setPayTxids((prev) => ({ ...prev, [s.id]: sent.txid }));
+      setNotice(`Transaction broadcast (${sent.txid}). Waiting for confirmation…`);
+      await recordPayout(s, sent.txid);
     } finally {
       setBusy(null);
     }
@@ -232,6 +293,11 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       {notice && (
         <p role="status" className="rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-[13px] text-white/80">
           {notice}
+        </p>
+      )}
+      {walletError && (
+        <p role="alert" className="rounded-xl border border-red-400/40 bg-red-400/[0.08] px-4 py-2 text-[13px] text-red-200">
+          {walletError}
         </p>
       )}
 
@@ -345,27 +411,52 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                     <p className="text-[12px] text-amber-200/80">This agent has no Stacks address on record.</p>
                   )}
                   {s.agent.stxAddress && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label htmlFor={`pay-${s.id}`} className="sr-only">
-                        Payout transaction id
-                      </label>
-                      <input
-                        id={`pay-${s.id}`}
-                        type="text"
-                        value={payTxids[s.id] ?? ""}
-                        onChange={(e) => setPayTxids((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                        placeholder="Paste payout txid (0x…)"
-                        autoComplete="off"
-                        className="min-w-[220px] flex-1 rounded-xl border border-white/[0.15] bg-black/50 px-3 py-2 font-mono text-[12.5px] text-white placeholder:text-white/35 focus:border-[#F7931A] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={busy === s.id}
-                        onClick={() => recordPayout(s)}
-                        className="btn-primary px-3.5 py-2 text-[13px] disabled:opacity-60"
-                      >
-                        {busy === s.id ? "Checking…" : "Record payment"}
-                      </button>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            busy === s.id ||
+                            !campaign.creatorAddress ||
+                            (walletAddress !== null && walletAddress !== campaign.creatorAddress)
+                          }
+                          onClick={() => payWithWallet(s, campaign, memo)}
+                          className="btn-primary px-4 py-2 text-[13px] disabled:opacity-50"
+                        >
+                          {busy === s.id
+                            ? "Processing…"
+                            : `Pay ${formatAssetAmount(campaign.rewardSats, campaign.asset)}`}
+                        </button>
+                        {campaign.creatorAddress && (
+                          <span className="text-[12px] text-white/50">
+                            {walletAddress === campaign.creatorAddress
+                              ? `${walletName ?? "Wallet"} connected (${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)})`
+                              : `Only creator wallet ${campaign.creatorAddress.slice(0, 6)}…${campaign.creatorAddress.slice(-4)} can pay`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label htmlFor={`pay-${s.id}`} className="sr-only">
+                          Payout transaction id
+                        </label>
+                        <input
+                          id={`pay-${s.id}`}
+                          type="text"
+                          value={payTxids[s.id] ?? ""}
+                          onChange={(e) => setPayTxids((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                          placeholder="Or paste payout txid (0x…)"
+                          autoComplete="off"
+                          className="min-w-[220px] flex-1 rounded-xl border border-white/[0.15] bg-black/50 px-3 py-2 font-mono text-[12.5px] text-white placeholder:text-white/35 focus:border-[#F7931A] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy === s.id}
+                          onClick={() => recordPayout(s)}
+                          className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
+                        >
+                          {busy === s.id ? "Checking…" : "Record payment"}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

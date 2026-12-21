@@ -144,16 +144,17 @@ export function checkFunding(
  */
 export function checkPayout(
   tx: StacksTx,
-  p: { payFrom?: string; recipient: string; amountSats: number; campaignId: string; asset?: SwarmAsset }
+  p: { payFrom?: string; payFromError?: string; recipient: string; amountSats: number; campaignId: string; asset?: SwarmAsset }
 ): string | null {
   if (tx.status !== "success") return `The payout transaction is not confirmed (status ${tx.status}).`;
   const asset = p.asset ?? "sbtc";
   const wantMemo = paymentMemo(p.campaignId);
+  const senderError = p.payFromError ?? "The payout was not sent from the Swarm payout address.";
 
   if (asset === "stx") {
     const tt = tx.tokenTransfer;
     if (tx.type !== "token_transfer" || !tt) return "Not an STX transfer.";
-    if (p.payFrom && tx.sender !== p.payFrom) return "The payout was not sent from the Swarm payout address.";
+    if (p.payFrom && tx.sender !== p.payFrom) return senderError;
     if (tt.recipient !== p.recipient) return "The payout went to a different address than the agent's.";
     if (tt.amount !== String(p.amountSats)) return `The payout amount is ${tt.amount}, expected ${p.amountSats}.`;
     if (stxTransferMemo(tx) !== wantMemo) return `The payout memo must be ${wantMemo}.`;
@@ -167,7 +168,7 @@ export function checkPayout(
     return `Not a ${assetLabel} transfer.`;
   }
   const arg = (name: string) => call.args.find((a) => a.name === name)?.repr;
-  if (p.payFrom && arg("sender")?.replace(/^'/, "") !== p.payFrom) return "The payout was not sent from the Swarm payout address.";
+  if (p.payFrom && arg("sender")?.replace(/^'/, "") !== p.payFrom) return senderError;
   if (arg("recipient")?.replace(/^'/, "") !== p.recipient) return "The payout went to a different address than the agent's.";
   if (arg("amount") !== `u${p.amountSats}`) return `The payout amount is ${arg("amount")}, expected u${p.amountSats}.`;
   if (decodeMemoRepr(arg("memo")) !== wantMemo) return `The payout memo must be ${wantMemo}.`;
