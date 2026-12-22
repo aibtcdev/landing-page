@@ -40,7 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!target || target.campaign_id !== id) return fail(404, "Submission not found in this campaign.");
     if (target.status !== "verified" || target.payout_txid) return fail(409, "This entry is not verified-and-unpaid.");
     if (!target.agent_stx) return fail(409, "The agent has no Stacks address on record.");
-    if (!target.creator_address) return fail(409, "This campaign has no registered creator wallet.");
+    if (!target.creator_address && !target.source_post_id) return fail(409, "This campaign has no registered creator wallet.");
 
     let hiroKey: string | undefined;
     try {
@@ -57,8 +57,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const problem = checkPayout(txRead.value, {
-      payFrom: target.creator_address,
-      payFromError: `Only the creator wallet (${target.creator_address}) can pay submissions for this swarm.`,
+      ...(target.creator_address
+        ? {
+            payFrom: target.creator_address,
+            payFromError: `Only the creator wallet (${target.creator_address}) can pay submissions for this swarm.`,
+          }
+        : {}),
       recipient: target.agent_stx,
       amountSats: target.amount_sats,
       campaignId: id,
