@@ -110,7 +110,7 @@ export function normaliseProofUrl(proofUrl: string): string {
   const url = new URL(proofUrl);
   url.hash = "";
   url.hostname = url.hostname.replace(/^(www\.|mobile\.)/, "").replace(/^twitter\.com$/, "x.com");
-  if (xPostHandle(url) || CASE_INSENSITIVE_HOSTS.has(url.hostname)) {
+  if (CASE_INSENSITIVE_HOSTS.has(url.hostname)) {
     // post, gist and pull request links: the query is share or view noise
     url.search = "";
     return url.toString().replace(/\/$/, "").toLowerCase();
