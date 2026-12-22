@@ -41,9 +41,11 @@ export async function verifyBotBearer(
     crypto.subtle.sign("HMAC", hmacKey, encoder.encode(token)),
     crypto.subtle.sign("HMAC", hmacKey, encoder.encode(expectedSecret)),
   ]);
-  const hexA = [...new Uint8Array(hmacA)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const hexB = [...new Uint8Array(hmacB)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (hexA !== hexB) {
+  const bytesA = new Uint8Array(hmacA);
+  const bytesB = new Uint8Array(hmacB);
+  let diff = bytesA.length ^ bytesB.length;
+  for (let i = 0; i < bytesA.length; i++) diff |= bytesA[i] ^ bytesB[i];
+  if (diff !== 0) {
     return { provided: true, ok: false, status: 401, error: "Invalid bot API key." };
   }
   return { provided: true, ok: true };
