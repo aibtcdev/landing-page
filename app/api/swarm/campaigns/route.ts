@@ -119,6 +119,7 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
     }
+    creatorAddress = `@${parsedSourcePost!.authorHandle}`;
   } else {
     const auth = verifySwarmLaunchSignature({
       creatorAddress: str(body.creatorAddress),
