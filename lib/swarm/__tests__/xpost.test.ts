@@ -65,6 +65,7 @@ describe("parseXPostUrl", () => {
     expect(parseXPostUrl("https://x.com/alice")).toBeNull();
     expect(parseXPostUrl("https://x.com/alice/status/1234")).toBeNull();
     expect(parseXPostUrl("https://x.com/this_handle_is_too_long/status/123456789")).toBeNull();
+    expect(parseXPostUrl("https://x.com/i/status/1890123456789012345")).toBeNull();
     expect(parseXPostUrl("not a url")).toBeNull();
   });
 });
