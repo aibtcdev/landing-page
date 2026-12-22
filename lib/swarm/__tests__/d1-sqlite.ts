@@ -10,6 +10,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 const SWARM_MIGRATIONS = [
   path.resolve(__dirname, "../../../migrations/035_swarm.sql"),
   path.resolve(__dirname, "../../../migrations/036_swarm_creator_address.sql"),
+  path.resolve(__dirname, "../../../migrations/037_swarm_source_post.sql"),
 ];
 
 class Statement {
