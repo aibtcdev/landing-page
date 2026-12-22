@@ -112,8 +112,11 @@ beforeEach(() => {
 });
 
 describe("POST /api/swarm/campaigns/{id}/submissions/{sid}/pay", () => {
-  it("allows X-post-launched campaigns without creatorAddress to record payouts from any wallet", async () => {
-    const { campaign, manageToken, submissionId } = await seedVerified({ sourcePostId: "1890123456789012345" });
+  it("allows X-post-launched campaigns with @handle creatorAddress to record payouts from any wallet", async () => {
+    const { campaign, manageToken, submissionId } = await seedVerified({
+      creatorAddress: "@alice_dev",
+      sourcePostId: "1890123456789012345",
+    });
     mockTx = sbtcPayoutTx(campaign.id, OTHER_PAYER);
 
     const res = await pay(campaign.id, submissionId, manageToken);
