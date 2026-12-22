@@ -39,6 +39,7 @@ export function parseXPostUrl(rawUrl: string): ParsedXPost | null {
   const m = url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d{5,25})(?:\/.*)?$/);
   if (!m) return null;
   const handle = m[1].toLowerCase();
+  if (handle === "i") return null;
   const postId = m[2];
   return {
     postId,
