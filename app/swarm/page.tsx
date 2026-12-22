@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listCampaigns } from "@/lib/swarm/data";
 import { formatAssetAmount, quote } from "@/lib/swarm/pricing";
+import AssetIcon from "./_components/AssetIcon";
 import BudgetBar from "./_components/BudgetBar";
 import Countdown from "./_components/Countdown";
 import SwarmShell, { Container } from "./_components/SwarmShell";
@@ -82,7 +83,8 @@ export default async function SwarmLandingPage() {
                       <div className="flex items-center gap-2">
                         <CampaignStatusBadge status={c.status} />
                       </div>
-                      <span className="font-display text-[17px] tabular-nums text-[#F7931A]">
+                      <span className="inline-flex items-center gap-1.5 font-display text-[17px] tabular-nums text-[#F7931A]">
+                        <AssetIcon asset={c.asset} size={16} className="shrink-0" />
                         {formatAssetAmount(c.rewardSats, c.asset)}{" "}
                         <span className="font-sans text-[12px] font-normal text-white/50">/ result</span>
                       </span>
@@ -103,7 +105,8 @@ export default async function SwarmLandingPage() {
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-white/50">
                         <span>{c.sponsor.name}</span>
                         <span>
-                          {c.stats.agents} {c.stats.agents === 1 ? "agent" : "agents"} ·{" "}
+                          {c.stats.verified}/{c.maxResults} verified · {c.stats.agents}{" "}
+                          {c.stats.agents === 1 ? "agent" : "agents"} ·{" "}
                           {c.status === "ended" ? "Ended" : <Countdown endsAt={c.endsAt} size="sm" />}
                         </span>
                       </div>

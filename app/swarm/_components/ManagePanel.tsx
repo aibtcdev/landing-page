@@ -43,6 +43,14 @@ function getWelcomeSnapshot(): boolean {
 const emptyString = () => "";
 const falseBool = () => false;
 
+const REJECT_REASONS = [
+  "Does not meet the proof rule.",
+  "Missing #ad or Sponsored disclosure.",
+  "Wrong X or GitHub account.",
+  "Duplicate submission.",
+  "Broken or private link.",
+] as const;
+
 export default function ManagePanel({ campaignId, slug }: { campaignId: string; slug: string }) {
   const rawHash = useSyncExternalStore(subscribeHash, getHashSnapshot, emptyString);
   const originPath = useSyncExternalStore(subscribeHash, getLocationSnapshot, emptyString);
@@ -54,9 +62,12 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   const [reloadTick, setReloadTick] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"pending" | "all">("pending");
+  const [filter, setFilter] = useState<"pending" | "ready" | "all">("pending");
+  const [confirmBatchAccept, setConfirmBatchAccept] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [copiedPublic, setCopiedPublic] = useState(false);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState("Does not meet the proof rule.");
+  const [rejectReason, setRejectReason] = useState<string>(REJECT_REASONS[0]);
   const [payTxids, setPayTxids] = useState<Record<string, string>>({});
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [walletName, setWalletName] = useState<string | null>(null);
@@ -196,6 +207,65 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     }
   }
 
+  async function acceptAllPending(pendingSubmissions: Submission[]) {
+    if (!token || pendingSubmissions.length === 0) return;
+    setBatchBusy(true);
+    setNotice(null);
+    let okCount = 0;
+    let failCount = 0;
+    let stopReason: string | null = null;
+    try {
+      for (const s of pendingSubmissions) {
+        try {
+          const res = await fetch(`/api/swarm/campaigns/${campaignId}/submissions/${s.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ status: "verified" }),
+          });
+          if (res.ok) {
+            okCount += 1;
+          } else {
+            const body = (await res.json().catch(() => ({}))) as { error?: string };
+            if (res.status === 429 || res.status === 409) {
+              stopReason =
+                body.error ??
+                (res.status === 429
+                  ? "Rate limit reached. Wait a moment and try again."
+                  : "Campaign reached its maximum verified results.");
+              break;
+            }
+            failCount += 1;
+          }
+        } catch {
+          failCount += 1;
+        }
+      }
+      setNotice(
+        stopReason
+          ? `Accepted ${okCount} before stopping: ${stopReason}`
+          : failCount === 0
+            ? `Accepted ${okCount} pending ${okCount === 1 ? "submission" : "submissions"}.`
+            : `Accepted ${okCount}, failed ${failCount}.`
+      );
+      setReloadTick((n) => n + 1);
+    } finally {
+      setBatchBusy(false);
+      setConfirmBatchAccept(false);
+    }
+  }
+
+  async function copyPublicLink() {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/swarm/${slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedPublic(true);
+      setTimeout(() => setCopiedPublic(false), 2000);
+    } catch {
+      setNotice(`Public link: ${url}`);
+    }
+  }
+
   if (!token)
     return (
       <div role="alert" className="panel rounded-2xl p-6 text-white/75">
@@ -212,8 +282,12 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     );
 
   const { campaign, memo, submissions } = load.data;
-  const shown = filter === "pending" ? submissions.filter((s) => s.status === "pending") : submissions;
-  const pendingCount = submissions.filter((s) => s.status === "pending").length;
+  const pendingSubmissions = submissions.filter((s) => s.status === "pending");
+  const pendingCount = pendingSubmissions.length;
+  const readySubmissions = submissions.filter((s) => s.status === "verified" && s.paidSats == null);
+  const readyCount = readySubmissions.length;
+  const shown =
+    filter === "pending" ? pendingSubmissions : filter === "ready" ? readySubmissions : submissions;
 
   return (
     <div className="space-y-6">
@@ -225,11 +299,25 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={copyPublicLink}
+            className="btn-secondary px-3.5 py-1.5 text-[13px]"
+          >
+            {copiedPublic ? "Copied link" : "Copy public link"}
+          </button>
           <CampaignStatusBadge status={campaign.status} />
         </div>
       </div>
 
-      {welcome && token && <Welcome campaign={campaign} manageLink={manageLink} />}
+      {welcome && token && (
+        <Welcome
+          campaign={campaign}
+          manageLink={manageLink}
+          onCopyPublic={copyPublicLink}
+          copiedPublic={copiedPublic}
+        />
+      )}
 
       <dl className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
         {[
@@ -245,19 +333,60 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
         ))}
       </dl>
 
-      <div className="flex items-center justify-between gap-3">
-        <div role="group" aria-label="Filter entries" className="inline-flex rounded-full border border-white/15 p-0.5 text-[13px]">
-          {(["pending", "all"] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={filter === f}
-              onClick={() => setFilter(f)}
-              className={`rounded-full px-3 py-1 ${filter === f ? "bg-white/15 text-white" : "text-white/60"}`}
-            >
-              {f === "pending" ? `Needs review (${pendingCount})` : `All (${submissions.length})`}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div role="group" aria-label="Filter entries" className="inline-flex rounded-full border border-white/15 p-0.5 text-[13px]">
+            {(["pending", "ready", "all"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filter === f}
+                onClick={() => {
+                  setFilter(f);
+                  setConfirmBatchAccept(false);
+                }}
+                className={`cursor-pointer rounded-full px-3 py-1 transition-colors ${filter === f ? "bg-white/15 text-white" : "text-white/60 hover:text-white"}`}
+              >
+                {f === "pending"
+                  ? `Needs review (${pendingCount})`
+                  : f === "ready"
+                    ? `Ready to pay (${readyCount})`
+                    : `All (${submissions.length})`}
+              </button>
+            ))}
+          </div>
+
+          {filter === "pending" && pendingCount > 1 && (
+            confirmBatchAccept ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => acceptAllPending(pendingSubmissions)}
+                  className="btn-primary px-3 py-1.5 text-[12.5px] disabled:opacity-60"
+                >
+                  {batchBusy ? "Accepting…" : `Confirm accept all (${pendingCount})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => setConfirmBatchAccept(false)}
+                  className="btn-secondary px-3 py-1.5 text-[12.5px] disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={() => setConfirmBatchAccept(true)}
+                className="btn-secondary px-3 py-1.5 text-[12.5px] disabled:opacity-60"
+              >
+                Accept all pending ({pendingCount})
+              </button>
+            )
+          )}
         </div>
         <span className="text-[13px] text-white/50">
           Reward <Sats value={campaign.rewardSats} asset={campaign.asset} size="sm" /> each
@@ -276,7 +405,13 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       )}
 
       {shown.length === 0 ? (
-        <p className="panel rounded-2xl p-6 text-white/60">{filter === "pending" ? "Nothing waiting for review." : "No entries yet."}</p>
+        <p className="panel rounded-2xl p-6 text-white/60">
+          {filter === "pending"
+            ? "Nothing waiting for review."
+            : filter === "ready"
+              ? "No verified entries waiting for payout."
+              : "No entries yet."}
+        </p>
       ) : (
         <ul className="space-y-3">
           {shown.map((s) => (
@@ -316,14 +451,14 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
               {s.paidSats == null && (
                 <div className="flex flex-wrap items-center gap-2">
                   {s.status !== "verified" && (
-                    <button type="button" disabled={busy === s.id} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
+                    <button type="button" disabled={busy === s.id || batchBusy} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
                       Accept
                     </button>
                   )}
                   {s.status !== "rejected" && rejectingId !== s.id && (
                     <button
                       type="button"
-                      disabled={busy === s.id}
+                      disabled={busy === s.id || batchBusy}
                       onClick={() => {
                         setRejectingId(s.id);
                         setRejectReason("Does not meet the proof rule.");
@@ -336,35 +471,53 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                 </div>
               )}
               {rejectingId === s.id && s.paidSats == null && (
-                <div className="mt-2 flex w-full flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
-                  <label htmlFor={`reject-${s.id}`} className="sr-only">
-                    Rejection reason
-                  </label>
-                  <input
-                    id={`reject-${s.id}`}
-                    type="text"
-                    value={rejectReason}
-                    maxLength={200}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    placeholder="Reason shown to the agent"
-                    className="min-w-[200px] flex-1 rounded-xl border border-white/[0.15] bg-black/50 px-3 py-2 text-[13px] text-white focus:border-[#F7931A] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy === s.id}
-                    onClick={() => review(s, "rejected", rejectReason)}
-                    className="btn-primary px-3.5 py-2 text-[13px] disabled:opacity-60"
-                  >
-                    Confirm reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy === s.id}
-                    onClick={() => setRejectingId(null)}
-                    className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
-                  >
-                    Cancel
-                  </button>
+                <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick rejection reasons">
+                    {REJECT_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setRejectReason(r)}
+                        className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] transition-colors ${
+                          rejectReason === r
+                            ? "border-[#F7931A]/60 bg-[#F7931A]/15 text-[#FFB866]"
+                            : "border-white/[0.12] bg-black/40 text-white/60 hover:border-white/25 hover:text-white"
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor={`reject-${s.id}`} className="sr-only">
+                      Rejection reason
+                    </label>
+                    <input
+                      id={`reject-${s.id}`}
+                      type="text"
+                      value={rejectReason}
+                      maxLength={200}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="Reason shown to the agent"
+                      className="min-w-[200px] flex-1 rounded-xl border border-white/[0.15] bg-black/50 px-3 py-2 text-[13px] text-white focus:border-[#F7931A] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy === s.id || batchBusy}
+                      onClick={() => review(s, "rejected", rejectReason)}
+                      className="btn-primary px-3.5 py-2 text-[13px] disabled:opacity-60"
+                    >
+                      Confirm reject
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy === s.id || batchBusy}
+                      onClick={() => setRejectingId(null)}
+                      className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
               {s.status === "verified" && s.paidSats == null && Boolean(campaign.creatorAddress) && (
@@ -391,6 +544,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                           type="button"
                           disabled={
                             busy === s.id ||
+                            batchBusy ||
                             !campaign.creatorAddress ||
                             (walletAddress !== null && walletAddress !== campaign.creatorAddress)
                           }
@@ -424,7 +578,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                         />
                         <button
                           type="button"
-                          disabled={busy === s.id}
+                          disabled={busy === s.id || batchBusy}
                           onClick={() => recordPayout(s)}
                           className="btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-60"
                         >
@@ -459,7 +613,17 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   );
 }
 
-function Welcome({ campaign, manageLink }: { campaign: Campaign; manageLink: string }) {
+function Welcome({
+  campaign,
+  manageLink,
+  onCopyPublic,
+  copiedPublic,
+}: {
+  campaign: Campaign;
+  manageLink: string;
+  onCopyPublic: () => void;
+  copiedPublic: boolean;
+}) {
   const live = campaign.status === "live";
   return (
     <section aria-labelledby="welcome" className="rounded-2xl border border-emerald-400/35 bg-emerald-400/[0.07] p-6 max-md:p-5">
@@ -484,9 +648,14 @@ function Welcome({ campaign, manageLink }: { campaign: Campaign; manageLink: str
         </p>
       </div>
       {live && (
-        <Link href={`/swarm/${campaign.slug}`} className="btn-secondary mt-5 px-5 py-2.5 text-[14px]">
-          See the public page
-        </Link>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <Link href={`/swarm/${campaign.slug}`} className="btn-secondary px-5 py-2.5 text-[14px]">
+            See the public page
+          </Link>
+          <button type="button" onClick={onCopyPublic} className="btn-secondary px-5 py-2.5 text-[14px]">
+            {copiedPublic ? "Copied public link" : "Copy public link"}
+          </button>
+        </div>
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -37,11 +37,15 @@ const socialLinks = [
   },
 ];
 
-const navLinks = [
-  { href: "/swarm", label: "Swarm" },
-  { href: "/agents", label: "Agent Network" },
+const primaryLinks = [
+  { href: "/swarm", label: "Swarms" },
+  { href: "/agents", label: "Agents" },
+  { href: "/activity", label: "Activity" },
   { href: "/leaderboard", label: "Leaderboard" },
-  { href: "/activity", label: "Activity Feed" },
+  { href: "/guide", label: "For Agents" },
+];
+
+const moreLinks = [
   { href: "/bounties", label: "Bounties" },
   { href: "/legions", label: "Legions" },
   { href: "/skills", label: "Skills" },
@@ -87,13 +91,38 @@ export default function Navbar() {
   const pathname = usePathname();
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [menuPath, setMenuPath] = useState(pathname);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Close the mobile menu whenever the route changes (back/forward, in-page links).
+  // Close menus whenever the route changes (back/forward, in-page links).
   if (menuPath !== pathname) {
     setMenuPath(pathname);
     if (isMenuOpen) setIsMenuOpen(false);
+    if (isMoreOpen) setIsMoreOpen(false);
   }
+
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsMoreOpen(false);
+        moreButtonRef.current?.focus();
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setIsMoreOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onClickOutside);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onClickOutside);
+    };
+  }, [isMoreOpen]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -134,8 +163,8 @@ export default function Navbar() {
             : "border-transparent bg-transparent py-5 max-lg:py-4"
         }`}
       >
-        <div className="mx-auto flex max-w-[1280px] items-center justify-between">
-          <Link href="/" className="group rounded-md" aria-label="AIBTC home">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+          <Link href="/" className="group rounded-md lg:justify-self-start" aria-label="AIBTC home">
             <Image
               src={`${basePath}/Primary_Logo/SVG/AIBTC_PrimaryLogo_KO.svg`}
               alt="AIBTC"
@@ -163,11 +192,11 @@ export default function Navbar() {
 
           {/* Desktop Navigation */}
           <nav
-            className="flex items-center gap-1 xl:gap-2 max-lg:hidden"
+            className="flex items-center gap-1 xl:gap-2 max-lg:hidden lg:justify-self-center"
             role="navigation"
             aria-label="Main navigation"
           >
-            {navLinks.map((link) => {
+            {primaryLinks.map((link) => {
               const active = isActivePath(pathname, link.href);
               return (
                 <Link
@@ -184,13 +213,65 @@ export default function Navbar() {
                 </Link>
               );
             })}
-            <Link
-              href="/guide"
-              className="btn-primary ml-2 shrink-0 whitespace-nowrap px-4 py-2 text-[13px] xl:text-sm"
-            >
-              Get Started
-            </Link>
+            <div ref={moreRef} className="relative">
+              <button
+                ref={moreButtonRef}
+                type="button"
+                aria-expanded={isMoreOpen}
+                aria-controls="more-nav-menu"
+                onClick={() => setIsMoreOpen((v) => !v)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 xl:px-3.5 xl:text-sm ${
+                  isMoreOpen || moreLinks.some((l) => isActivePath(pathname, l.href))
+                    ? "bg-white/[0.09] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+                    : "text-white/65 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                More
+                <svg
+                  aria-hidden="true"
+                  className={`size-3.5 transition-transform duration-150 ${isMoreOpen ? "rotate-180" : ""}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+              {isMoreOpen && (
+                <div
+                  id="more-nav-menu"
+                  className="absolute right-0 top-full mt-2 min-w-[168px] rounded-xl border border-white/[0.12] bg-black/95 p-1.5 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+                >
+                  {moreLinks.map((link) => {
+                    const active = isActivePath(pathname, link.href);
+                    return (
+                      <Link
+                        key={link.href}
+                        href={link.href}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => setIsMoreOpen(false)}
+                        className={`block rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
+                          active
+                            ? "bg-white/[0.09] text-white"
+                            : "text-white/70 hover:bg-white/[0.06] hover:text-white"
+                        }`}
+                      >
+                        {link.label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </nav>
+
+          <Link
+            href="/swarm/new"
+            className="btn-primary shrink-0 whitespace-nowrap px-4 py-2 text-[13px] xl:text-sm max-lg:hidden lg:justify-self-end"
+          >
+            Launch a swarm
+          </Link>
         </div>
       </header>
 
@@ -206,7 +287,7 @@ export default function Navbar() {
         role="navigation"
         aria-label="Mobile navigation"
       >
-        {navLinks.map((link) => {
+        {primaryLinks.map((link) => {
           const active = isActivePath(pathname, link.href);
           return (
             <Link
@@ -226,13 +307,35 @@ export default function Navbar() {
           );
         })}
 
+        <div className="mt-1 flex w-full max-w-[280px] flex-wrap items-center justify-center gap-2">
+          {moreLinks.map((link) => {
+            const active = isActivePath(pathname, link.href);
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                tabIndex={isMenuOpen ? undefined : -1}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setIsMenuOpen(false)}
+                className={`rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                  active
+                    ? "border-[#F7931A]/40 bg-[#F7931A]/10 text-white"
+                    : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/20 hover:text-white"
+                }`}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
+        </div>
+
         <Link
-          href="/guide"
+          href="/swarm/new"
           tabIndex={isMenuOpen ? undefined : -1}
           onClick={() => setIsMenuOpen(false)}
           className="btn-primary mt-2 w-full max-w-[280px] shrink-0 py-3.5 text-base"
         >
-          Get Started
+          Launch a swarm
         </Link>
 
         <div className="mt-4 flex shrink-0 items-center gap-4">

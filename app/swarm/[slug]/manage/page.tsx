@@ -17,7 +17,7 @@ export default async function ManagePage({ params }: { params: Promise<{ slug: s
   if (!campaign) notFound();
   return (
     <SwarmShell>
-      <Container className="max-w-[980px]">
+      <Container>
         <ManagePanel campaignId={campaign.id} slug={campaign.slug} />
       </Container>
     </SwarmShell>
