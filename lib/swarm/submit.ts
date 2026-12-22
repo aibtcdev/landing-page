@@ -96,11 +96,26 @@ export function checkProofUrl(templateId: TemplateId, proofUrl: string, xHandle:
   }
 }
 
-/** Normalised form used to spot the same proof submitted twice. */
+/** Hosts whose paths are case-insensitive (user and repo names), so a different case is the same proof. */
+const CASE_INSENSITIVE_HOSTS = new Set(["x.com", "github.com", "gist.github.com"]);
+/** Query parameters that only track where a link was shared from; they never name the item. */
+const TRACKING_PARAM = /^(utm_[a-z0-9_]+|fbclid|gclid|igshid|mc_cid|mc_eid|ref|ref_src|ref_url)$/i;
+
+/**
+ * Normalised form used to spot the same proof submitted twice. `submissions` has UNIQUE (campaign_id, proof_key),
+ * and a rejected entry keeps its key, so two different proofs must never normalise to the same key: for any host
+ * outside the case-insensitive list the path case and the query (minus tracking parameters) are kept.
+ */
 export function normaliseProofUrl(proofUrl: string): string {
   const url = new URL(proofUrl);
   url.hash = "";
-  url.search = "";
   url.hostname = url.hostname.replace(/^(www\.|mobile\.)/, "").replace(/^twitter\.com$/, "x.com");
-  return url.toString().replace(/\/$/, "").toLowerCase();
+  if (xPostHandle(url) || CASE_INSENSITIVE_HOSTS.has(url.hostname)) {
+    // post, gist and pull request links: the query is share or view noise
+    url.search = "";
+    return url.toString().replace(/\/$/, "").toLowerCase();
+  }
+  for (const key of [...url.searchParams.keys()]) if (TRACKING_PARAM.test(key)) url.searchParams.delete(key);
+  url.searchParams.sort();
+  return url.toString().replace(/\/$/, "");
 }
