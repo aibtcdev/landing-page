@@ -82,6 +82,11 @@ export default async function SwarmLandingPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <CampaignStatusBadge status={c.status} />
+                        {c.sourcePost && (
+                          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11.5px] font-medium text-white/70">
+                            via X · @{c.sourcePost.authorHandle}
+                          </span>
+                        )}
                       </div>
                       <span className="inline-flex items-center gap-1.5 font-display text-[17px] tabular-nums text-[#F7931A]">
                         <AssetIcon asset={c.asset} size={16} className="shrink-0" />
