@@ -297,15 +297,26 @@ export async function dbCreateCampaign(
       )
       .run();
 
+  const isDupSourcePost = (msg: string) =>
+    /UNIQUE/i.test(msg) && /source_post_id|idx_campaigns_source_post_id/i.test(msg);
+
   try {
     await runInsert(firstSlug);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/UNIQUE/i.test(msg) && /source_post_id|idx_campaigns_source_post_id/i.test(msg)) {
+    if (isDupSourcePost(msg)) {
       throw new DuplicateSourcePostError(input.sourcePost?.postId ?? "");
     }
     if (/UNIQUE/i.test(msg) && /slug/i.test(msg) && firstSlug !== fallbackSlug) {
-      await runInsert(fallbackSlug);
+      try {
+        await runInsert(fallbackSlug);
+      } catch (retryErr) {
+        const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+        if (isDupSourcePost(retryMsg)) {
+          throw new DuplicateSourcePostError(input.sourcePost?.postId ?? "");
+        }
+        throw retryErr;
+      }
     } else {
       throw err;
     }
@@ -483,7 +494,8 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
               c.reward_sats AS amount_sats,
               c.payment_method AS asset,
               c.id AS campaign_id,
-              c.creator_address
+              c.creator_address,
+              c.source_post_id
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.id = ?`
     )
@@ -496,6 +508,7 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
       asset: SwarmAsset;
       campaign_id: string;
       creator_address: string | null;
+      source_post_id: string | null;
     }>();
   return row ? { ...row, asset: isSwarmAsset(row.asset) ? row.asset : ("sbtc" as const) } : null;
 }
