@@ -159,7 +159,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     setWalletError(null);
     setNotice(null);
 
-    if (!campaign.creatorAddress) {
+    if (!campaign.creatorAddress && !campaign.sourcePost) {
       setWalletError("This campaign has no registered creator wallet, so wallet payouts are disabled.");
       return;
     }
@@ -178,7 +178,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       activeProvider = conn.provider;
     }
 
-    if (activeAddress !== campaign.creatorAddress) {
+    if (campaign.creatorAddress && activeAddress !== campaign.creatorAddress) {
       setWalletError(
         `Connected wallet (${activeAddress.slice(0, 6)}…${activeAddress.slice(-4)}) does not match the creator wallet (${campaign.creatorAddress.slice(0, 6)}…${campaign.creatorAddress.slice(-4)}). Switch to the creator wallet to pay.`
       );
@@ -520,7 +520,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   </div>
                 </div>
               )}
-              {s.status === "verified" && s.paidSats == null && Boolean(campaign.creatorAddress) && (
+              {s.status === "verified" && s.paidSats == null && Boolean(campaign.creatorAddress || campaign.sourcePost) && (
                 <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-white/65">
                     <span>
@@ -545,8 +545,8 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                           disabled={
                             busy === s.id ||
                             batchBusy ||
-                            !campaign.creatorAddress ||
-                            (walletAddress !== null && walletAddress !== campaign.creatorAddress)
+                            (!campaign.creatorAddress && !campaign.sourcePost) ||
+                            (campaign.creatorAddress != null && walletAddress !== null && walletAddress !== campaign.creatorAddress)
                           }
                           onClick={() => payWithWallet(s, campaign, memo)}
                           className="btn-primary px-4 py-2 text-[13px] disabled:opacity-50"
@@ -555,12 +555,19 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                             ? "Processing…"
                             : `Pay ${formatAssetAmount(campaign.rewardSats, campaign.asset)}`}
                         </button>
-                        {campaign.creatorAddress && (
+                        {campaign.creatorAddress ? (
                           <span className="text-[12px] text-white/50">
                             {walletAddress === campaign.creatorAddress
                               ? `${walletName ?? "Wallet"} connected (${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)})`
                               : `Only creator wallet ${campaign.creatorAddress.slice(0, 6)}…${campaign.creatorAddress.slice(-4)} can pay`}
                           </span>
+                        ) : (
+                          campaign.sourcePost &&
+                          walletAddress && (
+                            <span className="text-[12px] text-white/50">
+                              {`${walletName ?? "Wallet"} connected (${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)})`}
+                            </span>
+                          )
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
