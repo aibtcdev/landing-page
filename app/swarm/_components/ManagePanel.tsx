@@ -11,6 +11,7 @@ import { TXID } from "@/lib/swarm/fund";
 import { formatAssetAmount, formatOnChainAmount } from "@/lib/swarm/pricing";
 import { connectStacksWallet, getStacksProvider, sendSwarmPayout } from "@/lib/swarm/stacks-wallet";
 import type { Campaign, Submission } from "@/lib/swarm/types";
+import { isStxAddress } from "@/lib/validation/stacks-address";
 import { CopyField } from "./form";
 import ManageEdit from "./ManageEdit";
 import { CampaignStatusBadge, Sats, StatusPill, formatUtc } from "./ui";
@@ -159,7 +160,9 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     setWalletError(null);
     setNotice(null);
 
-    if (!campaign.creatorAddress && !campaign.sourcePost) {
+    const creatorWallet =
+      campaign.creatorAddress && isStxAddress(campaign.creatorAddress) ? campaign.creatorAddress : null;
+    if (!creatorWallet && !campaign.sourcePost) {
       setWalletError("This campaign has no registered creator wallet, so wallet payouts are disabled.");
       return;
     }
@@ -178,9 +181,9 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
       activeProvider = conn.provider;
     }
 
-    if (campaign.creatorAddress && activeAddress !== campaign.creatorAddress) {
+    if (creatorWallet && activeAddress !== creatorWallet) {
       setWalletError(
-        `Connected wallet (${activeAddress.slice(0, 6)}…${activeAddress.slice(-4)}) does not match the creator wallet (${campaign.creatorAddress.slice(0, 6)}…${campaign.creatorAddress.slice(-4)}). Switch to the creator wallet to pay.`
+        `Connected wallet (${activeAddress.slice(0, 6)}…${activeAddress.slice(-4)}) does not match the creator wallet (${creatorWallet.slice(0, 6)}…${creatorWallet.slice(-4)}). Switch to the creator wallet to pay.`
       );
       return;
     }
@@ -282,6 +285,8 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     );
 
   const { campaign, memo, submissions } = load.data;
+  const creatorWallet =
+    campaign.creatorAddress && isStxAddress(campaign.creatorAddress) ? campaign.creatorAddress : null;
   const pendingSubmissions = submissions.filter((s) => s.status === "pending");
   const pendingCount = pendingSubmissions.length;
   const readySubmissions = submissions.filter((s) => s.status === "verified" && s.paidSats == null);
@@ -520,7 +525,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   </div>
                 </div>
               )}
-              {s.status === "verified" && s.paidSats == null && Boolean(campaign.creatorAddress || campaign.sourcePost) && (
+              {s.status === "verified" && s.paidSats == null && Boolean(creatorWallet || campaign.sourcePost) && (
                 <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-white/65">
                     <span>
@@ -545,8 +550,8 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                           disabled={
                             busy === s.id ||
                             batchBusy ||
-                            (!campaign.creatorAddress && !campaign.sourcePost) ||
-                            (campaign.creatorAddress != null && walletAddress !== null && walletAddress !== campaign.creatorAddress)
+                            (!creatorWallet && !campaign.sourcePost) ||
+                            (creatorWallet !== null && walletAddress !== null && walletAddress !== creatorWallet)
                           }
                           onClick={() => payWithWallet(s, campaign, memo)}
                           className="btn-primary px-4 py-2 text-[13px] disabled:opacity-50"
@@ -555,11 +560,11 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                             ? "Processing…"
                             : `Pay ${formatAssetAmount(campaign.rewardSats, campaign.asset)}`}
                         </button>
-                        {campaign.creatorAddress ? (
+                        {creatorWallet ? (
                           <span className="text-[12px] text-white/50">
-                            {walletAddress === campaign.creatorAddress
+                            {walletAddress === creatorWallet
                               ? `${walletName ?? "Wallet"} connected (${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)})`
-                              : `Only creator wallet ${campaign.creatorAddress.slice(0, 6)}…${campaign.creatorAddress.slice(-4)} can pay`}
+                              : `Only creator wallet ${creatorWallet.slice(0, 6)}…${creatorWallet.slice(-4)} can pay`}
                           </span>
                         ) : (
                           campaign.sourcePost &&
