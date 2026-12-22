@@ -67,6 +67,20 @@ export default function CampaignView({
                 </code>
               </>
             )}
+            {campaign.sourcePost && (
+              <>
+                <span aria-hidden="true" className="px-2 text-white/25">/</span>
+                Launched via X by{" "}
+                <a
+                  href={campaign.sourcePost.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white"
+                >
+                  @{campaign.sourcePost.authorHandle}
+                </a>
+              </>
+            )}
             <span aria-hidden="true" className="px-2 text-white/25">/</span>
             Started {formatDay(campaign.startsAt)}
           </p>
