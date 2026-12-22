@@ -60,7 +60,7 @@ describe("POST /api/swarm/campaigns (bot X-post launch)", () => {
     expect(data.campaign.status).toBe("live");
     expect(data.campaign.sponsor.name).toBe("@alice_dev");
     expect(data.campaign.asset).toBe("sbtc");
-    expect(data.campaign.creatorAddress).toBeUndefined();
+    expect(data.campaign.creatorAddress).toBe("@alice_dev");
     expect(data.campaign.sourcePost).toEqual({
       postId: "1890123456789012345",
       url: "https://x.com/alice_dev/status/1890123456789012345",
