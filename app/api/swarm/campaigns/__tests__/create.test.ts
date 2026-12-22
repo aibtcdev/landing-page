@@ -13,6 +13,7 @@ vi.mock("@/lib/swarm/data", () => ({
 }));
 
 const { POST } = await import("../route");
+const { DuplicateSourcePostError, dbCreateCampaign } = await import("@/lib/swarm/db");
 
 beforeEach(() => {
   ({ db } = sqliteD1());
@@ -121,6 +122,30 @@ describe("POST /api/swarm/campaigns (bot X-post launch)", () => {
       slug: created.campaign.slug,
       url: `/swarm/${created.campaign.slug}`,
     });
+  });
+
+  it("throws DuplicateSourcePostError when fallbackSlug retry hits duplicate source_post_id", async () => {
+    const first = await post(VALID_BOT_BODY, { Authorization: `Bearer ${botKey}` });
+    expect(first.status).toBe(201);
+
+    await expect(
+      dbCreateCampaign(db, {
+        templateId: "share",
+        title: VALID_BOT_BODY.title,
+        sponsorName: "@alice_dev",
+        brief: VALID_BOT_BODY.brief,
+        proofRule: "Link to a public post with #ad and our site link.",
+        durationDays: 3,
+        rewardSats: 1_000,
+        maxResults: 10,
+        paymentMethod: "sbtc",
+        sourcePost: {
+          postId: "1890123456789012345",
+          url: "https://x.com/alice_dev/status/1890123456789012345",
+          authorHandle: "alice_dev",
+        },
+      })
+    ).rejects.toBeInstanceOf(DuplicateSourcePostError);
   });
 
   it("still requires a Stacks wallet signature when no Bearer header is provided", async () => {
