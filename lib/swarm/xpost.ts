@@ -14,6 +14,46 @@ export interface OEmbed {
   html?: string;
 }
 
+export interface ParsedXPost {
+  postId: string;
+  handle: string;
+  canonicalUrl: string;
+}
+
+/**
+ * Parses an X/Twitter status URL into its tweet ID, lowercased author handle,
+ * and canonical https://x.com/{handle}/status/{id} URL.
+ */
+export function parseXPostUrl(rawUrl: string): ParsedXPost | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|mobile\.)/, "");
+  if (host !== "x.com" && host !== "twitter.com") return null;
+  const m = url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d{5,25})(?:\/.*)?$/);
+  if (!m) return null;
+  const handle = m[1].toLowerCase();
+  const postId = m[2];
+  return {
+    postId,
+    handle,
+    canonicalUrl: `https://x.com/${handle}/status/${postId}`,
+  };
+}
+
+/** Normalizes an X handle (optional leading @) to lowercase, or null if invalid. */
+export function normalizeXHandle(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(cleaned)) return null;
+  return cleaned.toLowerCase();
+}
+
 const HTML_ENTITIES: Record<string, string> = {
   "&amp;": "&",
   "&lt;": "<",
