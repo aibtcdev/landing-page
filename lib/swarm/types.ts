@@ -75,6 +75,12 @@ export interface CampaignStats {
   paidSats: number;
 }
 
+export interface SourcePost {
+  postId: string;
+  url: string;
+  authorHandle: string;
+}
+
 export interface Campaign {
   /** Stable id used in the API and the payment memo: SWRM:{id}. */
   id: string;
@@ -99,6 +105,8 @@ export interface Campaign {
   stats: CampaignStats;
   /** Verified Stacks address of the sponsor who signed to launch the swarm. */
   creatorAddress?: string;
+  /** Source X post metadata when launched by the trusted bot from an X post. */
+  sourcePost?: SourcePost;
 }
 
 export interface Submission {

@@ -12,6 +12,7 @@ import { swarmDb } from "@/lib/swarm/data";
 import { dbCheckManageToken, dbPayoutTarget, dbRecordPayout } from "@/lib/swarm/db";
 import { TXID, checkPayout, hiroErrorToHttp, normaliseTxid } from "@/lib/swarm/fund";
 import { limitSwarmWrite, readJsonObject, str } from "@/lib/swarm/http";
+import { isStxAddress } from "@/lib/validation/stacks-address";
 
 function fail(status: number, error: string) {
   return NextResponse.json({ error }, { status });
@@ -40,7 +41,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!target || target.campaign_id !== id) return fail(404, "Submission not found in this campaign.");
     if (target.status !== "verified" || target.payout_txid) return fail(409, "This entry is not verified-and-unpaid.");
     if (!target.agent_stx) return fail(409, "The agent has no Stacks address on record.");
-    if (!target.creator_address) return fail(409, "This campaign has no registered creator wallet.");
+    const creatorWallet =
+      target.creator_address && isStxAddress(target.creator_address) ? target.creator_address : null;
+    if (!creatorWallet && !target.source_post_id) return fail(409, "This campaign has no registered creator wallet.");
 
     let hiroKey: string | undefined;
     try {
@@ -57,8 +60,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const problem = checkPayout(txRead.value, {
-      payFrom: target.creator_address,
-      payFromError: `Only the creator wallet (${target.creator_address}) can pay submissions for this swarm.`,
+      ...(creatorWallet
+        ? {
+            payFrom: creatorWallet,
+            payFromError: `Only the creator wallet (${creatorWallet}) can pay submissions for this swarm.`,
+          }
+        : {}),
       recipient: target.agent_stx,
       amountSats: target.amount_sats,
       campaignId: id,

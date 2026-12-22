@@ -58,13 +58,27 @@ export default function CampaignView({
             ) : (
               <span className="font-medium text-white/90">{campaign.sponsor.name}</span>
             )}
-            {campaign.creatorAddress && (
+            {!campaign.sourcePost && campaign.creatorAddress && (
               <>
                 <span aria-hidden="true" className="px-2 text-white/25">/</span>
                 Posted by{" "}
                 <code className="text-[13px] text-white/75" title={campaign.creatorAddress}>
                   {campaign.creatorAddress.slice(0, 6)}…{campaign.creatorAddress.slice(-4)}
                 </code>
+              </>
+            )}
+            {campaign.sourcePost && (
+              <>
+                <span aria-hidden="true" className="px-2 text-white/25">/</span>
+                Launched via X by{" "}
+                <a
+                  href={campaign.sourcePost.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white"
+                >
+                  @{campaign.sourcePost.authorHandle}
+                </a>
               </>
             )}
             <span aria-hidden="true" className="px-2 text-white/25">/</span>

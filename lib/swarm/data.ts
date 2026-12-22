@@ -17,6 +17,15 @@ export async function swarmDb(): Promise<D1Database | null> {
   }
 }
 
+export async function swarmBotApiKey(): Promise<string | undefined> {
+  try {
+    const { env } = await getCloudflareContext({ async: true });
+    return (env as CloudflareEnv).SWARM_BOT_API_KEY;
+  } catch {
+    return undefined;
+  }
+}
+
 async function logReadError(err: unknown): Promise<void> {
   try {
     const { env, ctx } = await getCloudflareContext({ async: true });

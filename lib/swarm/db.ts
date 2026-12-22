@@ -10,6 +10,7 @@ import type {
   Campaign,
   CampaignStatus,
   LeaderboardEntry,
+  SourcePost,
   Submission,
   SubmissionStatus,
   SwarmAsset,
@@ -36,6 +37,9 @@ interface CampaignRow {
   ends_at: string | null;
   created_at: string;
   creator_address: string | null;
+  source_post_id: string | null;
+  source_post_url: string | null;
+  source_author_handle: string | null;
   verified: number | null;
   pending: number | null;
   rejected: number | null;
@@ -103,6 +107,15 @@ export function rowToCampaign(r: CampaignRow, nowMs: number = Date.now()): Campa
       paidSats: r.paid_sats ?? 0,
     },
     ...(r.creator_address ? { creatorAddress: r.creator_address } : {}),
+    ...(r.source_post_id && r.source_post_url && r.source_author_handle
+      ? {
+          sourcePost: {
+            postId: r.source_post_id,
+            url: r.source_post_url,
+            authorHandle: r.source_author_handle,
+          },
+        }
+      : {}),
   };
 }
 
@@ -136,6 +149,14 @@ export async function dbGetCampaign(db: D1Database, idOrSlug: string): Promise<C
   const row = await db
     .prepare(`${CAMPAIGN_SELECT} WHERE (c.id = ?1 OR c.slug = ?1) AND c.status IN ('live','ended') LIMIT 1`)
     .bind(idOrSlug)
+    .first<CampaignRow>();
+  return row ? rowToCampaign(row) : null;
+}
+
+export async function dbFindCampaignBySourcePostId(db: D1Database, postId: string): Promise<Campaign | null> {
+  const row = await db
+    .prepare(`${CAMPAIGN_SELECT} WHERE c.source_post_id = ?1 LIMIT 1`)
+    .bind(postId)
     .first<CampaignRow>();
   return row ? rowToCampaign(row) : null;
 }
@@ -184,6 +205,14 @@ export interface NewCampaign {
   maxResults: number;
   paymentMethod: string;
   creatorAddress?: string;
+  sourcePost?: SourcePost;
+}
+
+export class DuplicateSourcePostError extends Error {
+  constructor(public readonly postId: string) {
+    super(`A campaign already exists for source X post ${postId}.`);
+    this.name = "DuplicateSourcePostError";
+  }
 }
 
 const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -238,8 +267,8 @@ export async function dbCreateCampaign(
       .prepare(
         `INSERT INTO campaigns (id, slug, template_id, title, sponsor_name, sponsor_url, summary, brief, proof_rule,
            rules_json, reward_sats, max_results, fee_sats, total_sats, payment_method, status, duration_days, manage_token_hash,
-           starts_at, ends_at, created_at, funded_at, creator_address)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'live', ?16, ?17, ?18, ?19, ?18, ?18, ?20)`
+           starts_at, ends_at, created_at, funded_at, creator_address, source_post_id, source_post_url, source_author_handle)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'live', ?16, ?17, ?18, ?19, ?18, ?18, ?20, ?21, ?22, ?23)`
       )
       .bind(
         id,
@@ -261,16 +290,33 @@ export async function dbCreateCampaign(
         manageTokenHash,
         nowIso,
         endsIso,
-        input.creatorAddress ?? null
+        input.creatorAddress ?? null,
+        input.sourcePost?.postId ?? null,
+        input.sourcePost?.url ?? null,
+        input.sourcePost?.authorHandle ?? null
       )
       .run();
+
+  const isDupSourcePost = (msg: string) =>
+    /UNIQUE/i.test(msg) && /source_post_id|idx_campaigns_source_post_id/i.test(msg);
 
   try {
     await runInsert(firstSlug);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (isDupSourcePost(msg)) {
+      throw new DuplicateSourcePostError(input.sourcePost?.postId ?? "");
+    }
     if (/UNIQUE/i.test(msg) && /slug/i.test(msg) && firstSlug !== fallbackSlug) {
-      await runInsert(fallbackSlug);
+      try {
+        await runInsert(fallbackSlug);
+      } catch (retryErr) {
+        const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+        if (isDupSourcePost(retryMsg)) {
+          throw new DuplicateSourcePostError(input.sourcePost?.postId ?? "");
+        }
+        throw retryErr;
+      }
     } else {
       throw err;
     }
@@ -448,7 +494,8 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
               c.reward_sats AS amount_sats,
               c.payment_method AS asset,
               c.id AS campaign_id,
-              c.creator_address
+              c.creator_address,
+              c.source_post_id
        FROM submissions s JOIN campaigns c ON c.id = s.campaign_id
        WHERE s.id = ?`
     )
@@ -461,6 +508,7 @@ export async function dbPayoutTarget(db: D1Database, submissionId: string) {
       asset: SwarmAsset;
       campaign_id: string;
       creator_address: string | null;
+      source_post_id: string | null;
     }>();
   return row ? { ...row, asset: isSwarmAsset(row.asset) ? row.asset : ("sbtc" as const) } : null;
 }
