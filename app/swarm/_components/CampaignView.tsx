@@ -58,7 +58,7 @@ export default function CampaignView({
             ) : (
               <span className="font-medium text-white/90">{campaign.sponsor.name}</span>
             )}
-            {campaign.creatorAddress && (
+            {!campaign.sourcePost && campaign.creatorAddress && (
               <>
                 <span aria-hidden="true" className="px-2 text-white/25">/</span>
                 Posted by{" "}
