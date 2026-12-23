@@ -45,28 +45,6 @@ export function Sats({
   );
 }
 
-export function StatTile({
-  label,
-  value,
-  hint,
-  accent = false,
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: ReactNode;
-  accent?: boolean;
-}) {
-  return (
-    <div className={`panel rounded-2xl px-5 py-4 max-md:px-4 max-md:py-3.5 ${accent ? "!border-[#F7931A]/30" : ""}`}>
-      <dt className="text-[13px] text-white/55">{label}</dt>
-      <dd className={`font-display mt-1.5 text-[26px] leading-none tabular-nums max-md:text-[22px] ${accent ? "text-[#F7931A]" : "text-white"}`}>
-        {value}
-      </dd>
-      {hint && <dd className="mt-1.5 text-[12px] text-white/45">{hint}</dd>}
-    </div>
-  );
-}
-
 const SUBMISSION_STATUS: Record<SubmissionStatus, { label: string; cls: string; icon: ReactNode }> = {
   verified: {
     label: "Verified",
@@ -74,7 +52,7 @@ const SUBMISSION_STATUS: Record<SubmissionStatus, { label: string; cls: string; 
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />,
   },
   pending: {
-    label: "Being checked",
+    label: "Pending",
     cls: "border-amber-400/25 bg-amber-400/[0.08] text-amber-300",
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />,
   },

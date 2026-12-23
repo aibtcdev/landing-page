@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { X_HANDLE } from "@/lib/constants";
-import { getCampaignBySlug, getLeaderboard, listSubmissions } from "@/lib/swarm/data";
+import { getCampaignBySlug, listSubmissions } from "@/lib/swarm/data";
 import { formatAssetAmount } from "@/lib/swarm/pricing";
 import type { Campaign } from "@/lib/swarm/types";
 import CampaignView from "../_components/CampaignView";
@@ -59,12 +59,12 @@ export default async function CampaignPage({ params }: PageProps) {
   const { slug } = await params;
   const campaign = await getCampaignBySlug(slug);
   if (!campaign) notFound();
-  const [submissions, leaderboard] = await Promise.all([listSubmissions(campaign.id), getLeaderboard(campaign.id)]);
+  const submissions = await listSubmissions(campaign.id);
 
   return (
     <SwarmShell>
       <Container>
-        <CampaignView campaign={campaign} submissions={submissions} leaderboard={leaderboard} />
+        <CampaignView campaign={campaign} submissions={submissions} />
       </Container>
     </SwarmShell>
   );

@@ -11,7 +11,7 @@ type Filter = "all" | SubmissionStatus;
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "verified", label: "Verified" },
-  { id: "pending", label: "Being checked" },
+  { id: "pending", label: "Pending" },
   { id: "rejected", label: "Rejected" },
 ];
 
@@ -70,7 +70,7 @@ export default function SubmissionFeed({
         )}
       </div>
 
-      <div className="panel overflow-hidden rounded-2xl max-md:-mx-4 max-md:rounded-none max-md:!border-x-0">
+      <div className="panel overflow-hidden rounded-2xl">
         {shown.length === 0 ? (
           <p id={listId} className="px-5 py-10 text-center text-[14px] text-white/55">
             {submissions.length === 0 ? emptyText : "Nothing in this view yet."}
