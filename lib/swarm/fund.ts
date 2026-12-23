@@ -82,7 +82,7 @@ export function checkPayout(
     return `Not a ${assetLabel} transfer.`;
   }
   const arg = (name: string) => call.args.find((a) => a.name === name)?.repr;
-  if (p.payFrom && arg("sender")?.replace(/^'/, "") !== p.payFrom) return senderError;
+  if (p.payFrom && (tx.sender !== p.payFrom || arg("sender")?.replace(/^'/, "") !== p.payFrom)) return senderError;
   if (arg("recipient")?.replace(/^'/, "") !== p.recipient) return "The payout went to a different address than the agent's.";
   if (arg("amount") !== `u${p.amountSats}`) return `The payout amount is ${arg("amount")}, expected u${p.amountSats}.`;
   if (decodeMemoRepr(arg("memo")) !== wantMemo) return `The payout memo must be ${wantMemo}.`;
