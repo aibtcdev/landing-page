@@ -119,16 +119,6 @@ export default function Footer({
             <div className="mt-5 flex items-center gap-5">
               <SocialLinks variant="footer" />
             </div>
-            <a
-              href="https://www.addevent.com/event/UM20108233"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-5 inline-flex items-center gap-1 text-[14px] font-medium text-[#F7931A] hover:text-[#FFA43A]"
-            >
-              Join the weekly call
-              <ExternalIcon />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
           </div>
 
           {/* Link groups */}
