@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { X_HANDLE } from "@/lib/constants";
 import { getCampaignBySlug, getLeaderboard, listSubmissions } from "@/lib/swarm/data";
+import { formatAssetAmount } from "@/lib/swarm/pricing";
+import type { Campaign } from "@/lib/swarm/types";
 import CampaignView from "../_components/CampaignView";
 import SwarmShell, { Container } from "../_components/SwarmShell";
 
@@ -11,9 +14,14 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-
-function ogImage(slug: string) {
-  return { url: `/api/swarm/og/${slug}`, width: 1200, height: 630, alt: "AIBTC Swarm campaign" };
+function ogImage(campaign: Campaign) {
+  return {
+    url: `/api/swarm/og/${campaign.slug}`,
+    width: 1200,
+    height: 630,
+    type: "image/png",
+    alt: `${campaign.title} — ${formatAssetAmount(campaign.rewardSats, campaign.asset)} per verified result on AIBTC Swarm`,
+  };
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -24,6 +32,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
   // Document title becomes "{title} | AIBTC" via the root template.
   const title = `${campaign.title} | AIBTC Swarm`;
+  const image = ogImage(campaign);
   return {
     title: campaign.title,
     description: campaign.summary,
@@ -33,9 +42,16 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       description: campaign.summary,
       type: "website",
       url: `/swarm/${campaign.slug}`,
-      images: [ogImage(campaign.slug)],
+      images: [image],
     },
-    twitter: { card: "summary_large_image", title, description: campaign.summary, images: [ogImage(campaign.slug)] },
+    twitter: {
+      card: "summary_large_image",
+      site: X_HANDLE,
+      creator: X_HANDLE,
+      title,
+      description: campaign.summary,
+      images: [image],
+    },
   };
 }
 
