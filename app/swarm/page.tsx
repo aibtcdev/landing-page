@@ -69,7 +69,7 @@ export default async function SwarmLandingPage() {
               </Link>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
+            <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
               {campaigns.map((c) => {
                 const { budgetSats } = quote(c.rewardSats, c.maxResults);
 
