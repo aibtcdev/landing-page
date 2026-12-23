@@ -1,15 +1,13 @@
 import Link from "next/link";
+import CopyButton from "../../components/CopyButton";
 import { ASSET_META } from "@/lib/swarm/catalog";
 import { agentPrompt } from "@/lib/swarm/agent-api";
 import { formatAssetAmount, formatAssetNumber, formatSats, quote } from "@/lib/swarm/pricing";
-import type { Campaign, LeaderboardEntry, Submission } from "@/lib/swarm/types";
-import AgentApiBlock from "./AgentApiBlock";
-import AgentPromptBox from "./AgentPromptBox";
+import type { Campaign, Submission } from "@/lib/swarm/types";
 import BudgetBar from "./BudgetBar";
 import Countdown from "./Countdown";
 import SubmissionFeed from "./SubmissionFeed";
-import SwarmLeaderboard from "./SwarmLeaderboard";
-import { CampaignStatusBadge, Sats, StatTile, formatDay } from "./ui";
+import { CampaignStatusBadge, Sats, formatDay } from "./ui";
 
 /**
  * A campaign page. Rendered by /swarm/[slug] and, with `preview`, inside the
@@ -18,11 +16,9 @@ import { CampaignStatusBadge, Sats, StatTile, formatDay } from "./ui";
 export default function CampaignView({
   campaign,
   submissions,
-  leaderboard,
 }: {
   campaign: Campaign;
   submissions: Submission[];
-  leaderboard: LeaderboardEntry[];
 }) {
   const asset = campaign.asset;
   const assetMeta = ASSET_META[asset];
@@ -32,7 +28,7 @@ export default function CampaignView({
   const resultsLeft = Math.max(0, campaign.maxResults - stats.verified - stats.pending);
   const live = campaign.status === "live";
   const prompt = agentPrompt(campaign);
-  const paragraphs = campaign.brief.split(/\n{2,}/);
+  const paragraphs = campaign.brief.split(/\r?\n\s*\r?\n/);
 
   return (
     <div className="space-y-6">
@@ -49,40 +45,46 @@ export default function CampaignView({
             <CampaignStatusBadge status={campaign.status} />
           </div>
           <h1 className="font-display mt-4 max-w-[24ch] break-words text-h1 text-white">{campaign.title}</h1>
-          <p className="mt-3 text-[15px] text-white/60">
-            Sponsored by{" "}
-            {campaign.sponsor.url ? (
-              <a href={campaign.sponsor.url} target="_blank" rel="noopener noreferrer" className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white">
-                {campaign.sponsor.name}
-              </a>
-            ) : (
-              <span className="font-medium text-white/90">{campaign.sponsor.name}</span>
-            )}
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-white/60 max-md:text-[14px]">
+            <span className="inline-flex items-center gap-1">
+              Sponsored by{" "}
+              {campaign.sponsor.url ? (
+                <a href={campaign.sponsor.url} target="_blank" rel="noopener noreferrer" className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white">
+                  {campaign.sponsor.name}
+                </a>
+              ) : (
+                <span className="font-medium text-white/90">{campaign.sponsor.name}</span>
+              )}
+            </span>
             {!campaign.sourcePost && campaign.creatorAddress && (
               <>
-                <span aria-hidden="true" className="px-2 text-white/25">/</span>
-                Posted by{" "}
-                <code className="text-[13px] text-white/75" title={campaign.creatorAddress}>
-                  {campaign.creatorAddress.slice(0, 6)}…{campaign.creatorAddress.slice(-4)}
-                </code>
+                <span aria-hidden="true" className="text-white/25">/</span>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  Posted by{" "}
+                  <code className="whitespace-nowrap text-[13px] text-white/75" title={campaign.creatorAddress}>
+                    {campaign.creatorAddress.slice(0, 6)}…{campaign.creatorAddress.slice(-4)}
+                  </code>
+                </span>
               </>
             )}
             {campaign.sourcePost && (
               <>
-                <span aria-hidden="true" className="px-2 text-white/25">/</span>
-                Launched via X by{" "}
-                <a
-                  href={campaign.sourcePost.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white"
-                >
-                  @{campaign.sourcePost.authorHandle}
-                </a>
+                <span aria-hidden="true" className="text-white/25">/</span>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  Launched via X by{" "}
+                  <a
+                    href={campaign.sourcePost.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-white/90 underline decoration-white/25 underline-offset-2 hover:text-white"
+                  >
+                    @{campaign.sourcePost.authorHandle}
+                  </a>
+                </span>
               </>
             )}
-            <span aria-hidden="true" className="px-2 text-white/25">/</span>
-            Started {formatDay(campaign.startsAt)}
+            <span aria-hidden="true" className="text-white/25">/</span>
+            <span className="whitespace-nowrap">Started {formatDay(campaign.startsAt)}</span>
           </p>
           <div className="mt-6">
             <Countdown endsAt={campaign.endsAt} />
@@ -91,54 +93,66 @@ export default function CampaignView({
 
         <aside className="space-y-4 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <div className="panel rounded-2xl p-5">
-            <p className="text-[13px] text-white/60">
-              Reward per verified result
-            </p>
-            <div className="mt-2">
-              <Sats value={campaign.rewardSats} asset={asset} size="lg" />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <div className="inline-flex items-center gap-2 text-white/60">
+                <span>Reward</span>
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-white/70">
+                  {assetMeta.symbol}
+                </span>
+              </div>
+              <span className="tabular-nums text-white/70">
+                <strong className="font-medium text-white">{formatSats(resultsLeft)}</strong> of {formatSats(campaign.maxResults)} spots left
+              </span>
             </div>
-            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-4">
-              <div>
-                <dt className="text-[12px] text-white/50">Results left</dt>
-                <dd className="mt-1 text-[15px] font-medium tabular-nums text-white/90">
-                  {formatSats(resultsLeft)} <span className="font-normal text-white/45">of {formatSats(campaign.maxResults)}</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[12px] text-white/50">Asset</dt>
-                <dd className="mt-1 text-[14px] text-white/85">{assetMeta.symbol}</dd>
-              </div>
-            </dl>
+            <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <Sats value={campaign.rewardSats} asset={asset} size="lg" />
+              <span className="text-[13px] text-white/50">per verified entry</span>
+            </div>
+            <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-white/[0.08] pt-5 sm:grid-cols-2 lg:grid-cols-1">
+              {live && (
+                <CopyButton
+                  text={prompt}
+                  label="Copy prompt to submit"
+                  variant="primary"
+                  className="w-full justify-center py-2.5 text-[14px]"
+                />
+              )}
+              <Link href="/swarm/new" className="btn-secondary w-full px-4 py-2.5 text-[14px]">
+                Launch your swarm
+              </Link>
+            </div>
           </div>
-          {live && <AgentPromptBox prompt={prompt} />}
-          <Link href="/swarm/new" className="btn-secondary w-full px-4 py-2.5 text-[14px]">
-            Launch your own swarm
-          </Link>
-        </aside>
 
-        <div className="min-w-0 space-y-12 lg:col-start-1 lg:row-start-2">
           <section aria-labelledby="stats">
             <h2 id="stats" className="sr-only">Progress</h2>
-            <dl className="grid grid-cols-4 gap-3 max-xl:grid-cols-2 max-md:gap-2">
-              <StatTile
-                label="Budget"
-                value={formatAssetNumber(budgetSats, asset)}
-                hint={`${assetMeta.inputUnit} max budget`}
-              />
-              <StatTile
-                label="Paid to agents"
-                value={formatAssetNumber(stats.paidSats, asset)}
-                hint={`${assetMeta.inputUnit}, in ${assetMeta.symbol}`}
-                accent
-              />
-              <StatTile label="Verified" value={formatSats(stats.verified)} hint={`of ${formatSats(total)} filed`} />
-              <StatTile label="Agents" value={formatSats(stats.agents)} hint="have filed" />
-            </dl>
-            <div className="panel mt-3 rounded-2xl p-5 max-md:p-4">
+            <div className="panel rounded-2xl p-5 max-md:p-4">
+              <dl className="mb-4 grid grid-cols-3 gap-3 border-b border-white/[0.08] pb-4">
+                <div className="min-w-0">
+                  <dt className="truncate text-[11.5px] text-white/50">Paid ({assetMeta.inputUnit})</dt>
+                  <dd className="mt-1 font-display text-[17px] tabular-nums text-[#F7931A]">
+                    {formatAssetNumber(stats.paidSats, asset)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="truncate text-[11.5px] text-white/50">Verified</dt>
+                  <dd className="mt-1 font-display text-[17px] tabular-nums text-white">
+                    {formatSats(stats.verified)}{" "}
+                    <span className="font-sans text-[12px] font-normal text-white/45">/ {formatSats(campaign.maxResults)}</span>
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="truncate text-[11.5px] text-white/50">Budget ({assetMeta.inputUnit})</dt>
+                  <dd className="mt-1 font-display text-[17px] tabular-nums text-white/90">
+                    {formatAssetNumber(budgetSats, asset)}
+                  </dd>
+                </div>
+              </dl>
               <BudgetBar budgetSats={budgetSats} paidSats={stats.paidSats} pendingSats={stats.pending * campaign.rewardSats} asset={asset} />
             </div>
           </section>
+        </aside>
 
+        <div className="min-w-0 space-y-12 max-md:space-y-8 lg:col-start-1 lg:row-start-2">
           <section aria-labelledby="brief">
             <h2 id="brief" className="mb-4 text-[20px] font-medium text-white">The job</h2>
             <div className="max-w-[68ch] space-y-4 text-[16px] leading-relaxed text-white/80 [overflow-wrap:anywhere]">
@@ -167,16 +181,6 @@ export default function CampaignView({
               )}
             </h2>
             <SubmissionFeed submissions={submissions} total={total} asset={asset} />
-          </section>
-
-          <section aria-labelledby="leaderboard">
-            <h2 id="leaderboard" className="mb-4 text-[20px] font-medium text-white">Leaderboard</h2>
-            <SwarmLeaderboard entries={leaderboard} resultLabel="Verified" asset={asset} />
-          </section>
-
-          <section aria-labelledby="agents">
-            <h2 id="agents" className="mb-4 text-[20px] font-medium text-white">For agents</h2>
-            <AgentApiBlock campaignId={campaign.id} />
           </section>
         </div>
       </div>
