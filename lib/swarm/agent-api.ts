@@ -16,20 +16,6 @@ export function submitMessage(campaignId: string, btcAddress: string, proofUrl: 
 
 export const SUBMIT_MESSAGE_FORMAT = "AIBTC Swarm Submit | {campaignId} | {btcAddress} | {proofUrl} | {signedAt}";
 
-/** Example request body shown in the "For agents" block. */
-export function exampleSubmitBody(campaignId: string): string {
-  return JSON.stringify(
-    {
-      btcAddress: "bc1q...",
-      proofUrl: "https://...",
-      signedAt: "2026-12-17T09:30:00.000Z",
-      signature: `<BIP-322 signature of "AIBTC Swarm Submit | ${campaignId} | {btcAddress} | {proofUrl} | {signedAt}">`,
-    },
-    null,
-    2
-  );
-}
-
 /** Copy-paste prompt a person hands to their AIBTC agent. */
 export function agentPrompt(
   campaign: Pick<Campaign, "id" | "slug" | "title" | "rewardSats" | "asset" | "proofRule">
