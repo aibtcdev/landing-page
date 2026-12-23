@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ASSET_META } from "@/lib/swarm/catalog";
+import { ASSET_META, paymentMemo } from "@/lib/swarm/catalog";
 import { TXID } from "@/lib/swarm/fund";
 import { formatAssetAmount, formatOnChainAmount } from "@/lib/swarm/pricing";
 import { connectStacksWallet, getStacksProvider, sendSwarmPayout } from "@/lib/swarm/stacks-wallet";
@@ -22,7 +22,11 @@ interface ManageData {
   submissions: Submission[];
 }
 
-type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ok"; data: ManageData };
+type Load =
+  | { state: "loading" }
+  | { state: "needs-token" }
+  | { state: "error"; message: string }
+  | { state: "ok"; data: ManageData };
 
 function subscribeHash(cb: () => void) {
   window.addEventListener("hashchange", cb);
@@ -75,18 +79,46 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   const [walletError, setWalletError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) return;
     let active = true;
     (async () => {
       try {
-        const res = await fetch(`/api/swarm/campaigns/${campaignId}/manage`, {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-        });
-        const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
-        if (!active) return;
-        if (!res.ok) setLoad({ state: "error", message: body.error ?? `Could not load (HTTP ${res.status}).` });
-        else setLoad({ state: "ok", data: body as ManageData });
+        if (token) {
+          const res = await fetch(`/api/swarm/campaigns/${campaignId}/manage`, {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: "no-store",
+          });
+          const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<ManageData>;
+          if (!active) return;
+          if (!res.ok) setLoad({ state: "error", message: body.error ?? `Could not load (HTTP ${res.status}).` });
+          else setLoad({ state: "ok", data: body as ManageData });
+        } else {
+          const res = await fetch(`/api/swarm/campaigns/${campaignId}`, { cache: "no-store" });
+          const body = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            campaign?: Campaign;
+            submissions?: Submission[];
+          };
+          if (!active) return;
+          if (!res.ok) {
+            setLoad({ state: "error", message: body.error ?? `Could not load (HTTP ${res.status}).` });
+            return;
+          }
+          const hasCreatorWallet = Boolean(
+            body.campaign?.creatorAddress && isStxAddress(body.campaign.creatorAddress)
+          );
+          if (hasCreatorWallet && body.campaign) {
+            setLoad({
+              state: "ok",
+              data: {
+                campaign: body.campaign,
+                memo: paymentMemo(body.campaign.id),
+                submissions: body.submissions ?? [],
+              },
+            });
+          } else {
+            setLoad({ state: "needs-token" });
+          }
+        }
       } catch {
         if (active) setLoad({ state: "error", message: "Network error. Check your connection and reload." });
       }
@@ -118,7 +150,6 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
   }
 
   async function recordPayout(s: Submission, overrideTxid?: string) {
-    if (!token) return;
     const raw = (overrideTxid ?? payTxids[s.id] ?? "").trim();
     if (!TXID.test(raw)) {
       setNotice("Paste the 64-character Stacks transaction id (with or without 0x).");
@@ -127,9 +158,11 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     setBusy(s.id);
     setNotice(null);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch(`/api/swarm/campaigns/${campaignId}/submissions/${s.id}/pay`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers,
         body: JSON.stringify({ txid: raw }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; txid?: string };
@@ -269,14 +302,14 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
     }
   }
 
-  if (!token)
+  if (load.state === "loading") return <p className="text-white/60">Loading your campaign…</p>;
+  if (load.state === "needs-token")
     return (
       <div role="alert" className="panel rounded-2xl p-6 text-white/75">
         This page needs the private manage link you got when you launched the campaign (it ends in <code>#swm_…</code>). Open that link to
         review entries. <Link href={`/swarm/${slug}`} className="text-[#F7931A] underline">See the public page</Link>.
       </div>
     );
-  if (load.state === "loading") return <p className="text-white/60">Loading your campaign…</p>;
   if (load.state === "error")
     return (
       <div role="alert" className="panel rounded-2xl !border-red-400/40 p-6 text-red-200">
@@ -314,6 +347,12 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
           <CampaignStatusBadge status={campaign.status} />
         </div>
       </div>
+
+      {!token && creatorWallet && (
+        <p role="note" className="rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-[13px] leading-relaxed text-white/75">
+          Creator wallet mode: payouts from <code className="text-[#F7931A]">{creatorWallet}</code> verify directly on-chain and accept pending entries automatically. Editing details or rejecting entries still requires the private <code>#swm_…</code> manage link.
+        </p>
+      )}
 
       {welcome && token && (
         <Welcome
@@ -361,7 +400,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
             ))}
           </div>
 
-          {filter === "pending" && pendingCount > 1 && (
+          {token && filter === "pending" && pendingCount > 1 && (
             confirmBatchAccept ? (
               <div className="inline-flex items-center gap-1.5">
                 <button
@@ -453,7 +492,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   {s.rejectReason ? ` · ${s.rejectReason}` : ""}
                 </p>
               </div>
-              {s.paidSats == null && (
+              {token && s.paidSats == null && (
                 <div className="flex flex-wrap items-center gap-2">
                   {s.status !== "verified" && (
                     <button type="button" disabled={busy === s.id || batchBusy} onClick={() => review(s, "verified")} className="btn-primary px-4 py-2 text-[14px] disabled:opacity-60">
@@ -475,7 +514,7 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   )}
                 </div>
               )}
-              {rejectingId === s.id && s.paidSats == null && (
+              {token && rejectingId === s.id && s.paidSats == null && (
                 <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
                   <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick rejection reasons">
                     {REJECT_REASONS.map((r) => (
@@ -525,7 +564,9 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
                   </div>
                 </div>
               )}
-              {s.status === "verified" && s.paidSats == null && Boolean(creatorWallet || campaign.sourcePost) && (
+              {s.paidSats == null &&
+                ((creatorWallet !== null && (s.status === "pending" || s.status === "verified")) ||
+                  (Boolean(campaign.sourcePost) && s.status === "verified")) && (
                 <div className="mt-2 w-full space-y-2.5 border-t border-white/[0.08] pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-white/65">
                     <span>
@@ -606,21 +647,23 @@ export default function ManagePanel({ campaignId, slug }: { campaignId: string; 
         </ul>
       )}
 
-      <details open={welcome} className="group panel rounded-2xl">
-        <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-6 py-4 text-[16px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F7931A] max-md:px-4 [&::-webkit-details-marker]:hidden">
-          Edit your swarm
-          <svg aria-hidden="true" className="size-4 shrink-0 text-white/50 transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-          </svg>
-        </summary>
-        <div className="border-t border-white/[0.08] px-6 pt-5 pb-6 max-md:px-4">
-          <ManageEdit
-            campaign={campaign}
-            token={token!}
-            onSaved={(view) => setLoad({ state: "ok", data: view as ManageData })}
-          />
-        </div>
-      </details>
+      {token && (
+        <details open={welcome} className="group panel rounded-2xl">
+          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-6 py-4 text-[16px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F7931A] max-md:px-4 [&::-webkit-details-marker]:hidden">
+            Edit your swarm
+            <svg aria-hidden="true" className="size-4 shrink-0 text-white/50 transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+            </svg>
+          </summary>
+          <div className="border-t border-white/[0.08] px-6 pt-5 pb-6 max-md:px-4">
+            <ManageEdit
+              campaign={campaign}
+              token={token}
+              onSaved={(view) => setLoad({ state: "ok", data: view as ManageData })}
+            />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
