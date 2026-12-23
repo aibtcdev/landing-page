@@ -108,7 +108,7 @@ export default function CampaignView({
               <Sats value={campaign.rewardSats} asset={asset} size="lg" />
               <span className="text-[13px] text-white/50">per verified entry</span>
             </div>
-            <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-white/[0.08] pt-5 sm:grid-cols-2 lg:grid-cols-1">
+            <div className={`mt-5 grid grid-cols-1 gap-2.5 border-t border-white/[0.08] pt-5 ${live ? "sm:grid-cols-2 lg:grid-cols-1" : ""}`}>
               {live && (
                 <CopyButton
                   text={prompt}
