@@ -470,17 +470,43 @@ export async function dbReviewSubmission(
   return (res.meta?.changes ?? 0) > 0 ? "ok" : "paid";
 }
 
-/** Marks one verified entry paid. Only from verified + unpaid; a txid pays one entry. */
+/**
+ * Marks one entry paid (and atomically auto-verifies a pending entry while
+ * enforcing max_results). A txid pays at most one entry.
+ */
 export async function dbRecordPayout(
   db: D1Database,
-  p: { submissionId: string; txid: string; amountSats: number }
-): Promise<"ok" | "not-payable" | "txid-used"> {
+  p: { campaignId: string; submissionId: string; txid: string; amountSats: number }
+): Promise<"ok" | "not-payable" | "full" | "txid-used"> {
   try {
     const res = await db
-      .prepare(`UPDATE submissions SET payout_txid = ?2, paid_sats = ?3 WHERE id = ?1 AND status = 'verified' AND payout_txid IS NULL`)
-      .bind(p.submissionId, p.txid, p.amountSats)
+      .prepare(
+        `UPDATE submissions
+         SET status = 'verified',
+             reject_reason = NULL,
+             payout_txid = ?2,
+             paid_sats = ?3
+         WHERE id = ?1
+           AND campaign_id = ?4
+           AND payout_txid IS NULL
+           AND (
+             status = 'verified'
+             OR (
+               status = 'pending'
+               AND (SELECT COUNT(*) FROM submissions WHERE campaign_id = ?4 AND status = 'verified')
+                   < (SELECT max_results FROM campaigns WHERE id = ?4)
+             )
+           )`
+      )
+      .bind(p.submissionId, p.txid, p.amountSats, p.campaignId)
       .run();
-    return (res.meta?.changes ?? 0) > 0 ? "ok" : "not-payable";
+    if ((res.meta?.changes ?? 0) > 0) return "ok";
+    const row = await db
+      .prepare(`SELECT status, payout_txid FROM submissions WHERE id = ?1 AND campaign_id = ?2`)
+      .bind(p.submissionId, p.campaignId)
+      .first<{ status: string; payout_txid: string | null }>();
+    if (!row || row.payout_txid || row.status === "rejected") return "not-payable";
+    return "full";
   } catch (err) {
     if (/UNIQUE/i.test(err instanceof Error ? err.message : String(err))) return "txid-used";
     throw err;

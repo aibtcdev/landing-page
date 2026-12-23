@@ -134,12 +134,49 @@ describe("submissions, review, and direct payouts", () => {
       status: "verified",
     });
 
-    expect(await dbRecordPayout(db, { submissionId: s1, txid: "0xtx1", amountSats: 1_000 })).toBe("ok");
-    expect(await dbRecordPayout(db, { submissionId: s2, txid: "0xtx1", amountSats: 1_000 })).toBe("txid-used");
+    expect(await dbRecordPayout(db, { campaignId: campaign.id, submissionId: s1, txid: "0xtx1", amountSats: 1_000 })).toBe("ok");
+    expect(await dbRecordPayout(db, { campaignId: campaign.id, submissionId: s2, txid: "0xtx1", amountSats: 1_000 })).toBe("txid-used");
     expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: s1, status: "rejected" })).toBe("paid");
 
     const board = await dbLeaderboard(db, campaign.id);
     expect(board[0]).toMatchObject({ verified: 1, earnedSats: 1_000 });
+  });
+
+  it("auto-verifies pending entries on payout, enforces maxResults, and refuses rejected entries", async () => {
+    const { campaign } = await dbCreateCampaign(db, baseInput, NOW); // maxResults = 2
+    const s1 = await submit(campaign.id, false);
+    const s2 = await submit(campaign.id, false);
+    const s3 = await submit(campaign.id, false);
+    const s4 = await submit(campaign.id, false);
+
+    // Verify s2 first (unpaid), reject s4.
+    expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: s2, status: "verified" })).toBe("ok");
+    expect(await dbReviewSubmission(db, { campaignId: campaign.id, submissionId: s4, status: "rejected" })).toBe("ok");
+
+    // Auto-verify and pay pending s1 -> reaches maxResults (2 verified).
+    expect(await dbRecordPayout(db, { campaignId: campaign.id, submissionId: s1, txid: "0xtx_p1", amountSats: 1_000 })).toBe("ok");
+
+    const after = await dbGetCampaign(db, campaign.id);
+    expect(after?.stats).toMatchObject({ verified: 2, pending: 1, rejected: 1, paidSats: 1_000 });
+
+    // Pending s3 cannot auto-verify once verified === maxResults.
+    expect(await dbRecordPayout(db, { campaignId: campaign.id, submissionId: s3, txid: "0xtx_p3", amountSats: 1_000 })).toBe("full");
+
+    // Already-verified unpaid s2 can still be paid at maxResults.
+    expect(await dbRecordPayout(db, { campaignId: campaign.id, submissionId: s2, txid: "0xtx_p2", amountSats: 1_000 })).toBe("ok");
+
+    // Rejected s4 is not payable.
+    expect(await dbRecordPayout(db, { campaignId: campaign.id, submissionId: s4, txid: "0xtx_p4", amountSats: 1_000 })).toBe("not-payable");
+
+    // Reusing a txid is rejected even on a separate campaign with capacity.
+    const { campaign: other } = await dbCreateCampaign(db, { ...baseInput, title: "Second campaign" }, NOW);
+    const s5 = await submit(other.id, false);
+    expect(await dbRecordPayout(db, { campaignId: other.id, submissionId: s5, txid: "0xtx_p1", amountSats: 1_000 })).toBe("txid-used");
+
+    const finalCampaign = await dbGetCampaign(db, campaign.id);
+    expect(finalCampaign?.stats).toMatchObject({ verified: 2, paidSats: 2_000 });
+    const board = await dbLeaderboard(db, campaign.id);
+    expect(board.filter((b) => b.earnedSats === 1_000)).toHaveLength(2);
   });
 });
 

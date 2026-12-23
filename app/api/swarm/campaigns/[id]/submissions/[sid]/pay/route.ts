@@ -1,6 +1,10 @@
 /**
- * POST /api/swarm/campaigns/{id}/submissions/{sid}/pay  (Authorization: Bearer swm_...)
- * Body: { txid }. Sponsor records a direct on-chain payout to a verified agent.
+ * POST /api/swarm/campaigns/{id}/submissions/{sid}/pay
+ * Body: { txid }. Sponsor records a direct on-chain payout to an agent.
+ * Wallet-launched campaigns authenticate via a confirmed on-chain payout from
+ * `creatorAddress` (no Authorization header required, and pending entries are
+ * auto-verified up to `maxResults`). X-post-launched campaigns require
+ * `Authorization: Bearer swm_...` and prior verification.
  * Checks Hiro v3: confirmed transfer of the campaign's asset to the agent's
  * Stacks address for the exact reward amount with memo SWRM:{campaignId}.
  */
@@ -33,17 +37,33 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const txid = normaliseTxid(rawTxid);
 
   try {
-    if (!(await dbCheckManageToken(db, id, bearer(req)))) {
-      return fail(401, "This manage link is not valid for this campaign.");
+    const target = await dbPayoutTarget(db, sid);
+    const inCampaign = target && target.campaign_id === id ? target : null;
+    const creatorWallet =
+      inCampaign?.creator_address && isStxAddress(inCampaign.creator_address)
+        ? inCampaign.creator_address
+        : null;
+    const token = bearer(req);
+    const hasManageToken = Boolean(token) && (await dbCheckManageToken(db, id, token));
+
+    if (!creatorWallet) {
+      if (!hasManageToken) {
+        return fail(401, "This manage link is not valid for this campaign.");
+      }
+      if (!inCampaign) return fail(404, "Submission not found in this campaign.");
+      if (!inCampaign.source_post_id) return fail(409, "This campaign has no registered creator wallet.");
+      if (inCampaign.status !== "verified" || inCampaign.payout_txid) {
+        return fail(409, "This entry is not verified-and-unpaid.");
+      }
+    } else {
+      if (!inCampaign) return fail(404, "Submission not found in this campaign.");
+      if (inCampaign.payout_txid) return fail(409, "This entry is already paid.");
+      if (inCampaign.status !== "verified" && inCampaign.status !== "pending") {
+        return fail(409, "This entry is not payable.");
+      }
     }
 
-    const target = await dbPayoutTarget(db, sid);
-    if (!target || target.campaign_id !== id) return fail(404, "Submission not found in this campaign.");
-    if (target.status !== "verified" || target.payout_txid) return fail(409, "This entry is not verified-and-unpaid.");
-    if (!target.agent_stx) return fail(409, "The agent has no Stacks address on record.");
-    const creatorWallet =
-      target.creator_address && isStxAddress(target.creator_address) ? target.creator_address : null;
-    if (!creatorWallet && !target.source_post_id) return fail(409, "This campaign has no registered creator wallet.");
+    if (!inCampaign.agent_stx) return fail(409, "The agent has no Stacks address on record.");
 
     let hiroKey: string | undefined;
     try {
@@ -66,16 +86,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             payFromError: `Only the creator wallet (${creatorWallet}) can pay submissions for this swarm.`,
           }
         : {}),
-      recipient: target.agent_stx,
-      amountSats: target.amount_sats,
+      recipient: inCampaign.agent_stx,
+      amountSats: inCampaign.amount_sats,
       campaignId: id,
-      asset: target.asset,
+      asset: inCampaign.asset,
     });
     if (problem) return fail(422, problem);
 
-    const result = await dbRecordPayout(db, { submissionId: sid, txid, amountSats: target.amount_sats });
+    const result = await dbRecordPayout(db, {
+      campaignId: id,
+      submissionId: sid,
+      txid,
+      amountSats: inCampaign.amount_sats,
+    });
     if (result === "txid-used") return fail(409, "This transaction already paid another entry.");
-    if (result === "not-payable") return fail(409, "This entry is not verified-and-unpaid.");
+    if (result === "full") return fail(409, "This swarm already has as many verified results as its max limit.");
+    if (result === "not-payable") {
+      return fail(409, creatorWallet ? "This entry is not payable." : "This entry is not verified-and-unpaid.");
+    }
     return NextResponse.json({ ok: true, txid });
   } catch {
     return fail(503, "Campaign storage is unavailable right now. Try again shortly.");
