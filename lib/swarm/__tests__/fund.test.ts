@@ -49,6 +49,21 @@ describe("checkPayout", () => {
     ).toBe(`Only the creator wallet (${PAY_TO}) can pay submissions for this swarm.`);
     expect(checkPayout(payout("u1000", AGENT, PAY_TO, "none"), want)).toMatch(/memo/);
   });
+  it("refuses SIP-010 transfers if either tx.sender or args.sender mismatches payFrom", () => {
+    const mismatchTxSender: StacksTx = { ...payout(), sender: AGENT };
+    expect(checkPayout(mismatchTxSender, want)).toMatch(/payout address/);
+
+    const base = payout();
+    const mismatchArgSender: StacksTx = {
+      ...base,
+      sender: PAY_TO,
+      contractCall: {
+        ...base.contractCall!,
+        args: base.contractCall!.args.map((a) => (a.name === "sender" ? { ...a, repr: `'${AGENT}` } : a)),
+      },
+    };
+    expect(checkPayout(mismatchArgSender, want)).toMatch(/payout address/);
+  });
 });
 
 describe("hiroErrorToHttp", () => {
