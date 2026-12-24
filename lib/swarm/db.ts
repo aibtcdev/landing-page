@@ -172,6 +172,21 @@ export async function dbListSubmissions(db: D1Database, campaignId: string, limi
   return results.map(rowToSubmission);
 }
 
+/** Which of `campaignIds` this agent already has an entry in (one entry per agent per campaign). */
+export async function dbEnteredCampaignIds(
+  db: D1Database,
+  agentBtc: string,
+  campaignIds: string[]
+): Promise<Set<string>> {
+  if (campaignIds.length === 0) return new Set();
+  const marks = campaignIds.map((_, i) => `?${i + 2}`).join(",");
+  const { results } = await db
+    .prepare(`SELECT campaign_id FROM submissions WHERE agent_btc = ?1 AND campaign_id IN (${marks})`)
+    .bind(agentBtc, ...campaignIds)
+    .all<{ campaign_id: string }>();
+  return new Set(results.map((r) => r.campaign_id));
+}
+
 export async function dbLeaderboard(db: D1Database, campaignId: string): Promise<LeaderboardEntry[]> {
   const { results } = await db
     .prepare(
