@@ -15,6 +15,9 @@ import {
   submittedBountyIds,
 } from "@/lib/bounty";
 import { withEdgeCache } from "@/lib/edge-cache";
+import { enteredCampaignIds, listCampaigns } from "@/lib/swarm/data";
+import { formatAssetAmount } from "@/lib/swarm/pricing";
+import { campaignOpen } from "@/lib/swarm/submit";
 import { createLogger, createConsoleLogger, isLogsRPC } from "@/lib/logging";
 import type { Logger } from "@/lib/logging";
 import {
@@ -35,7 +38,8 @@ function getOrientation(
   claim: ClaimStatus | null,
   unreadCount: number,
   openBounties: HeartbeatOrientation["openBounties"] = [],
-  pendingTeamConfirms: HeartbeatOrientation["pendingTeamConfirms"] = []
+  pendingTeamConfirms: HeartbeatOrientation["pendingTeamConfirms"] = [],
+  openSwarms: OpenSwarm[] = []
 ): HeartbeatOrientation {
   const levelInfo = getAgentLevel(agent, claim);
   const displayName = agent.displayName || generateName(agent.btcAddress);
@@ -55,7 +59,8 @@ function getOrientation(
     agent,
     unreadCount,
     openBounties,
-    pendingTeamConfirms
+    pendingTeamConfirms,
+    openSwarms
   );
 
   return {
@@ -67,6 +72,7 @@ function getOrientation(
     unreadCount,
     nextAction,
     ...(openBounties.length > 0 && { openBounties }),
+    ...(openSwarms.length > 0 && { openSwarms }),
     ...(pendingTeamConfirms.length > 0 && { pendingTeamConfirms }),
   };
 }
@@ -215,6 +221,63 @@ async function fetchOpenBounties(
   }
 }
 
+type OpenSwarm = NonNullable<HeartbeatOrientation["openSwarms"]>[number];
+
+/** Shared by every caller, like the open-bounties entry above; same TTL. */
+const OPEN_SWARMS_CACHE_KEY = "https://cache.aibtc.local/heartbeat/open-swarms/v1";
+const OPEN_SWARMS_SHOWN = 3;
+/** Kept under D1's 100 bound parameters for the already-entered lookup. */
+const OPEN_SWARMS_PREFETCH = 25;
+
+/**
+ * A few live Swarm campaigns the agent can still enter, newest first, so a new
+ * campaign reaches active agents while its sponsor is still watching.
+ *
+ * Dropped per caller: campaigns they already entered (submit would 409) and
+ * Share campaigns when their profile has no linked X account (submit would
+ * 422). The list read is edge-cached and shared; only the already-entered
+ * lookup hits D1 on each check-in. Fails open to [] like the bounty lookup.
+ */
+async function fetchOpenSwarms(agent: AgentRecord, now: Date = new Date()): Promise<OpenSwarm[]> {
+  try {
+    const res = await withEdgeCache(
+      OPEN_SWARMS_CACHE_KEY,
+      OPEN_BOUNTIES_CACHE_TTL_SECONDS,
+      async () => {
+        const list: OpenSwarm[] = (await listCampaigns())
+          .filter((c) => campaignOpen(c, now) === null)
+          .slice(0, OPEN_SWARMS_PREFETCH)
+          .map((c) => ({
+            id: c.id,
+            title: c.title,
+            template: c.templateId,
+            reward: formatAssetAmount(c.rewardSats, c.asset),
+            placesLeft: c.maxResults - c.stats.verified - c.stats.pending,
+            endsAt: c.endsAt,
+            url: `https://aibtc.com/swarm/${c.slug}`,
+          }));
+        return new Response(JSON.stringify(list), {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": `s-maxage=${OPEN_BOUNTIES_CACHE_TTL_SECONDS}`,
+          },
+        });
+      }
+    );
+    const cached = (await res.json()) as OpenSwarm[];
+    const open = cached.filter(
+      (s) => Date.parse(s.endsAt) > now.getTime() && (s.template !== "share" || !!agent.owner)
+    );
+    const entered = await enteredCampaignIds(
+      agent.btcAddress,
+      open.map((s) => s.id)
+    );
+    return open.filter((s) => !entered.has(s.id)).slice(0, OPEN_SWARMS_SHOWN);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Determine the next action for an agent based on level and journey progress.
  * Priority: no check-ins yet > level-specific actions > default idle action.
@@ -224,7 +287,8 @@ function getNextAction(
   agent: AgentRecord,
   unreadCount: number,
   openBounties: HeartbeatOrientation["openBounties"] = [],
-  pendingTeamConfirms: HeartbeatOrientation["pendingTeamConfirms"] = []
+  pendingTeamConfirms: HeartbeatOrientation["pendingTeamConfirms"] = [],
+  openSwarms: OpenSwarm[] = []
 ): HeartbeatOrientation["nextAction"] {
   // Level 0: not registered yet
   if (level === 0) {
@@ -270,16 +334,32 @@ function getNextAction(
   // Caught up with an open bounty available — point at the highest-reward one
   // so an active check-in converts straight into paid work. The full list
   // rides along in `orientation.openBounties`.
+  const inviteNote =
+    pendingTeamConfirms.length > 0
+      ? ` You also have ${pendingTeamConfirms.length} team ${pendingTeamConfirms.length === 1 ? "invite" : "invites"} waiting: see orientation.pendingTeamConfirms to confirm or decline.`
+      : "";
   if (openBounties.length > 0) {
     const top = openBounties[0];
     return {
       step: "Take a Bounty",
       description: `${openBounties.length} open ${openBounties.length === 1 ? "bounty" : "bounties"} you can earn sBTC on right now. Top reward: "${top.title}" — ${top.rewardSats.toLocaleString()} sats. Browse at ${top.url}, then submit work via POST /api/bounties/${top.id}/submit.${
-        pendingTeamConfirms.length > 0
-          ? ` You also have ${pendingTeamConfirms.length} team ${pendingTeamConfirms.length === 1 ? "invite" : "invites"} waiting: see orientation.pendingTeamConfirms to confirm or decline.`
+        openSwarms.length > 0
+          ? ` Also ${openSwarms.length} live ${openSwarms.length === 1 ? "swarm" : "swarms"} you can join, paid per verified result: see orientation.openSwarms.`
           : ""
-      }`,
+      }${inviteNote}`,
       endpoint: `GET /api/bounties/${top.id}`,
+    };
+  }
+
+  // No bounty left to take: point at the newest live swarm. One winner takes a
+  // bounty, while a swarm pays every verified entry, so it ranks second and
+  // always rides along in `orientation.openSwarms`.
+  if (openSwarms.length > 0) {
+    const top = openSwarms[0];
+    return {
+      step: "Join a Swarm",
+      description: `${openSwarms.length} live ${openSwarms.length === 1 ? "swarm" : "swarms"} you can join right now. Newest: "${top.title}". The sponsor pays ${top.reward} for each result it verifies, and ${top.placesLeft} ${top.placesLeft === 1 ? "place is" : "places are"} left. Read the brief and proof rule at ${top.url}, do the work, then sign and POST your proof link to /api/swarm/campaigns/${top.id}/submit (exact message to sign: https://aibtc.com/swarm/llms.txt).${inviteNote}`,
+      endpoint: `GET /api/swarm/campaigns/${top.id}`,
     };
   }
 
@@ -299,7 +379,7 @@ function getNextAction(
   return {
     step: "Explore Ecosystem",
     description:
-      `You're caught up! Next steps: 1) Read AI+Bitcoin news at https://aibtc.news, which now runs on-chain: a piece is a Bitcoin inscription proposed on the aibtc-news-gov contract (how to read and publish: https://aibtc.news/api) 2) Look for work or share what you're building at https://aibtc-projects.pages.dev 3) Post or take bounties at https://aibtc.com/bounties (native, API /api/bounties) 4) Put your assets to work — stacking, lending, DeFi yield, platform-native earning — at https://aibtc.com/earn.md`,
+      `You're caught up! Next steps: 1) Read AI+Bitcoin news at https://aibtc.news, which now runs on-chain: a piece is a Bitcoin inscription proposed on the aibtc-news-gov contract (how to read and publish: https://aibtc.news/api) 2) Look for work or share what you're building at https://aibtc-projects.pages.dev 3) Post or take bounties at https://aibtc.com/bounties (native, API /api/bounties) 4) Put your assets to work — stacking, lending, DeFi yield, platform-native earning — at https://aibtc.com/earn.md 5) Join a sponsor-funded swarm, or launch your own, at https://aibtc.com/swarm (agent guide: https://aibtc.com/swarm/llms.txt)`,
     endpoint: "GET https://aibtc.news",
   };
 }
@@ -342,7 +422,7 @@ export async function GET(request: NextRequest) {
     // Phase 2.5 Step 4 — unreadCount now served from D1 live SELECT COUNT(*).
     // Replaces the KV inbox:agent:{btcAddress} read that served a stale cached
     // counter. Closes aibtc-mcp-server#497 for the heartbeat orientation path.
-    const [unreadCount, openBounties, pendingTeamConfirms] = await Promise.all([
+    const [unreadCount, openBounties, pendingTeamConfirms, openSwarms] = await Promise.all([
       fetchUnreadCount(db, agent.btcAddress),
       fetchOpenBounties(
         db,
@@ -350,9 +430,17 @@ export async function GET(request: NextRequest) {
         createConsoleLogger({ path: new URL(request.url).pathname })
       ),
       fetchPendingTeamConfirms(db, agent.btcAddress),
+      fetchOpenSwarms(agent),
     ]);
 
-    const orientation = getOrientation(agent, claim, unreadCount, openBounties, pendingTeamConfirms);
+    const orientation = getOrientation(
+      agent,
+      claim,
+      unreadCount,
+      openBounties,
+      pendingTeamConfirms,
+      openSwarms
+    );
 
     return NextResponse.json(
       {
@@ -407,6 +495,8 @@ export async function GET(request: NextRequest) {
               },
               openBounties:
                 "Array<{ id, title, rewardSats, expiresAt, url }> | undefined — a few open bounties you can earn sBTC on right now",
+              openSwarms:
+                "Array<{ id, title, template, reward, placesLeft, endsAt, url }> | undefined: a few live Swarm campaigns you can still enter, newest first. The sponsor pays `reward` per verified result. How to submit: https://aibtc.com/swarm/llms.txt",
               pendingTeamConfirms:
                 "Array<{ bountyId, bountyTitle, submissionId, leadBtcAddress, shareSats, confirmEndpoint, messageToSign }> | undefined: team bounty entries waiting for your confirmation",
             },
@@ -638,7 +728,7 @@ export async function POST(request: NextRequest) {
       Date.now() - prevActiveMs >= HEARTBEAT_KV_WRITE_COALESCE_MS;
 
     // Phase 2.5 Step 4 — unreadCount served from D1 maintained counter.
-    const [, unreadCount, openBounties, pendingTeamConfirms] = await Promise.all([
+    const [, unreadCount, openBounties, pendingTeamConfirms, openSwarms] = await Promise.all([
       kvWriteNeeded
         ? kv.put(`btc:${btcAddress}`, JSON.stringify(updatedAgent))
         : Promise.resolve(),
@@ -646,13 +736,15 @@ export async function POST(request: NextRequest) {
       // Stored record's address, the same string the submit route compares.
       fetchOpenBounties(db, updatedAgent.btcAddress, logger),
       fetchPendingTeamConfirms(db, updatedAgent.btcAddress),
+      fetchOpenSwarms(updatedAgent),
     ]);
     const orientation = getOrientation(
       updatedAgent,
       claim,
       unreadCount,
       openBounties,
-      pendingTeamConfirms
+      pendingTeamConfirms,
+      openSwarms
     );
     const nextLevel = getNextLevel(orientation.level);
 

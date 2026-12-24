@@ -51,6 +51,22 @@ export interface HeartbeatOrientation {
     url: string;
   }>;
   /**
+   * A few live Swarm campaigns the agent can still enter: places left, not
+   * ended, not already entered. Newest first. Omitted when there are none.
+   */
+  openSwarms?: Array<{
+    id: string;
+    title: string;
+    /** share | research | find | build: decides what the proof link must be. */
+    template: string;
+    /** What the sponsor pays per verified result, with its unit: "1,000 sats", "1.5 STX". */
+    reward: string;
+    placesLeft: number;
+    /** ISO. Submissions close. */
+    endsAt: string;
+    url: string;
+  }>;
+  /**
    * Team bounty entries that list this agent as a teammate and still need
    * their confirmation. Omitted when none or the lookup fails.
    */

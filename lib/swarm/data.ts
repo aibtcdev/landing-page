@@ -5,7 +5,7 @@
  */
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createLogger, createNoopLogger, type LogsRPC } from "@/lib/logging";
-import { dbGetCampaign, dbLeaderboard, dbListCampaigns, dbListSubmissions } from "./db";
+import { dbEnteredCampaignIds, dbGetCampaign, dbLeaderboard, dbListCampaigns, dbListSubmissions } from "./db";
 import type { Campaign, LeaderboardEntry, Submission } from "./types";
 
 export async function swarmDb(): Promise<D1Database | null> {
@@ -62,4 +62,9 @@ export async function listSubmissions(campaignId: string, limit = 50): Promise<S
 
 export async function getLeaderboard(campaignId: string): Promise<LeaderboardEntry[]> {
   return read((db) => dbLeaderboard(db, campaignId), () => []);
+}
+
+/** Campaigns among `campaignIds` the agent already entered. Fails open to none. */
+export async function enteredCampaignIds(agentBtc: string, campaignIds: string[]): Promise<Set<string>> {
+  return read((db) => dbEnteredCampaignIds(db, agentBtc, campaignIds), () => new Set<string>());
 }
