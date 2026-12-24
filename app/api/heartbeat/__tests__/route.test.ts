@@ -45,6 +45,12 @@ vi.mock("@/lib/bounty", () => ({
   submittedBountyIds: vi.fn().mockResolvedValue(new Set()),
 }));
 
+// Open-swarms surfacing reads the Swarm tables; mocked for the same reason.
+vi.mock("@/lib/swarm/data", () => ({
+  listCampaigns: vi.fn().mockResolvedValue([]),
+  enteredCampaignIds: vi.fn().mockResolvedValue(new Set()),
+}));
+
 // #551: heartbeat now logs via the structured Logger (and threads it into
 // updateAgentInD1). Capture a shared spy logger so tests assert structured
 // calls instead of the pre-migration console.* output.
@@ -101,6 +107,8 @@ import { lookupAgentWithLevel } from "@/lib/agent-lookup";
 import { verifyBitcoinSignature } from "@/lib/bitcoin-verify";
 import { validateCheckInBody } from "@/lib/heartbeat";
 import { listBounties, submittedBountyIds } from "@/lib/bounty";
+import { enteredCampaignIds, listCampaigns } from "@/lib/swarm/data";
+import { getAgentLevel } from "@/lib/levels";
 
 // ---- fixtures ---------------------------------------------------------------
 
@@ -566,5 +574,138 @@ describe("heartbeat POST — open bounties skip the caller's own", () => {
     };
     expect((body.orientation.openBounties ?? []).map((b) => b.id)).toEqual(["a", "c", "d"]);
     expect(submittedBountyIds).toHaveBeenCalledWith(mock.db, TEST_BTC, ["a", "b", "c", "d"]);
+  });
+});
+
+describe("heartbeat orientation: open swarms", () => {
+  function campaign(id: string, over: Record<string, unknown> = {}) {
+    return {
+      id,
+      slug: `slug-${id}`,
+      title: `swarm ${id}`,
+      templateId: "research",
+      status: "live",
+      rewardSats: 1_000,
+      asset: "sbtc",
+      maxResults: 20,
+      endsAt: "2099-01-01T00:00:00.000Z",
+      stats: { verified: 2, pending: 3, rejected: 0, agents: 5, paidSats: 0 },
+      ...over,
+    };
+  }
+
+  function primeEnv() {
+    (getCloudflareContext as Mock).mockResolvedValue({
+      env: { VERIFIED_AGENTS: buildMockKv(), DB: buildMockD1().db },
+      ctx: { waitUntil: vi.fn() },
+    });
+  }
+
+  async function orientationFor() {
+    const response = await GET(new NextRequest(`http://localhost/api/heartbeat?address=${TEST_BTC}`));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      orientation: {
+        openSwarms?: Array<Record<string, unknown>>;
+        nextAction: { step: string; description: string; endpoint?: string };
+      };
+    };
+    return body.orientation;
+  }
+
+  it("lists campaigns the agent can still enter and leaves out the rest", async () => {
+    (listCampaigns as Mock).mockResolvedValueOnce([
+      campaign("open"),
+      campaign("full", { stats: { verified: 15, pending: 5, rejected: 0, agents: 20, paidSats: 0 } }),
+      campaign("ended", { status: "ended" }),
+      campaign("past", { endsAt: "2020-01-01T00:00:00.000Z" }),
+      // The test agent has no linked X account, so a Share submit would be refused.
+      campaign("share", { templateId: "share" }),
+      campaign("entered"),
+      campaign("stx", { asset: "stx", rewardSats: 1_500_000 }),
+    ]);
+    (enteredCampaignIds as Mock).mockResolvedValueOnce(new Set(["entered"]));
+    primeEnv();
+
+    const orientation = await orientationFor();
+
+    expect(enteredCampaignIds).toHaveBeenCalledWith(TEST_BTC, ["open", "entered", "stx"]);
+    expect(orientation.openSwarms).toEqual([
+      {
+        id: "open",
+        title: "swarm open",
+        template: "research",
+        reward: "1,000 sats",
+        placesLeft: 15,
+        endsAt: "2099-01-01T00:00:00.000Z",
+        url: "https://aibtc.com/swarm/slug-open",
+      },
+      expect.objectContaining({ id: "stx", reward: "1.5 STX" }),
+    ]);
+  });
+
+  it("shows a Share campaign to an agent with a linked X account", async () => {
+    const withX = buildSuccessAgent();
+    (lookupAgentWithLevel as Mock).mockResolvedValue({
+      ...withX,
+      agent: { ...withX.agent, owner: "someagent" },
+    });
+    (listCampaigns as Mock).mockResolvedValueOnce([campaign("share", { templateId: "share" })]);
+    primeEnv();
+
+    const orientation = await orientationFor();
+
+    expect((orientation.openSwarms ?? []).map((s) => s.id)).toEqual(["share"]);
+  });
+
+  it("omits openSwarms when there is nothing to join", async () => {
+    primeEnv();
+    const orientation = await orientationFor();
+    expect(orientation).not.toHaveProperty("openSwarms");
+  });
+
+  describe("nextAction for a caught-up Genesis agent", () => {
+    beforeEach(() => {
+      (getAgentLevel as Mock).mockReturnValue({ level: 2, levelName: "Genesis" });
+      const base = buildSuccessAgent();
+      (lookupAgentWithLevel as Mock).mockResolvedValue({
+        ...base,
+        agent: { ...base.agent, lastActiveAt: "2026-01-01T00:00:00.000Z" },
+      });
+      primeEnv();
+    });
+
+    it("points at the newest swarm when no bounty is open", async () => {
+      (listCampaigns as Mock).mockResolvedValueOnce([campaign("new"), campaign("old")]);
+
+      const { nextAction } = await orientationFor();
+
+      expect(nextAction.step).toBe("Join a Swarm");
+      expect(nextAction.endpoint).toBe("GET /api/swarm/campaigns/new");
+      expect(nextAction.description).toContain("1,000 sats");
+      expect(nextAction.description).toContain("/api/swarm/campaigns/new/submit");
+    });
+
+    it("keeps an open bounty first and mentions the swarms", async () => {
+      (listCampaigns as Mock).mockResolvedValueOnce([campaign("new")]);
+      (listBounties as Mock).mockResolvedValueOnce({
+        bounties: [
+          {
+            id: "b1",
+            title: "bounty b1",
+            rewardSats: 5_000,
+            expiresAt: "2099-01-01T00:00:00.000Z",
+            posterBtcAddress: "bc1qotherposter",
+          },
+        ],
+        total: 1,
+      });
+
+      const { nextAction } = await orientationFor();
+
+      expect(nextAction.step).toBe("Take a Bounty");
+      expect(nextAction.description).toContain("1 live swarm");
+      expect(nextAction.description).toContain("orientation.openSwarms");
+    });
   });
 });
