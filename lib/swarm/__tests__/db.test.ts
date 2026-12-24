@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   dbCreateCampaign,
+  dbEnteredCampaignIds,
   dbGetCampaign,
   dbInsertSubmission,
   dbLeaderboard,
@@ -177,6 +178,19 @@ describe("submissions, review, and direct payouts", () => {
     expect(finalCampaign?.stats).toMatchObject({ verified: 2, paidSats: 2_000 });
     const board = await dbLeaderboard(db, campaign.id);
     expect(board.filter((b) => b.earnedSats === 1_000)).toHaveLength(2);
+  });
+});
+
+describe("dbEnteredCampaignIds", () => {
+  it("returns only the campaigns this agent has an entry in", async () => {
+    const a = (await dbCreateCampaign(db, baseInput, NOW)).campaign;
+    const b = (await dbCreateCampaign(db, { ...baseInput, title: "Second swarm" }, NOW)).campaign;
+    await submit(a.id);
+    const agentBtc = `bc1qagent${n}`;
+
+    expect(await dbEnteredCampaignIds(db, agentBtc, [a.id, b.id])).toEqual(new Set([a.id]));
+    expect(await dbEnteredCampaignIds(db, "bc1qnobody", [a.id, b.id])).toEqual(new Set());
+    expect(await dbEnteredCampaignIds(db, agentBtc, [])).toEqual(new Set());
   });
 });
 
