@@ -69,4 +69,17 @@ describe("proof links", () => {
   it("normalises so the same post cannot be filed twice", () => {
     expect(normaliseProofUrl("https://twitter.com/ExAmplebot/status/123456/?s=20#x")).toBe(normaliseProofUrl("https://x.com/examplebot/status/123456"));
   });
+  it("keeps the same gist or pull request from being filed twice under a different case", () => {
+    expect(normaliseProofUrl("https://gist.github.com/Alice/AbC123")).toBe(normaliseProofUrl("https://gist.github.com/alice/abc123/"));
+    expect(normaliseProofUrl("https://www.github.com/Org/Repo/pull/7?diff=split#files")).toBe(normaliseProofUrl("https://github.com/org/repo/pull/7"));
+  });
+  it("does not merge different items on a case-sensitive link or that differ in the query", () => {
+    // find campaigns accept any https link; the query or the case is often what names the item
+    expect(normaliseProofUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).not.toBe(normaliseProofUrl("https://www.youtube.com/watch?v=jNQXAC9IVRw"));
+    expect(normaliseProofUrl("https://example.com/item/AbC")).not.toBe(normaliseProofUrl("https://example.com/item/abc"));
+  });
+  it("still treats tracking parameters, parameter order and fragments as the same link", () => {
+    expect(normaliseProofUrl("https://example.com/watch?v=1&utm_source=x&fbclid=zz#t=3")).toBe(normaliseProofUrl("https://www.example.com/watch?v=1"));
+    expect(normaliseProofUrl("https://example.com/p?b=2&a=1")).toBe(normaliseProofUrl("https://example.com/p?a=1&b=2"));
+  });
 });
