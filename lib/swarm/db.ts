@@ -380,18 +380,29 @@ export interface NewSubmission {
   proofKey: string;
   signature: string;
   signedAt: string;
+  /** Owner of the gist the proof points at (`gistOwner()`), when it is one. */
+  gistOwner?: string | null;
+}
+
+/** Matches the proof_key of every gist under one GitHub account. The owner is [a-z0-9-], so it holds no LIKE wildcard. */
+function gistOwnerPattern(owner: string | null | undefined): string | null {
+  return owner ? `https://gist.github.com/${owner}/%` : null;
 }
 
 /**
- * Inserts a pending submission, atomically enforcing live/unexpired + max_results capacity.
- * Returns "duplicate-agent", "duplicate-proof", or "full".
+ * Inserts a pending submission, atomically enforcing live/unexpired + max_results capacity,
+ * and that no other agent in the campaign has filed a gist from the same GitHub account.
+ * Returns "duplicate-agent", "duplicate-proof", "shared-account", or "full".
  */
 export async function dbInsertSubmission(
   db: D1Database,
   s: NewSubmission,
   options: { checkCapacity?: boolean; now?: Date } = {}
-): Promise<{ ok: true; submission: Submission } | { ok: false; reason: "duplicate-agent" | "duplicate-proof" | "full" }> {
+): Promise<
+  { ok: true; submission: Submission } | { ok: false; reason: "duplicate-agent" | "duplicate-proof" | "shared-account" | "full" }
+> {
   const id = `sws_${randomString(10)}`;
+  const ownerPattern = gistOwnerPattern(s.gistOwner);
   const checkCapacity = options.checkCapacity ?? true;
   const nowIso = (options.now ?? new Date()).toISOString();
   try {
@@ -404,11 +415,23 @@ export async function dbInsertSubmission(
              SELECT 1 FROM campaigns c
              WHERE c.id = ?2 AND c.status = 'live' AND (c.ends_at IS NULL OR c.ends_at > ?10)
                AND (SELECT COUNT(*) FROM submissions sub WHERE sub.campaign_id = c.id AND sub.status IN ('verified','pending')) < c.max_results
-           )`
+           )
+           AND (?11 IS NULL OR NOT EXISTS (
+             SELECT 1 FROM submissions o WHERE o.campaign_id = ?2 AND o.agent_btc != ?4 AND o.proof_key LIKE ?11
+           ))`
         )
-        .bind(id, s.campaignId, s.agentName, s.agentBtc, s.agentStx, s.proofUrl, s.proofKey, s.signature, s.signedAt, nowIso)
+        .bind(id, s.campaignId, s.agentName, s.agentBtc, s.agentStx, s.proofUrl, s.proofKey, s.signature, s.signedAt, nowIso, ownerPattern)
         .run();
-      if ((res.meta?.changes ?? 0) === 0) return { ok: false, reason: "full" };
+      if ((res.meta?.changes ?? 0) === 0) {
+        if (ownerPattern) {
+          const other = await db
+            .prepare(`SELECT 1 AS found FROM submissions WHERE campaign_id = ?1 AND agent_btc != ?2 AND proof_key LIKE ?3 LIMIT 1`)
+            .bind(s.campaignId, s.agentBtc, ownerPattern)
+            .first<{ found: number }>();
+          if (other) return { ok: false, reason: "shared-account" };
+        }
+        return { ok: false, reason: "full" };
+      }
     } else {
       await db
         .prepare(

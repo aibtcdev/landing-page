@@ -96,6 +96,22 @@ export function checkProofUrl(templateId: TemplateId, proofUrl: string, xHandle:
   }
 }
 
+/**
+ * GitHub account that owns a gist link, lowercased; null for any other link
+ * or an ownerless gist. Used to refuse one account filing for several agents.
+ */
+export function gistOwner(proofUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(proofUrl);
+  } catch {
+    return null;
+  }
+  if (url.hostname !== "gist.github.com") return null;
+  const m = url.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/[^/]+/);
+  return m ? m[1].toLowerCase() : null;
+}
+
 /** Normalised form used to spot the same proof submitted twice. */
 export function normaliseProofUrl(proofUrl: string): string {
   const url = new URL(proofUrl);
