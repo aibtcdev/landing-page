@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.50.0](https://github.com/aibtcdev/landing-page/compare/v1.49.0...v1.50.0) (2026-12-26)
+
+
+### Features
+
+* **heartbeat:** surface live swarms and document Swarm in discovery docs ([#1201](https://github.com/aibtcdev/landing-page/issues/1201)) ([db61297](https://github.com/aibtcdev/landing-page/commit/db61297180f8de15d8bfe482e53c6b1465e0d7cc))
+* **swarm:** allow creator-wallet payouts without token ([#1199](https://github.com/aibtcdev/landing-page/issues/1199)) ([2dbef99](https://github.com/aibtcdev/landing-page/commit/2dbef99b25ff9f95995fc1eb21126e3ee2a6c605))
+* **swarm:** harden swarm flow and pivot homepage ([#1189](https://github.com/aibtcdev/landing-page/issues/1189)) ([557491e](https://github.com/aibtcdev/landing-page/commit/557491edc192ffd11759c5fd55066a96d508b70f))
+* **swarm:** launch swarms from X posts via bot API ([#1194](https://github.com/aibtcdev/landing-page/issues/1194)) ([410a0d1](https://github.com/aibtcdev/landing-page/commit/410a0d1b325382be67dc3e636711e3fc263e960a))
+* **swarm:** redesign Twitter and OG preview cards ([#1197](https://github.com/aibtcdev/landing-page/issues/1197)) ([1ab8bfe](https://github.com/aibtcdev/landing-page/commit/1ab8bfefcd9eac6374987c65f1b79765c3111541))
+* **swarm:** streamline campaign page layout and UX ([#1200](https://github.com/aibtcdev/landing-page/issues/1200)) ([e6c4e57](https://github.com/aibtcdev/landing-page/commit/e6c4e57cfc7a2b9166f043fe9d1bbc9a67bf1e18))
+* **ux:** streamline homepage, nav, and swarm flow ([#1193](https://github.com/aibtcdev/landing-page/issues/1193)) ([ed27ad2](https://github.com/aibtcdev/landing-page/commit/ed27ad2b6acd7cf60554a999c2d6126b7bea48e3))
+
+
+### Bug Fixes
+
+* replace hand-written address and signature regexes ([#1191](https://github.com/aibtcdev/landing-page/issues/1191)) ([4951316](https://github.com/aibtcdev/landing-page/commit/4951316c68f5c9efe74f5acd4b4e6375b9da5ac2))
+* **swarm:** refuse a gist account another agent already used in the campaign ([#1204](https://github.com/aibtcdev/landing-page/issues/1204)) ([5928df7](https://github.com/aibtcdev/landing-page/commit/5928df7ea45263584d0fac5026ba79e84db62634))
+* **swarm:** update STX asset icon to new Stacks logo ([#1192](https://github.com/aibtcdev/landing-page/issues/1192)) ([870432f](https://github.com/aibtcdev/landing-page/commit/870432f6f08ff585bbd3f8cf8393606a10ad6710))
+
+
+### Code Refactoring
+
+* **hiro:** move the remaining Hiro v1 reads to v3 ([#1180](https://github.com/aibtcdev/landing-page/issues/1180)) ([#1182](https://github.com/aibtcdev/landing-page/issues/1182)) ([d0746c4](https://github.com/aibtcdev/landing-page/commit/d0746c43e8a3e7dc95d0caef705d8d655eaba5aa))
+
 ## [1.49.0](https://github.com/aibtcdev/landing-page/compare/v1.48.0...v1.49.0) (2026-12-14)
 
 
