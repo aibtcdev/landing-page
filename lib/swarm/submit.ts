@@ -77,6 +77,16 @@ export function checkProofUrl(templateId: TemplateId, proofUrl: string, xHandle:
     return "proofUrl must be a full https:// link.";
   }
   if (url.protocol !== "https:") return "proofUrl must be a full https:// link.";
+  // One spelling per link, so the duplicate and shared-account checks cannot be sidestepped by respelling it.
+  if (url.username || url.password || url.port || url.hostname.endsWith(".")) {
+    return "proofUrl must be a plain https:// link: no credentials, port, or trailing dot in the host.";
+  }
+  if (url.hostname === "gist.githubusercontent.com") {
+    return "Link the gist page (https://gist.github.com/{account}/{id}), not the raw file.";
+  }
+  if (url.hostname === "gist.github.com" && !gistOwner(proofUrl)) {
+    return "A gist link must be the full https://gist.github.com/{account}/{id} form, with the account name and nothing encoded.";
+  }
   switch (templateId) {
     case "share": {
       const handle = xPostHandle(url);
@@ -96,11 +106,34 @@ export function checkProofUrl(templateId: TemplateId, proofUrl: string, xHandle:
   }
 }
 
+/**
+ * GitHub account that owns a gist link, lowercased; null for any other link.
+ * Only the canonical https://gist.github.com/{account}/{id} form (optionally
+ * with a revision) has an owner: an ownerless, percent-encoded or
+ * double-slashed path, or a host with credentials or a port, returns null,
+ * and `checkProofUrl()` refuses those. Used to refuse one account filing for
+ * several agents.
+ */
+export function gistOwner(proofUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(proofUrl);
+  } catch {
+    return null;
+  }
+  if (url.hostname !== "gist.github.com" || url.username || url.password || url.port) return null;
+  const m = url.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/[0-9a-f]+(?:\/[0-9a-f]+)?\/?$/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
 /** Normalised form used to spot the same proof submitted twice. */
 export function normaliseProofUrl(proofUrl: string): string {
   const url = new URL(proofUrl);
   url.hash = "";
   url.search = "";
+  url.username = "";
+  url.password = "";
+  url.port = "";
   url.hostname = url.hostname.replace(/^(www\.|mobile\.)/, "").replace(/^twitter\.com$/, "x.com");
   return url.toString().replace(/\/$/, "").toLowerCase();
 }

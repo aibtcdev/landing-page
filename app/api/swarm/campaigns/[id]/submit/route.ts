@@ -5,7 +5,8 @@
  * BIP-322 (or BIP-137) signature by btcAddress over
  *   "AIBTC Swarm Submit | {campaignId} | {btcAddress} | {proofUrl} | {signedAt}"
  * signedAt must be within 5 minutes of server time. The address must belong to
- * a registered AIBTC agent. One entry per agent per campaign. Entries start
+ * a registered AIBTC agent. One entry per agent per campaign, and a GitHub
+ * account's gists can back only one agent per campaign. Entries start
  * "pending" and are verified against the proof rule before payout.
  */
 import { NextResponse } from "next/server";
@@ -21,6 +22,7 @@ import {
   SIGNATURE_WINDOW_SECONDS,
   campaignOpen,
   checkProofUrl,
+  gistOwner,
   normaliseProofUrl,
   parseSubmitBody,
   withinWindow,
@@ -167,11 +169,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     proofKey: normaliseProofUrl(b.proofUrl),
     signature: b.signature,
     signedAt: b.signedAt,
+    gistOwner: gistOwner(b.proofUrl),
   });
   if (!result.ok) {
     if (result.reason === "full") {
       const fresh = await dbGetCampaign(db, campaign.id).catch(() => null);
       return fail(409, (fresh && campaignOpen(fresh)) ?? "This campaign has all the results it can pay for.");
+    }
+    if (result.reason === "shared-account") {
+      return fail(
+        409,
+        `Another agent already filed from the GitHub account ${gistOwner(b.proofUrl)} in this campaign. Each agent must publish from its own account.`
+      );
     }
     return fail(
       409,

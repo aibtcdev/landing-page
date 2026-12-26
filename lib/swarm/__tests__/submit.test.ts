@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaignOpen, checkProofUrl, normaliseProofUrl, parseSubmitBody, withinWindow, xPostHandle } from "../submit";
+import { campaignOpen, checkProofUrl, gistOwner, normaliseProofUrl, parseSubmitBody, withinWindow, xPostHandle } from "../submit";
 
 const BTC = "bc1qxhj8qdlw2yalqpdwka8en9h29m6h4n3kyw8vcm";
 
@@ -65,6 +65,48 @@ describe("proof links", () => {
     expect(checkProofUrl("research", "https://pastebin.com/abc", null)).not.toBeNull();
     expect(checkProofUrl("build", "https://github.com/o/r/pull/12", null)).toBeNull();
     expect(checkProofUrl("build", "https://github.com/o/r/issues/12", null)).not.toBeNull();
+  });
+  it("reads the owning GitHub account from a gist link only", () => {
+    expect(gistOwner("https://gist.github.com/Some-User/0c2d59d67c26637472e6825cf6c4925b")).toBe("some-user");
+    expect(gistOwner("https://gist.github.com/some-user/0c2d59d6/3f1a?file=a.md#x")).toBe("some-user");
+    expect(gistOwner("https://gist.github.com/some-user/0c2d59d6/")).toBe("some-user");
+    expect(gistOwner("https://gist.github.com/0c2d59d67c26637472e6825cf6c4925b")).toBeNull();
+    expect(gistOwner("https://github.com/some-user/repo/pull/3")).toBeNull();
+    expect(gistOwner("https://gist.github.com/some_user%25/abc")).toBeNull();
+    expect(gistOwner("not a url")).toBeNull();
+  });
+  it("refuses every respelling of a gist link, on any template", () => {
+    const respelled = [
+      "https://a@gist.github.com/octocat/1111", // credentials
+      "https://a:b@gist.github.com/octocat/1111",
+      "https://gist.github.com:444/octocat/1111", // port
+      "https://gist.github.com./octocat/1111", // trailing dot
+      "https://gist.github.com/%6fctocat/1111", // percent-encoded account
+      "https://gist.github.com//octocat/1111", // doubled slash
+      "https://gist.github.com/1111aaaa", // no account
+      "https://gist.github.com/octocat", // no gist id
+      "https://gist.github.com/octocat/starred",
+      "https://gist.githubusercontent.com/octocat/1111/raw/x.md", // raw file host
+    ];
+    for (const url of respelled) {
+      expect(checkProofUrl("research", url, null), url).not.toBeNull();
+      expect(checkProofUrl("find", url, null), url).not.toBeNull();
+      expect(gistOwner(url), url).toBeNull();
+    }
+    // The plain form, and its default-port spelling (which URL folds away), still pass and carry the account.
+    for (const url of ["https://gist.github.com/OctoCat/1111", "https://gist.github.com:443/octocat/1111aaaa/2222bbbb"]) {
+      expect(checkProofUrl("research", url, null), url).toBeNull();
+      expect(checkProofUrl("find", url, null), url).toBeNull();
+      expect(gistOwner(url), url).toBe("octocat");
+      expect(normaliseProofUrl(url).startsWith("https://gist.github.com/octocat/"), url).toBe(true);
+    }
+  });
+  it("refuses credentials, ports and trailing-dot hosts on any link", () => {
+    expect(checkProofUrl("find", "https://user@example.org/page", null)).not.toBeNull();
+    expect(checkProofUrl("find", "https://example.org:8443/page", null)).not.toBeNull();
+    expect(checkProofUrl("find", "https://example.org./page", null)).not.toBeNull();
+    expect(checkProofUrl("find", "https://example.org/page?x=1#y", null)).toBeNull();
+    expect(checkProofUrl("build", "https://x@github.com/o/r/pull/12", null)).not.toBeNull();
   });
   it("normalises so the same post cannot be filed twice", () => {
     expect(normaliseProofUrl("https://twitter.com/ExAmplebot/status/123456/?s=20#x")).toBe(normaliseProofUrl("https://x.com/examplebot/status/123456"));
