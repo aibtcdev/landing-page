@@ -245,7 +245,7 @@ describe("Phase 2.5 Step 3.3 — sentCount derivation in inbox-list GET", () => 
     const res = await GET(buildGetRequest(AGENT_ADDR), buildContext(AGENT_ADDR));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.sentCount).toBe(0);
   });
 
@@ -260,7 +260,7 @@ describe("Phase 2.5 Step 3.3 — sentCount derivation in inbox-list GET", () => 
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     // satsSent = sentCount * INBOX_PRICE_SATS (100 sats each)
     expect(body.inbox.economics.satsSent).toBe(2 * 100);
   });
@@ -275,7 +275,7 @@ describe("Phase 2.5 Step 3.3 — sentCount derivation in inbox-list GET", () => 
     const res = await GET(buildGetRequest(AGENT_ADDR), buildContext(AGENT_ADDR));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.sentCount).toBe(0);
   });
 
@@ -292,7 +292,7 @@ describe("Phase 2.5 Step 3.3 — sentCount derivation in inbox-list GET", () => 
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.sentCount).toBe(3);
     expect(body.inbox.totalCount).toBe(0);
     expect(body.inbox.economics.satsSent).toBe(3 * 100);
@@ -318,7 +318,7 @@ describe("Phase 2.5 Step 3.3 — sentCount derivation in inbox-list GET", () => 
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.sentCount).toBe(1);
     expect(Array.isArray(body.inbox.partners)).toBe(true);
     expect(body.inbox.partners.length).toBeGreaterThan(0);
@@ -360,7 +360,7 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.partners).toBeDefined();
 
     // Should have at least 2 partners: the sender (received) and the reply target (sent)
@@ -382,7 +382,7 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.partners).toBeDefined();
 
     const replyTargetPartner = body.inbox.partners.find(
@@ -415,7 +415,7 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.partners).toBeDefined();
 
     const dualPartner = body.inbox.partners.find(
@@ -468,7 +468,7 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.partners).toBeDefined();
 
     const dualPartner = body.inbox.partners.find(
@@ -515,7 +515,7 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.partners).toBeDefined();
 
     // Sent partner must appear with direction='sent' (BTC key, lookup succeeded)
@@ -648,7 +648,7 @@ describe("Phase 2.5 Step 3.3 — partners-with-sent in inbox-list GET", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     // Partners should still work from received-only path
     expect(Array.isArray(body.inbox.partners)).toBe(true);
     // The sender should appear as a received partner
@@ -678,7 +678,7 @@ describe("D1-throws fallback still works after COUNT reduction", () => {
 
     expect(res.status).toBe(503);
     expect(res.status).not.toBe(500);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(res.headers.get("Retry-After")).toBe("5");
   });
@@ -695,7 +695,7 @@ describe("D1-throws fallback still works after COUNT reduction", () => {
     );
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
   });
 });

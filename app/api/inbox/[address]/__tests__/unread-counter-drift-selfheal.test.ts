@@ -154,7 +154,7 @@ describe("Issue #995 — unreadCount drift self-heal", () => {
 
     expect(res.status).toBe(200);
     expect(recomputeAgentStats).toHaveBeenCalledWith(expect.anything(), TEST_ADDR);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.unreadCount).toBe(0);
     // status=unread → totalCount tracks the unread predicate
     expect(body.inbox.totalCount).toBe(0);
@@ -178,7 +178,7 @@ describe("Issue #995 — unreadCount drift self-heal", () => {
 
     expect(res.status).toBe(200);
     expect(recomputeAgentStats).not.toHaveBeenCalled();
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.inbox.unreadCount).toBe(2);
   });
 
