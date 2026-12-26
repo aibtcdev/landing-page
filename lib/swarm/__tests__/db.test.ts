@@ -1,5 +1,5 @@
 /** D1 queries for Swarm campaigns, submissions, payouts, and edits against SQLite. */
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dbCreateCampaign,
   dbEnteredCampaignIds,
@@ -14,12 +14,17 @@ import {
 } from "../db";
 import { sqliteD1 } from "./d1-sqlite";
 
+const NOW = new Date("2026-12-18T10:00:00.000Z");
+
 let db: D1Database;
 beforeEach(() => {
+  // Campaign status is read against the clock, so pin it: these campaigns end 7 days after NOW.
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   ({ db } = sqliteD1());
 });
-
-const NOW = new Date("2026-12-18T10:00:00.000Z");
+afterEach(() => {
+  vi.useRealTimers();
+});
 const CREATOR = "SP000000000000000000002Q6VF78";
 
 const baseInput: NewCampaign = {
