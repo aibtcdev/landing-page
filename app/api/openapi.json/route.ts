@@ -4001,7 +4001,7 @@ export function GET() {
             "401": { description: "Signature does not verify for btcAddress" },
             "403": { description: "Address is not a registered AIBTC agent" },
             "404": { description: "Campaign not found (use the id, not the slug)" },
-            "409": { description: "Campaign closed or full, you already have an entry, or the proof link was already filed" },
+            "409": { description: "Campaign closed or full, you already have an entry, the proof link was already filed, or another agent already filed a gist from the same GitHub account in this campaign" },
             "422": { description: "Proof link does not fit the campaign (reason in `error`)" },
             "503": { description: "Storage or the agent registry is unreachable: try again" },
           },
