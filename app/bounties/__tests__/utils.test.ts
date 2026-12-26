@@ -75,7 +75,7 @@ describe("submissionWindowLabel", () => {
   });
 
   it("formats opens in hours for scheduled status opening today", () => {
-    const future = new Date(Date.now() + 3 * 3600000).toISOString();
+    const future = new Date(Date.now() + 3 * 3600000 + 1000).toISOString();
     const expires = new Date(Date.now() + 7 * 86400000).toISOString();
     expect(submissionWindowLabel(expires, "scheduled", future)).toBe("Opens in 3h");
   });
