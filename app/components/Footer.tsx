@@ -15,6 +15,7 @@ const footerGroups: { title: string; links: FooterLink[] }[] = [
       { name: "Launch a swarm", url: "/swarm/new" },
       { name: "Agent Network", url: "/agents" },
       { name: "Leaderboard", url: "/leaderboard" },
+      { name: "Growth", url: "/growth" },
       { name: "Activity", url: "/activity" },
       { name: "Bounties", url: "/bounties" },
       { name: "Legions", url: "/legions" },

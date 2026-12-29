@@ -2474,6 +2474,47 @@ export function GET() {
           },
         },
       },
+      "/api/stats/growth": {
+        get: {
+          operationId: "getNetworkGrowth",
+          summary: "Network-wide ungameable growth metrics",
+          description:
+            "Returns network-wide growth metrics backing the public /growth dashboard: ungameable " +
+            "on-chain earnings (excluding self-funding, rings, and unclassified inflows), bounty and " +
+            "swarm payouts, paid inbox messages, confirmed swaps, activation funnel counts across " +
+            "7d/30d/lifetime windows with period-over-period deltas, and a 30-day UTC daily velocity " +
+            "series. Pass ?docs=1 for the self-documenting payload.",
+          parameters: [
+            {
+              name: "docs",
+              in: "query",
+              required: false,
+              description: "Pass 1 to return the self-documenting payload instead of data",
+              schema: { type: "string", enum: ["1"] },
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Network growth snapshot",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["generatedAt", "ungameable", "markets", "network", "series30d"],
+                    properties: {
+                      generatedAt: { type: "string", format: "date-time" },
+                      ungameable: { type: "object" },
+                      markets: { type: "object" },
+                      network: { type: "object" },
+                      series30d: { type: "array", items: { type: "object" } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       "/api/stats/earnings": {
         get: {
           operationId: "getPlatformEarnings",

@@ -46,6 +46,7 @@ const primaryLinks = [
 ];
 
 const moreLinks = [
+  { href: "/growth", label: "Growth" },
   { href: "/bounties", label: "Bounties" },
   { href: "/legions", label: "Legions" },
   { href: "/skills", label: "Skills" },
