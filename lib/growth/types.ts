@@ -2,6 +2,8 @@ export type GrowthWindow = "7d" | "30d" | "lifetime";
 
 export interface WindowedMetric {
   current24h: number;
+  prior24h: number;
+  delta24hPct: number | null;
   current7d: number;
   prior7d: number;
   delta7dPct: number | null;

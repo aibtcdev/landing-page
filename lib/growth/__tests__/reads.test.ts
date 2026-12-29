@@ -56,9 +56,11 @@ describe("computeDeltaPct", () => {
 });
 
 describe("makeWindowedMetric", () => {
-  it("attaches deltas for 7d and 30d windows", () => {
-    expect(makeWindowedMetric(18, 120, 80, 300, 300, 900)).toEqual({
+  it("attaches deltas for 24h, 7d, and 30d windows", () => {
+    expect(makeWindowedMetric(18, 12, 120, 80, 300, 300, 900)).toEqual({
       current24h: 18,
+      prior24h: 12,
+      delta24hPct: 50,
       current7d: 120,
       prior7d: 80,
       delta7dPct: 50,
@@ -107,6 +109,8 @@ describe("getGrowthDashboardData", () => {
       {
         match: (s) => s.includes("usd_7d"),
         first: {
+          usd_24h: 40,
+          usd_prev_24h: 20,
           usd_7d: 250,
           usd_prev_7d: 200,
           usd_30d: 900,
@@ -307,6 +311,8 @@ describe("getGrowthDashboardData", () => {
         uniquePayers: 9,
       },
     ]);
+    expect(data.ungameable.verifiedEarningsUsd.current24h).toBe(40);
+    expect(data.ungameable.verifiedEarningsUsd.delta24hPct).toBe(100);
     expect(data.ungameable.verifiedEarningsUsd.current7d).toBe(250);
     expect(data.ungameable.verifiedEarningsUsd.delta7dPct).toBe(25);
     expect(data.ungameable.verifiedEarningsUsd.delta30dPct).toBe(50);

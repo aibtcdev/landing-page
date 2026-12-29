@@ -200,9 +200,11 @@ function ActivityIcon({ kind }: { kind: "inbox" | "swap" | "bounty" | "swarm" | 
 function PulseChartCard({
   series,
   isPreview,
+  deltas,
 }: {
   series: DailyGrowthBucket[];
   isPreview: boolean;
+  deltas: Record<ChartMetric, { dod: number | null; wow: number | null }>;
 }) {
   const hasInbox = series.some((b) => b.paidMessages > 0);
   const hasEarnings = series.some((b) => b.earningsUsd > 0);
@@ -261,7 +263,7 @@ function PulseChartCard({
             <span className="text-[18px] font-semibold leading-none text-white tabular-nums">
               {activeVal !== null ? meta.unit(activeVal) : meta.unit(total)}
             </span>
-            {activeBucket && vsAvgPct !== null && (
+            {activeBucket && vsAvgPct !== null ? (
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
                   vsAvgPct >= 0
@@ -272,6 +274,19 @@ function PulseChartCard({
                 {vsAvgPct >= 0 ? "+" : ""}
                 {vsAvgPct}% vs avg
               </span>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                {deltas[metric].dod !== null && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-white/45">
+                    DoD <WowBadge delta={deltas[metric].dod} />
+                  </span>
+                )}
+                {deltas[metric].wow !== null && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-white/45">
+                    WoW <WowBadge delta={deltas[metric].wow} />
+                  </span>
+                )}
+              </div>
             )}
           </div>
           <p className="mt-0.5 text-[11px] text-white/45 tabular-nums">
@@ -430,6 +445,7 @@ interface PulseRow {
   sub: string;
   href: string;
   c24h: string;
+  dodDelta: number | null;
   c7d: string;
   wowDelta: number | null;
   rightCol: string;
@@ -475,6 +491,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       sub: `${formatInt(inbox.paidMessages.lifetime)} total · ${formatSats(inbox.paidSats.lifetime)}`,
       href: "/activity",
       c24h: inboxWindowMissing ? "—" : formatInt(inbox.paidMessages.current24h),
+      dodDelta: inboxWindowMissing ? null : inbox.paidMessages.delta24hPct,
       c7d: inboxWindowMissing ? "—" : formatInt(inbox.paidMessages.current7d),
       wowDelta: inboxWindowMissing ? null : inbox.paidMessages.delta7dPct,
       rightCol: inboxWindowMissing ? "—" : formatRatePerDay(inbox.paidMessages.current30d),
@@ -489,6 +506,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
         : `${formatInt(swaps.activeTraders7d)} active traders (7d)`,
       href: "/leaderboard",
       c24h: swapsWindowMissing ? "—" : formatInt(swaps.confirmedSwaps.current24h),
+      dodDelta: swapsWindowMissing ? null : swaps.confirmedSwaps.delta24hPct,
       c7d: swapsWindowMissing ? "—" : formatInt(swaps.confirmedSwaps.current7d),
       wowDelta: swapsWindowMissing ? null : swaps.confirmedSwaps.delta7dPct,
       rightCol: swapsWindowMissing ? "—" : formatRatePerDay(swaps.confirmedSwaps.current30d),
@@ -501,6 +519,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       sub: `${formatInt(bounties.openCount)} open · ${formatSats(bounties.openRewardSats)} pool`,
       href: "/bounties",
       c24h: formatInt(bounties.paidCount.current24h),
+      dodDelta: bounties.paidCount.delta24hPct,
       c7d: formatInt(bounties.paidCount.current7d),
       wowDelta: bounties.paidCount.delta7dPct,
       rightCol: formatRatePerDay(bounties.paidCount.current30d),
@@ -513,6 +532,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       sub: `${formatInt(swarms.liveCampaigns)} live · ${formatInt(pulse.liveSwarmsPending)} pending work`,
       href: "/swarm",
       c24h: formatInt(swarms.fundedCampaigns.current24h),
+      dodDelta: swarms.fundedCampaigns.delta24hPct,
       c7d: formatInt(swarms.fundedCampaigns.current7d),
       wowDelta: swarms.fundedCampaigns.delta7dPct,
       rightCol: formatRatePerDay(swarms.fundedCampaigns.current30d),
@@ -525,6 +545,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       sub: "Demand breadth across third parties",
       href: "/leaderboard",
       c24h: payers24hMissing ? "—" : formatInt(ungameable.uniquePayers.current24h),
+      dodDelta: payers24hMissing ? null : ungameable.uniquePayers.delta24hPct,
       c7d: formatInt(ungameable.uniquePayers.current7d),
       wowDelta: ungameable.uniquePayers.delta7dPct,
       rightCol: formatInt(ungameable.uniquePayers.current30d),
@@ -537,6 +558,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       sub: "Supply monetization (verified)",
       href: "/leaderboard",
       c24h: earners24hMissing ? "—" : formatInt(ungameable.earningAgents.current24h),
+      dodDelta: earners24hMissing ? null : ungameable.earningAgents.delta24hPct,
       c7d: formatInt(ungameable.earningAgents.current7d),
       wowDelta: ungameable.earningAgents.delta7dPct,
       rightCol: formatInt(ungameable.earningAgents.current30d),
@@ -686,16 +708,34 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
                 {formatInt(network.registeredAgents.current7d)}
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-1.5 text-[11px] text-emerald-300/90 tabular-nums">
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-300/90 tabular-nums">
               <span className="size-1.5 rounded-full bg-emerald-400" />
-              +{formatInt(network.registeredAgents.current24h)} in last 24h
+              <span>+{formatInt(network.registeredAgents.current24h)} (24h)</span>
+              <WowBadge delta={network.registeredAgents.delta24hPct} />
             </div>
           </div>
         </section>
 
         {/* Row 2: Primary Chart (8 cols) + Live Heartbeat Rail (4 cols) */}
         <section aria-label="30-day daily velocity chart" className="col-span-1 lg:col-span-8">
-          <PulseChartCard series={data.series30d} isPreview={isPreview} />
+          <PulseChartCard
+            series={data.series30d}
+            isPreview={isPreview}
+            deltas={{
+              newAgents: {
+                dod: network.registeredAgents.delta24hPct,
+                wow: network.registeredAgents.delta7dPct,
+              },
+              paidMessages: {
+                dod: inboxWindowMissing ? null : inbox.paidMessages.delta24hPct,
+                wow: inboxWindowMissing ? null : inbox.paidMessages.delta7dPct,
+              },
+              earningsUsd: {
+                dod: ungameable.verifiedEarningsUsd.delta24hPct,
+                wow: ungameable.verifiedEarningsUsd.delta7dPct,
+              },
+            }}
+          />
         </section>
 
         <section aria-label="Latest pulse feed" className="col-span-1 lg:col-span-4">
@@ -756,12 +796,12 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
           <div className="panel flex h-full flex-col overflow-hidden rounded-2xl">
             <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5 sm:px-5">
               <h2 className="text-[14px] font-medium text-white">Daily Economic Activity</h2>
-              <div className="hidden items-center gap-6 text-[10px] font-medium uppercase tracking-[0.08em] text-white/40 sm:flex">
-                <span className="w-12 text-right">24h</span>
+              <div className="hidden items-center gap-4 text-[10px] font-medium uppercase tracking-[0.08em] text-white/40 sm:flex">
+                <span className="w-28 text-right">24h (DoD)</span>
                 <span className="w-28 text-right">7d (WoW)</span>
-                <span className="w-14 text-right">Pace</span>
+                <span className="w-12 text-right">Pace</span>
               </div>
-              <span className="text-[11px] text-white/45 sm:hidden">WoW pace</span>
+              <span className="text-[11px] text-white/45 sm:hidden">DoD · WoW</span>
             </div>
 
             <div className="flex-1 divide-y divide-white/[0.06]">
@@ -791,26 +831,26 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
                   </div>
 
                   {/* Desktop aligned columns */}
-                  <div className="hidden shrink-0 items-center gap-6 text-[13px] tabular-nums sm:flex">
-                    <span className="w-12 text-right font-medium text-white">{row.c24h}</span>
+                  <div className="hidden shrink-0 items-center gap-4 text-[13px] tabular-nums sm:flex">
+                    <div className="flex w-28 items-center justify-end gap-1.5">
+                      <span className="font-medium text-white">{row.c24h}</span>
+                      <WowBadge delta={row.dodDelta} />
+                    </div>
                     <div className="flex w-28 items-center justify-end gap-1.5">
                       <span className="font-medium text-white">{row.c7d}</span>
                       <WowBadge delta={row.wowDelta} />
                     </div>
-                    <div className="w-14 text-right">
+                    <div className="w-12 text-right">
                       <span className="text-white/75">{row.rightCol}</span>
                     </div>
                   </div>
 
                   {/* Mobile 2-line clean strip */}
-                  <div className="flex items-center justify-between pl-11 text-[11px] tabular-nums sm:hidden">
-                    <div className="flex items-center gap-3 text-white/55">
-                      <span>
-                        24h <strong className="font-medium text-white">{row.c24h}</strong>
-                      </span>
-                      <span>
-                        {row.rightLabel} <strong className="font-medium text-white/80">{row.rightCol}</strong>
-                      </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pl-11 text-[11px] tabular-nums sm:hidden">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-white/50">24h</span>
+                      <strong className="text-[12px] font-semibold text-white">{row.c24h}</strong>
+                      <WowBadge delta={row.dodDelta} />
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="text-white/50">7d</span>
