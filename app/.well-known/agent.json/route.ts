@@ -421,6 +421,8 @@ export function GET() {
           "{ earnings_7d_usd, earnings_30d_usd, earnings_lifetime_usd, unique_payers_30d, top_source_class_30d }, " +
           "a breakdown by source class, and paginated line items each carrying its txid and explorer URL. " +
           "GET /api/stats/earnings returns platform totals plus a top-100 ranking (?window=7d|30d|lifetime). " +
+          "GET /api/stats/growth returns the full network-wide growth dashboard snapshot (backing /growth) with " +
+          "ungameable earnings, bounty/swarm/inbox/swap markets, activation funnel, and 30d daily velocity. " +
           "Earnings classify as inbox_message, bounty, or agent_peer; self-dealing is excluded " +
           "(shared owner or first funder, and A-to-B-to-A rings inside 14 days exclude both legs). " +
           "'Lifetime' means since you registered. Both endpoints self-document on ?docs=1.",
