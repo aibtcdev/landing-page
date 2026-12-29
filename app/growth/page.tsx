@@ -50,8 +50,8 @@ export default async function GrowthPage() {
       <Navbar />
       <AnimatedBackground />
 
-      <main id="main" className="relative min-h-screen">
-        <div className="relative mx-auto max-w-[1344px] px-4 pb-12 pt-20 sm:px-6 lg:px-8 lg:pb-16 lg:pt-24">
+      <main id="main" className="relative min-h-screen px-12 pb-16 pt-24 max-lg:px-8 max-md:px-4 max-md:pb-12 max-md:pt-20">
+        <div className="relative mx-auto max-w-[1280px]">
           {data ? (
             <GrowthDashboard data={data} />
           ) : (
