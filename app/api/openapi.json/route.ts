@@ -2500,10 +2500,21 @@ export function GET() {
                 "application/json": {
                   schema: {
                     type: "object",
-                    required: ["generatedAt", "ungameable", "markets", "network", "series30d"],
+                    required: [
+                      "generatedAt",
+                      "pulse",
+                      "ungameable",
+                      "topEarners",
+                      "markets",
+                      "network",
+                      "series30d",
+                    ],
                     properties: {
                       generatedAt: { type: "string", format: "date-time" },
+                      dataSource: { type: "string", enum: ["d1", "public-preview"] },
+                      pulse: { type: "object" },
                       ungameable: { type: "object" },
+                      topEarners: { type: "array", items: { type: "object" } },
                       markets: { type: "object" },
                       network: { type: "object" },
                       series30d: { type: "array", items: { type: "object" } },

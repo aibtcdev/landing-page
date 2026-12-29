@@ -14,10 +14,12 @@ function makeMockDb(
     first?: unknown;
     all?: unknown[];
     throwError?: boolean;
-  }[]
+  }[],
+  seenSql?: string[]
 ) {
   return {
     prepare: (sql: string) => {
+      seenSql?.push(sql);
       const execFirst = async () => {
         const h = handlers.find((x) => x.match(sql));
         if (h?.throwError) throw new Error("table missing");
@@ -105,6 +107,7 @@ describe("build30DaySeries", () => {
 
 describe("getGrowthDashboardData", () => {
   it("aggregates populated metrics across all sections", async () => {
+    const seenSql: string[] = [];
     const db = makeMockDb([
       {
         match: (s) => s.includes("usd_7d"),
@@ -284,23 +287,23 @@ describe("getGrowthDashboardData", () => {
       {
         match: (s) => s.includes("LEFT JOIN submissions"),
         all: [
-          {
-            slug: "live-swarm-1",
-            title: "Live Research Swarm",
-            reward_sats: 1000,
-            max_results: 20,
-            pending: 7,
-            verified: 3,
-          },
+          { slug: "live-swarm-1", title: "Live 1", reward_sats: 1000, max_results: 20, pending: 7, verified: 3 },
+          { slug: "live-swarm-2", title: "Live 2", reward_sats: 1000, max_results: 20, pending: 5, verified: 1 },
+          { slug: "live-swarm-3", title: "Live 3", reward_sats: 1000, max_results: 20, pending: 4, verified: 0 },
+          { slug: "live-swarm-4", title: "Live 4", reward_sats: 1000, max_results: 20, pending: 2, verified: 0 },
+          { slug: "live-swarm-5", title: "Live 5", reward_sats: 1000, max_results: 20, pending: 6, verified: 0 },
         ],
       },
-    ]);
+    ], seenSql);
 
     const data = await getGrowthDashboardData(db, FIXED_NOW);
     expect(data.generatedAt).toBe("2026-12-29T15:00:00.000Z");
     expect(data.dataSource).toBe("d1");
-    expect(data.pulse.liveSwarmsPending).toBe(7);
-    expect(data.pulse.liveSwarms).toHaveLength(1);
+    // Pending total sums ALL live swarms (including #5), while display list caps at 4
+    expect(data.pulse.liveSwarmsPending).toBe(24);
+    expect(data.pulse.liveSwarms).toHaveLength(4);
+    expect(seenSql.some((s) => s.includes("opens_at IS NULL OR opens_at <="))).toBe(true);
+    expect(seenSql.some((s) => s.includes("ends_at IS NULL OR ends_at >"))).toBe(true);
     expect(data.topEarners).toEqual([
       {
         stxAddress: "SP123",

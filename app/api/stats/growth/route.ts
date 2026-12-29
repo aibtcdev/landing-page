@@ -28,12 +28,18 @@ function selfDoc() {
           "Self-dealing (shared owner/first-funder), A-to-B-to-A rings inside 14 days, and " +
           "unclassified inflows are excluded and reported separately in excludedVolumeUsd.",
         windows:
-          "Each WindowedMetric reports current7d vs prior7d, current30d vs prior30d, percentage " +
-          "deltas (null when prior is 0), and lifetime totals.",
+          "Each WindowedMetric reports current24h vs prior24h (delta24hPct DoD), current7d vs prior7d " +
+          "(delta7dPct WoW), current30d vs prior30d (delta30dPct), and lifetime totals (deltas null when prior <= 0).",
         caching: `Cached per-colo in caches.default for ${GROWTH_CACHE_TTL_SECONDS}s with in-isolate single-flight dedup.`,
       },
       responseFormat: {
         generatedAt: "string (ISO-8601 UTC)",
+        dataSource: "'d1' | 'public-preview'",
+        pulse: {
+          liveSwarms: "Top 4 live non-expired Array<{ slug, title, rewardSats, maxResults, pending, verified }>",
+          liveSwarmsPending: "number (sum of pending submissions across ALL live non-expired swarms)",
+          recentEvents: "Up to 6 newest Array<{ kind, label, detail, timestamp, href? }>",
+        },
         ungameable: {
           verifiedEarningsUsd: "WindowedMetric",
           earningAgents: "WindowedMetric",
@@ -42,9 +48,10 @@ function selfDoc() {
           excludedVolumeUsd: "{ last30d: number, lifetime: number }",
           bySourceClass30d: "Array<{ sourceClass: string, totalUsd: number }>",
         },
+        topEarners: "Top 5 Array<{ stxAddress, btcAddress, displayName, bnsName, earningsUsd, uniquePayers }>",
         markets: {
-          bounties: "paidCount, paidSats, openCount, openRewardSats, submissions7d/30d/Lifetime",
-          swarms: "fundedCampaigns, fundedSats, verifiedPayouts, verifiedPayoutSats, liveCampaigns",
+          bounties: "paidCount, paidSats, openCount (excludes scheduled via opens_at), openRewardSats, submissions7d/30d/Lifetime",
+          swarms: "fundedCampaigns, fundedSats, verifiedPayouts, verifiedPayoutSats, liveCampaigns (excludes expired via ends_at)",
           inbox: "paidMessages, paidSats, uniqueSenders7d/30d, repliesLifetime",
           swaps: "confirmedSwaps, activeTraders7d/30d",
         },
@@ -53,8 +60,9 @@ function selfDoc() {
           genesisAgents: "WindowedMetric",
           onchainIdentities: "number",
           vouchedAgents: "number",
-          activeAgents7d: "number",
-          activeAgents30d: "number",
+          activeAgents24h: "number (DAU)",
+          activeAgents7d: "number (WAU)",
+          activeAgents30d: "number (MAU)",
           checkIns24h: "number",
           checkIns7d: "number",
         },

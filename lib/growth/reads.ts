@@ -431,8 +431,8 @@ export async function getGrowthDashboardData(
            COALESCE(SUM(CASE WHEN paid_at >= ?3 THEN reward_sats END), 0) AS sats_30d,
            COALESCE(SUM(CASE WHEN paid_at >= ?4 AND paid_at < ?3 THEN reward_sats END), 0) AS sats_prev_30d,
            COALESCE(SUM(CASE WHEN paid_at IS NOT NULL THEN reward_sats END), 0) AS sats_life,
-           COUNT(CASE WHEN cancelled_at IS NULL AND paid_at IS NULL AND accepted_at IS NULL AND expires_at > ?5 THEN 1 END) AS open_count,
-           COALESCE(SUM(CASE WHEN cancelled_at IS NULL AND paid_at IS NULL AND accepted_at IS NULL AND expires_at > ?5 THEN reward_sats END), 0) AS open_sats
+           COUNT(CASE WHEN cancelled_at IS NULL AND paid_at IS NULL AND accepted_at IS NULL AND expires_at > ?5 AND (opens_at IS NULL OR opens_at <= ?5) THEN 1 END) AS open_count,
+           COALESCE(SUM(CASE WHEN cancelled_at IS NULL AND paid_at IS NULL AND accepted_at IS NULL AND expires_at > ?5 AND (opens_at IS NULL OR opens_at <= ?5) THEN reward_sats END), 0) AS open_sats
          FROM bounties`
       )
       .bind(iso7, iso14, iso30, iso60, isoNow, iso1, iso2)
@@ -466,10 +466,10 @@ export async function getGrowthDashboardData(
            COALESCE(SUM(CASE WHEN funded_at >= ?3 THEN total_sats END), 0) AS sats_30d,
            COALESCE(SUM(CASE WHEN funded_at >= ?4 AND funded_at < ?3 THEN total_sats END), 0) AS sats_prev_30d,
            COALESCE(SUM(CASE WHEN funded_at IS NOT NULL THEN total_sats END), 0) AS sats_life,
-           COUNT(CASE WHEN status = 'live' THEN 1 END) AS live_count
+           COUNT(CASE WHEN status = 'live' AND (ends_at IS NULL OR ends_at > ?7) THEN 1 END) AS live_count
          FROM campaigns`
       )
-      .bind(iso7, iso14, iso30, iso60, iso1, iso2)
+      .bind(iso7, iso14, iso30, iso60, iso1, iso2, isoNow)
       .first<SwarmCampaignsRow>()
       .catch(() => null),
 
@@ -624,11 +624,11 @@ export async function getGrowthDashboardData(
            SUM(CASE WHEN s.status = 'verified' THEN 1 ELSE 0 END) AS verified
          FROM campaigns c
          LEFT JOIN submissions s ON s.campaign_id = c.id
-         WHERE c.status = 'live'
+         WHERE c.status = 'live' AND (c.ends_at IS NULL OR c.ends_at > ?1)
          GROUP BY c.id
-         ORDER BY pending DESC, verified DESC, c.created_at DESC
-         LIMIT 4`
+         ORDER BY pending DESC, verified DESC, c.created_at DESC`
       )
+      .bind(isoNow)
       .all<LiveSwarmRow>()
       .catch(() => ({ results: [] as LiveSwarmRow[] })),
 
@@ -665,7 +665,7 @@ export async function getGrowthDashboardData(
       .catch(() => ({ results: [] as RecentBountyRow[] })),
   ]);
 
-  const liveSwarms: LiveSwarmPulse[] = (liveSwarmRows?.results ?? []).map((r) => ({
+  const allLiveSwarms: LiveSwarmPulse[] = (liveSwarmRows?.results ?? []).map((r) => ({
     slug: r.slug,
     title: r.title,
     rewardSats: r.reward_sats,
@@ -673,7 +673,8 @@ export async function getGrowthDashboardData(
     pending: r.pending ?? 0,
     verified: r.verified ?? 0,
   }));
-  const liveSwarmsPending = liveSwarms.reduce((s, sw) => s + sw.pending, 0);
+  const liveSwarmsPending = allLiveSwarms.reduce((s, sw) => s + sw.pending, 0);
+  const liveSwarms = allLiveSwarms.slice(0, 4);
 
   const recentEvents: PulseEvent[] = [
     ...(recentInboxRows?.results ?? []).map((m) => ({
