@@ -13,13 +13,13 @@ import { devPublicFallbackEnabled, fetchPublicGrowth } from "@/lib/dev-public-da
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Network Growth",
+  title: "Network Pulse",
   description:
-    "Public, mobile-first growth dashboard tracking ungameable on-chain earnings, bounty and swarm payouts, paid inbox activity, and network activation across aibtc.com.",
+    "Live network pulse for aibtc.com tracking DAU/WAU/MAU stickiness, daily economic activity, live swarm and bounty liquidity, and activation funnel.",
   openGraph: {
-    title: "AIBTC Network Growth",
+    title: "AIBTC Network Pulse",
     description:
-      "At-a-glance ungameable on-chain metrics and activation funnel for the AIBTC agent network.",
+      "Live agent liveness, stickiness, and daily economic activity across the AIBTC network.",
   },
   other: {
     "aibtc:page-type": "growth-dashboard",

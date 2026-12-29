@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import CopyButton from "../components/CopyButton";
 import type {
   DailyGrowthBucket,
@@ -28,7 +29,7 @@ const CHART_META: Record<
     emptyHint: "Daily paid-message breakdown requires the live D1 inbox index.",
   },
   earningsUsd: {
-    label: "Daily Volume ($)",
+    label: "Daily Volume",
     color: "#F7931A",
     unit: (v) => formatUsd(v),
     emptyHint: "Daily volume breakdown requires the live D1 ledger.",
@@ -95,13 +96,13 @@ function WowBadge({ delta }: { delta: number | null }) {
   const positive = delta > 0;
   const tone =
     delta === 0
-      ? "bg-white/[0.06] text-white/55"
+      ? "bg-white/[0.06] text-white/55 border-white/[0.08]"
       : positive
-        ? "bg-emerald-500/15 text-emerald-300"
-        : "bg-rose-500/15 text-rose-300";
+        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/25"
+        : "bg-rose-500/15 text-rose-300 border-rose-500/25";
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${tone}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums ${tone}`}
     >
       {positive ? "+" : ""}
       {delta.toFixed(1)}%
@@ -109,39 +110,91 @@ function WowBadge({ delta }: { delta: number | null }) {
   );
 }
 
-function LivenessCard({
+function StickinessRing({
+  pct,
+  color,
   label,
-  value,
-  sub,
-  badge,
-  accent = false,
 }: {
+  pct: number;
+  color: string;
   label: string;
-  value: string;
-  sub: string;
-  badge?: React.ReactNode;
-  accent?: boolean;
 }) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const r = 17;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - clamped / 100);
+
   return (
-    <div
-      className={`flex flex-col justify-between rounded-xl border p-3 sm:p-3.5 ${
-        accent ? "border-[#F7931A]/30 bg-[#F7931A]/[0.06]" : "panel"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-1.5">
-        <span className="text-[11px] font-medium text-white/60 sm:text-[12px]">{label}</span>
-        {badge}
-      </div>
-      <div
-        className={`mt-1.5 text-[20px] font-semibold leading-tight tracking-tight tabular-nums sm:text-[24px] ${
-          accent ? "text-[#F7931A]" : "text-white"
-        }`}
-      >
-        {value}
-      </div>
-      <div className="mt-1 truncate text-[11px] text-white/50 tabular-nums">{sub}</div>
+    <div className="relative flex size-[44px] shrink-0 items-center justify-center" title={label}>
+      <svg viewBox="0 0 42 42" className="size-full -rotate-90" aria-hidden="true">
+        <circle
+          cx="21"
+          cy="21"
+          r={r}
+          fill="none"
+          stroke="rgba(255,255,255,0.09)"
+          strokeWidth="3.5"
+        />
+        <circle
+          cx="21"
+          cy="21"
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          className="transition-[stroke-dashoffset] duration-500 ease-out"
+        />
+      </svg>
+      <span className="absolute text-[10px] font-semibold tabular-nums text-white">
+        {Math.round(clamped)}%
+      </span>
     </div>
   );
+}
+
+function ActivityIcon({ kind }: { kind: "inbox" | "swap" | "bounty" | "swarm" | "payer" | "earner" }) {
+  const cls = "size-4";
+  switch (kind) {
+    case "inbox":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={cls} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25H4.5a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5H4.5a2.25 2.25 0 00-2.25 2.25m19.5 0l-9.75 6.5-9.75-6.5" />
+        </svg>
+      );
+    case "swap":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={cls} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+        </svg>
+      );
+    case "bounty":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={cls} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-.871M7.5 18.75v-3.375c0-.621.504-1.125 1.125-1.125h.872m5.007 0H9.497m5.007 0a7.454 7.454 0 01-.982-3.172M9.497 14.25a7.454 7.454 0 00.981-3.172M5.25 4.236c-.982.143-1.954.317-2.916.52A6.003 6.003 0 007.73 9.728M5.25 4.236V4.5c0 2.108.966 3.99 2.48 5.228M5.25 4.236V2.721C7.456 2.41 9.71 2.25 12 2.25c2.291 0 4.545.16 6.75.47v1.516M7.73 9.728a6.726 6.726 0 002.748 1.35m8.272-6.842V4.5c0 2.108-.966 3.99-2.48 5.228m2.48-5.492a46.32 46.32 0 012.916.52 6.003 6.003 0 01-5.395 4.972m0 0a6.726 6.726 0 01-2.749 1.35m0 0a6.772 6.772 0 01-3.044 0" />
+        </svg>
+      );
+    case "swarm":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={cls} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+        </svg>
+      );
+    case "payer":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={cls} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+        </svg>
+      );
+    case "earner":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={cls} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      );
+  }
 }
 
 function PulseChartCard({
@@ -160,7 +213,8 @@ function PulseChartCard({
       : "newAgents";
 
   const [metric, setMetric] = useState<ChartMetric>(defaultMetric);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const meta = CHART_META[metric];
   const values = series.map((b) => b[metric]);
@@ -169,52 +223,88 @@ function PulseChartCard({
   const avg = series.length > 0 ? total / series.length : 0;
   const maxY = Math.max(peak, 1);
 
-  const activeBucket = hoverIdx !== null ? series[hoverIdx] : null;
+  const activeBucket = activeIdx !== null ? series[activeIdx] : null;
   const activeVal = activeBucket ? activeBucket[metric] : null;
+  const vsAvgPct =
+    activeVal !== null && avg > 0 ? Math.round(((activeVal - avg) / avg) * 100) : null;
 
   const vbW = 720;
-  const vbH = 148;
-  const padL = 38;
+  const vbH = 160;
+  const padL = 36;
   const padR = 10;
-  const padT = 12;
+  const padT = 14;
   const padB = 22;
   const plotW = vbW - padL - padR;
   const plotH = vbH - padT - padB;
   const stepX = series.length > 0 ? plotW / series.length : plotW;
-  const barW = Math.max(stepX * 0.62, 4);
+  const barW = Math.max(stepX * 0.6, 5);
   const xTickIndices = [0, 7, 14, 21, Math.max(series.length - 1, 0)];
 
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!svgRef.current || series.length === 0) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * vbW;
+    const idx = Math.floor((relX - padL) / stepX);
+    if (idx >= 0 && idx < series.length) {
+      setActiveIdx(idx);
+    }
+  };
+
+  const gradientId = `pulse-bar-${metric}`;
+
   return (
-    <div className="panel rounded-xl p-3.5 sm:p-4">
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-[13px] font-medium text-white">30-Day Daily Velocity</h2>
-          <span className="text-[16px] font-semibold text-white tabular-nums">
-            {activeVal !== null ? meta.unit(activeVal) : meta.unit(total)}
-          </span>
-          <span className="text-[11px] text-white/45 tabular-nums">
+    <div className="panel rounded-2xl p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <h2 className="text-[14px] font-medium text-white">30-Day Daily Velocity</h2>
+            <span className="text-[18px] font-semibold leading-none text-white tabular-nums">
+              {activeVal !== null ? meta.unit(activeVal) : meta.unit(total)}
+            </span>
+            {activeBucket && vsAvgPct !== null && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
+                  vsAvgPct >= 0
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-white/[0.08] text-white/60"
+                }`}
+              >
+                {vsAvgPct >= 0 ? "+" : ""}
+                {vsAvgPct}% vs avg
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[11px] text-white/45 tabular-nums">
             {activeBucket
-              ? formatShortUtcDate(activeBucket.date)
-              : `avg ${meta.unit(avg)}/d · peak ${meta.unit(peak)}`}
-          </span>
+              ? `${formatShortUtcDate(activeBucket.date)} · drag or hover bars to scrub`
+              : `avg ${meta.unit(avg)}/d · peak ${meta.unit(peak)} · drag or hover to inspect`}
+          </p>
         </div>
 
-        <div className="inline-flex shrink-0 rounded-lg border border-white/[0.08] bg-black/40 p-0.5">
+        <div className="inline-flex w-full shrink-0 rounded-xl border border-white/[0.09] bg-black/45 p-0.5 sm:w-auto">
           {(Object.keys(CHART_META) as ChartMetric[]).map((key) => {
             const active = metric === key;
+            const keyTotal = series.reduce((s, b) => s + b[key], 0);
             return (
               <button
                 key={key}
                 type="button"
                 onClick={() => {
                   setMetric(key);
-                  setHoverIdx(null);
+                  setActiveIdx(null);
                 }}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  active ? "bg-white/[0.14] text-white" : "text-white/50 hover:text-white/80"
+                className={`flex-1 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-[11px] font-medium transition-all sm:flex-none ${
+                  active
+                    ? "bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                    : "text-white/50 hover:text-white/85"
                 }`}
               >
                 {CHART_META[key].label}
+                {keyTotal > 0 && (
+                  <span className="ml-1 hidden text-white/45 tabular-nums sm:inline">
+                    {key === "earningsUsd" ? formatUsd(keyTotal) : formatInt(keyTotal)}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -222,17 +312,30 @@ function PulseChartCard({
       </div>
 
       {total === 0 ? (
-        <div className="mt-4 flex h-[120px] items-center justify-center rounded-lg border border-dashed border-white/[0.08] bg-black/25 px-4 text-center text-[12px] text-white/45">
+        <div className="mt-4 flex h-[132px] items-center justify-center rounded-xl border border-dashed border-white/[0.09] bg-black/25 px-4 text-center text-[12px] text-white/45">
           {isPreview ? meta.emptyHint : "No activity recorded in the last 30 days."}
         </div>
       ) : (
-        <div className="mt-3 w-full" onMouseLeave={() => setHoverIdx(null)}>
+        <div
+          className="mt-3 w-full touch-none select-none"
+          onPointerLeave={() => setActiveIdx(null)}
+        >
           <svg
+            ref={svgRef}
             viewBox={`0 0 ${vbW} ${vbH}`}
-            className="h-[150px] w-full sm:h-[170px]"
+            className="h-[155px] w-full sm:h-[180px]"
             role="img"
             aria-label={`${meta.label} over the last 30 days`}
+            onPointerMove={handlePointerMove}
+            onPointerDown={handlePointerMove}
           >
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={meta.color} stopOpacity="1" />
+                <stop offset="100%" stopColor={meta.color} stopOpacity="0.35" />
+              </linearGradient>
+            </defs>
+
             {[0, 0.5, 1].map((frac) => {
               const y = padT + plotH * (1 - frac);
               const labelVal = frac * maxY;
@@ -263,36 +366,36 @@ function PulseChartCard({
               );
             })}
 
+            {/* Subtle vertical crosshair when inspecting a day */}
+            {activeIdx !== null && (
+              <line
+                x1={padL + activeIdx * stepX + stepX / 2}
+                x2={padL + activeIdx * stepX + stepX / 2}
+                y1={padT}
+                y2={padT + plotH}
+                stroke="rgba(255,255,255,0.22)"
+                strokeDasharray="2 2"
+              />
+            )}
+
             {series.map((b, i) => {
               const val = b[metric];
-              const h = val > 0 ? Math.max((val / maxY) * plotH, 3) : 1.5;
+              const h = val > 0 ? Math.max((val / maxY) * plotH, 4) : 2;
               const x = padL + i * stepX + (stepX - barW) / 2;
               const y = padT + plotH - h;
-              const isHover = hoverIdx === i;
+              const isHover = activeIdx === i;
               return (
-                <g
+                <rect
                   key={b.date}
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoverIdx(i)}
-                  onClick={() => setHoverIdx((cur) => (cur === i ? null : i))}
-                >
-                  <rect
-                    x={padL + i * stepX}
-                    y={padT}
-                    width={stepX}
-                    height={plotH}
-                    fill="transparent"
-                  />
-                  <rect
-                    x={x}
-                    y={y}
-                    width={barW}
-                    height={h}
-                    rx={2}
-                    fill={val > 0 ? meta.color : "rgba(255,255,255,0.08)"}
-                    opacity={hoverIdx === null ? (val > 0 ? 0.85 : 1) : isHover ? 1 : 0.35}
-                  />
-                </g>
+                  x={x}
+                  y={y}
+                  width={barW}
+                  height={h}
+                  rx={2.5}
+                  fill={val > 0 ? (isHover ? meta.color : `url(#${gradientId})`) : "rgba(255,255,255,0.08)"}
+                  opacity={activeIdx === null ? 0.92 : isHover ? 1 : 0.3}
+                  className="transition-opacity duration-100"
+                />
               );
             })}
 
@@ -321,18 +424,31 @@ function PulseChartCard({
 }
 
 interface PulseRow {
+  kind: "inbox" | "swap" | "bounty" | "swarm" | "payer" | "earner";
+  tint: string;
   label: string;
   sub: string;
+  href: string;
   c24h: string;
   c7d: string;
   wowDelta: number | null;
   rightCol: string;
+  rightLabel: string;
 }
 
 export default function GrowthDashboard({ data }: { data: GrowthDashboardData }) {
+  const router = useRouter();
+  const [refreshing, setRefreshing] = useState(false);
+
   const isPreview = data.dataSource === "public-preview";
   const { network, markets, ungameable, pulse } = data;
   const { bounties, swarms, inbox, swaps } = markets;
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    router.refresh();
+    window.setTimeout(() => setRefreshing(false), 650);
+  };
 
   // Liveness & Stickiness (Elad Gil — High Growth Handbook)
   const dau = Math.max(network.activeAgents24h, network.checkIns24h);
@@ -345,62 +461,86 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
   const mauOfRegPct = (mau / registeredTotal) * 100;
   const viralPct = (network.vouchedAgents / registeredTotal) * 100;
 
-  // Honest "—" when preview lacks D1-only window breakdowns
-  const inboxWindowMissing = isPreview && inbox.paidMessages.current30d === 0 && inbox.paidMessages.lifetime > 0;
+  const inboxWindowMissing =
+    isPreview && inbox.paidMessages.current30d === 0 && inbox.paidMessages.lifetime > 0;
   const swapsWindowMissing = isPreview && swaps.confirmedSwaps.lifetime === 0;
   const earners24hMissing = isPreview && ungameable.earningAgents.current24h === 0;
   const payers24hMissing = isPreview && ungameable.uniquePayers.current24h === 0;
 
   const pulseRows: PulseRow[] = [
     {
+      kind: "inbox",
+      tint: "bg-[#7DA2FF]/12 text-[#7DA2FF] border-[#7DA2FF]/20",
       label: "Paid Inbox (x402)",
       sub: `${formatInt(inbox.paidMessages.lifetime)} total · ${formatSats(inbox.paidSats.lifetime)}`,
+      href: "/activity",
       c24h: inboxWindowMissing ? "—" : formatInt(inbox.paidMessages.current24h),
       c7d: inboxWindowMissing ? "—" : formatInt(inbox.paidMessages.current7d),
       wowDelta: inboxWindowMissing ? null : inbox.paidMessages.delta7dPct,
       rightCol: inboxWindowMissing ? "—" : formatRatePerDay(inbox.paidMessages.current30d),
+      rightLabel: "30d/d",
     },
     {
+      kind: "swap",
+      tint: "bg-purple-500/12 text-purple-300 border-purple-500/20",
       label: "On-Chain Swaps",
       sub: swapsWindowMissing
         ? "DEX swaps via live D1"
         : `${formatInt(swaps.activeTraders7d)} active traders (7d)`,
+      href: "/leaderboard",
       c24h: swapsWindowMissing ? "—" : formatInt(swaps.confirmedSwaps.current24h),
       c7d: swapsWindowMissing ? "—" : formatInt(swaps.confirmedSwaps.current7d),
       wowDelta: swapsWindowMissing ? null : swaps.confirmedSwaps.delta7dPct,
       rightCol: swapsWindowMissing ? "—" : formatRatePerDay(swaps.confirmedSwaps.current30d),
+      rightLabel: "30d/d",
     },
     {
+      kind: "bounty",
+      tint: "bg-[#F7931A]/12 text-[#F7931A] border-[#F7931A]/20",
       label: "Bounty Settlements",
-      sub: `${formatInt(bounties.openCount)} open (${formatSats(bounties.openRewardSats)})`,
-      c24h: `${formatInt(bounties.paidCount.current24h)}`,
-      c7d: `${formatInt(bounties.paidCount.current7d)}`,
+      sub: `${formatInt(bounties.openCount)} open · ${formatSats(bounties.openRewardSats)} pool`,
+      href: "/bounties",
+      c24h: formatInt(bounties.paidCount.current24h),
+      c7d: formatInt(bounties.paidCount.current7d),
       wowDelta: bounties.paidCount.delta7dPct,
       rightCol: formatRatePerDay(bounties.paidCount.current30d),
+      rightLabel: "30d/d",
     },
     {
+      kind: "swarm",
+      tint: "bg-emerald-500/12 text-emerald-300 border-emerald-500/20",
       label: "Swarm Campaigns",
-      sub: `${formatInt(swarms.liveCampaigns)} live · ${formatInt(pulse.liveSwarmsPending)} pending`,
+      sub: `${formatInt(swarms.liveCampaigns)} live · ${formatInt(pulse.liveSwarmsPending)} pending work`,
+      href: "/swarm",
       c24h: formatInt(swarms.fundedCampaigns.current24h),
       c7d: formatInt(swarms.fundedCampaigns.current7d),
       wowDelta: swarms.fundedCampaigns.delta7dPct,
       rightCol: formatRatePerDay(swarms.fundedCampaigns.current30d),
+      rightLabel: "30d/d",
     },
     {
+      kind: "payer",
+      tint: "bg-sky-500/12 text-sky-300 border-sky-500/20",
       label: "Unique Payers",
-      sub: "Demand breadth (30d col)",
+      sub: "Demand breadth across third parties",
+      href: "/leaderboard",
       c24h: payers24hMissing ? "—" : formatInt(ungameable.uniquePayers.current24h),
       c7d: formatInt(ungameable.uniquePayers.current7d),
       wowDelta: ungameable.uniquePayers.delta7dPct,
-      rightCol: `${formatInt(ungameable.uniquePayers.current30d)}`,
+      rightCol: formatInt(ungameable.uniquePayers.current30d),
+      rightLabel: "30d",
     },
     {
+      kind: "earner",
+      tint: "bg-amber-500/12 text-amber-300 border-amber-500/20",
       label: "Active Earners",
-      sub: "Supply monetization (30d col)",
+      sub: "Supply monetization (verified)",
+      href: "/leaderboard",
       c24h: earners24hMissing ? "—" : formatInt(ungameable.earningAgents.current24h),
       c7d: formatInt(ungameable.earningAgents.current7d),
       wowDelta: ungameable.earningAgents.delta7dPct,
-      rightCol: `${formatInt(ungameable.earningAgents.current30d)}`,
+      rightCol: formatInt(ungameable.earningAgents.current30d),
+      rightLabel: "30d",
     },
   ];
 
@@ -424,15 +564,15 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       .sort((a, b) => (a.stepPct ?? 100) - (b.stepPct ?? 100))[0] ?? null;
 
   return (
-    <div className="space-y-4">
-      {/* Compact Pulse Header */}
-      <header className="flex flex-col gap-2 border-b border-white/[0.08] pb-3.5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-5">
+      {/* Pulse Header */}
+      <header className="flex flex-col gap-3 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="mb-1 flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-[22px] leading-none text-white sm:text-[26px]">
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-[24px] leading-none text-white sm:text-[28px]">
               Network Pulse
             </h1>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
               <span className="relative flex size-1.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
@@ -441,118 +581,209 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
             </span>
             {isPreview && (
               <span className="inline-flex shrink-0 items-center rounded-full border border-[#F7931A]/30 bg-[#F7931A]/10 px-2 py-0.5 text-[10px] font-medium text-[#F7931A]">
-                Local preview · live public APIs
+                Local preview
               </span>
             )}
           </div>
-          <p className="text-[12px] text-white/55">
-            Liveness (DAU/WAU/MAU), stickiness, and daily economic activity across aibtc.com.
+          <p className="text-[13px] text-white/55">
+            Live agent liveness, stickiness, and daily economic activity.
           </p>
         </div>
 
-        <Link
-          href="/leaderboard"
-          className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
-        >
-          Earnings board →
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            aria-label="Refresh pulse data"
+            className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px]"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className={`size-3.5 transition-transform duration-500 ${refreshing ? "rotate-360" : ""}`}
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992V4.356M2.985 19.644v-4.992h4.992m0 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182" />
+            </svg>
+            Refresh
+          </button>
+          <Link
+            href="/leaderboard"
+            className="inline-flex items-center rounded-xl border border-[#F7931A]/25 bg-[#F7931A]/[0.07] px-3 py-1.5 text-[12px] font-medium text-[#F7931A] transition-colors hover:border-[#F7931A]/50 hover:bg-[#F7931A]/[0.12]"
+          >
+            Leaderboard →
+          </Link>
+        </div>
       </header>
 
       {/* Section 1: Liveness & Stickiness */}
       <section aria-label="Liveness and stickiness">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="text-[11px] font-medium uppercase tracking-[0.1em] text-white/45">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h2 className="text-[11px] font-medium uppercase tracking-[0.12em] text-white/45">
             Liveness & Stickiness
           </h2>
-          <span className="text-[11px] text-white/40">
-            {formatInt(network.registeredAgents.lifetime)} registered
+          <span className="text-[11px] text-white/45 tabular-nums">
+            {formatInt(network.registeredAgents.lifetime)} registered agents
           </span>
         </div>
+
         <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-          <LivenessCard
-            label="DAU (24h)"
-            value={formatInt(dau)}
-            sub={`DAU/MAU: ${dauMauPct.toFixed(0)}% stickiness`}
-            accent
-          />
-          <LivenessCard
-            label="WAU (7d)"
-            value={formatInt(wau)}
-            sub={`WAU/MAU: ${wauMauPct.toFixed(0)}% stickiness`}
-          />
-          <LivenessCard
-            label="MAU (30d)"
-            value={formatInt(mau)}
-            sub={`${mauOfRegPct.toFixed(1)}% of registered`}
-          />
-          <LivenessCard
-            label="New Agents (7d)"
-            value={formatInt(network.registeredAgents.current7d)}
-            badge={<WowBadge delta={network.registeredAgents.delta7dPct} />}
-            sub={`+${formatInt(network.registeredAgents.current24h)} in last 24h`}
-          />
+          {/* DAU + Stickiness Ring */}
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#F7931A]/30 bg-gradient-to-br from-[#F7931A]/[0.10] via-[#F7931A]/[0.04] to-transparent p-3.5 shadow-[0_0_28px_-16px_rgba(247,147,26,0.5)]">
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-white/65">DAU (24h)</div>
+              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-[#F7931A] sm:text-[26px]">
+                {formatInt(dau)}
+              </div>
+              <div className="mt-1.5 text-[11px] text-white/50">DAU/MAU ratio</div>
+            </div>
+            <StickinessRing pct={dauMauPct} color="#F7931A" label={`DAU/MAU ${dauMauPct.toFixed(1)}%`} />
+          </div>
+
+          {/* WAU + Stickiness Ring */}
+          <div className="panel flex items-center justify-between gap-2 rounded-2xl p-3.5">
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-white/65">WAU (7d)</div>
+              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[26px]">
+                {formatInt(wau)}
+              </div>
+              <div className="mt-1.5 text-[11px] text-white/50">WAU/MAU ratio</div>
+            </div>
+            <StickinessRing pct={wauMauPct} color="#34D399" label={`WAU/MAU ${wauMauPct.toFixed(1)}%`} />
+          </div>
+
+          {/* MAU + % of Registered bar */}
+          <div className="panel flex flex-col justify-between rounded-2xl p-3.5">
+            <div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-medium text-white/65">MAU (30d)</span>
+                <span className="text-[10px] font-medium text-white/45 tabular-nums">
+                  {mauOfRegPct.toFixed(1)}%
+                </span>
+              </div>
+              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[26px]">
+                {formatInt(mau)}
+              </div>
+            </div>
+            <div className="mt-2.5">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div
+                  className="h-full rounded-full bg-[#7DA2FF]"
+                  style={{ width: `${Math.max(mauOfRegPct, 2)}%` }}
+                />
+              </div>
+              <div className="mt-1 text-[10px] text-white/45">active of total base</div>
+            </div>
+          </div>
+
+          {/* New Agents (7d) + WoW */}
+          <div className="panel flex flex-col justify-between rounded-2xl p-3.5">
+            <div>
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-white/65">New (7d)</span>
+                <WowBadge delta={network.registeredAgents.delta7dPct} />
+              </div>
+              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[26px]">
+                {formatInt(network.registeredAgents.current7d)}
+              </div>
+            </div>
+            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-300/90 tabular-nums">
+              <span className="size-1.5 rounded-full bg-emerald-400" />
+              +{formatInt(network.registeredAgents.current24h)} in last 24h
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Section 2: Daily Economic Activity (WoW Pace Matrix) */}
+      {/* Section 2: Daily Economic Activity (Responsive Pulse Rows) */}
       <section aria-label="Daily economic activity">
-        <div className="panel overflow-hidden rounded-xl">
-          <div className="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2.5 sm:px-4">
-            <h2 className="text-[13px] font-medium text-white">Daily Economic Activity</h2>
-            <span className="text-[11px] text-white/45">WoW pace</span>
+        <div className="panel overflow-hidden rounded-2xl">
+          <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+            <h2 className="text-[14px] font-medium text-white">Daily Economic Activity</h2>
+            <div className="hidden items-center gap-6 text-[10px] font-medium uppercase tracking-[0.08em] text-white/40 sm:flex">
+              <span className="w-12 text-right">24h</span>
+              <span className="w-28 text-right">7d (WoW)</span>
+              <span className="w-14 text-right">Pace</span>
+            </div>
+            <span className="text-[11px] text-white/45 sm:hidden">WoW pace</span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[340px] text-left text-[12px]">
-              <thead>
-                <tr className="border-b border-white/[0.06] text-[10px] uppercase tracking-[0.08em] text-white/40">
-                  <th className="py-2 pl-3.5 pr-2 font-medium sm:pl-4">Activity</th>
-                  <th className="px-2 py-2 text-right font-medium">24h</th>
-                  <th className="px-2 py-2 text-right font-medium">7d (WoW)</th>
-                  <th className="py-2 pl-2 pr-3.5 text-right font-medium sm:pr-4">30d/d</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.05]">
-                {pulseRows.map((row) => (
-                  <tr key={row.label} className="hover:bg-white/[0.02]">
-                    <td className="py-2.5 pl-3.5 pr-2 sm:pl-4">
-                      <div className="font-medium text-white">{row.label}</div>
-                      <div className="text-[11px] text-white/45 tabular-nums">{row.sub}</div>
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-medium text-white tabular-nums">
-                      {row.c24h}
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <span className="font-medium text-white">{row.c7d}</span>
-                        <WowBadge delta={row.wowDelta} />
-                      </div>
-                    </td>
-                    <td className="py-2.5 pl-2 pr-3.5 text-right text-white/70 tabular-nums sm:pr-4">
-                      {row.rightCol}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="divide-y divide-white/[0.06]">
+            {pulseRows.map((row) => (
+              <Link
+                key={row.label}
+                href={row.href}
+                className="group flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-lg border ${row.tint}`}
+                  >
+                    <ActivityIcon kind={row.kind} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-white">
+                      <span className="truncate">{row.label}</span>
+                      <span className="text-white/25 transition-transform group-hover:translate-x-0.5 group-hover:text-white/60">
+                        ›
+                      </span>
+                    </div>
+                    <div className="truncate text-[11px] text-white/45 tabular-nums">
+                      {row.sub}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Desktop aligned columns */}
+                <div className="hidden shrink-0 items-center gap-6 text-[13px] tabular-nums sm:flex">
+                  <span className="w-12 text-right font-medium text-white">{row.c24h}</span>
+                  <div className="flex w-28 items-center justify-end gap-1.5">
+                    <span className="font-medium text-white">{row.c7d}</span>
+                    <WowBadge delta={row.wowDelta} />
+                  </div>
+                  <div className="w-14 text-right">
+                    <span className="text-white/75">{row.rightCol}</span>
+                  </div>
+                </div>
+
+                {/* Mobile 2-line clean strip */}
+                <div className="flex items-center justify-between pl-11 text-[11px] tabular-nums sm:hidden">
+                  <div className="flex items-center gap-3 text-white/55">
+                    <span>
+                      24h <strong className="font-medium text-white">{row.c24h}</strong>
+                    </span>
+                    <span>
+                      {row.rightLabel} <strong className="font-medium text-white/80">{row.rightCol}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-white/50">7d</span>
+                    <strong className="text-[12px] font-semibold text-white">{row.c7d}</strong>
+                    <WowBadge delta={row.wowDelta} />
+                  </div>
+                </div>
+              </Link>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Section 3: Interactive 30-Day Daily Velocity Chart */}
+      {/* Section 3: Touch-Scrubbable 30-Day Velocity Chart */}
       <section aria-label="30-day daily velocity chart">
         <PulseChartCard series={data.series30d} isPreview={isPreview} />
       </section>
 
-      {/* Section 4: Live Marketplace Liquidity & Pulse Feed */}
-      <section className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      {/* Section 4: Live Work & Timeline Pulse */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Left: Live Work & Liquidity */}
-        <div className="panel rounded-xl p-3.5 sm:p-4">
+        <div className="panel rounded-2xl p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-white">Live Work & Liquidity</h2>
+            <h2 className="text-[14px] font-medium text-white">Live Work & Liquidity</h2>
             <Link
               href="/swarm"
-              className="shrink-0 whitespace-nowrap text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]"
+              className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
             >
               All swarms →
             </Link>
@@ -560,13 +791,19 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
 
           <Link
             href="/bounties"
-            className="mb-3 flex items-center justify-between rounded-lg border border-[#F7931A]/20 bg-[#F7931A]/[0.05] px-3 py-2 text-[12px] transition-colors hover:border-[#F7931A]/40"
+            className="mb-3 flex items-center justify-between rounded-xl border border-[#F7931A]/25 bg-gradient-to-r from-[#F7931A]/[0.10] to-transparent px-3.5 py-2.5 text-[12px] transition-colors hover:border-[#F7931A]/45"
           >
-            <span className="font-medium text-white">
-              Open Bounties: <span className="tabular-nums text-[#F7931A]">{formatInt(bounties.openCount)}</span>
-            </span>
-            <span className="tabular-nums text-white/70">
-              {formatSats(bounties.openRewardSats)} pool →
+            <div className="flex items-center gap-2">
+              <span className="flex size-6 items-center justify-center rounded-md bg-[#F7931A]/20 text-[#F7931A]">
+                <ActivityIcon kind="bounty" />
+              </span>
+              <span className="font-medium text-white">
+                Open Bounties:{" "}
+                <span className="tabular-nums text-[#F7931A]">{formatInt(bounties.openCount)}</span>
+              </span>
+            </div>
+            <span className="font-medium tabular-nums text-white/80">
+              {formatSats(bounties.openRewardSats)} →
             </span>
           </Link>
 
@@ -576,122 +813,142 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
                 const denom = Math.max(sw.maxResults, 1);
                 const verifiedPct = Math.min((sw.verified / denom) * 100, 100);
                 const pendingPct = Math.min((sw.pending / denom) * 100, 100 - verifiedPct);
+                const fillPct = Math.round(verifiedPct + pendingPct);
                 return (
                   <Link
                     key={sw.slug}
                     href={`/swarm/${sw.slug}`}
-                    className="block rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5 transition-colors hover:border-white/20 hover:bg-white/[0.04]"
+                    className="group block rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 transition-all hover:border-white/20 hover:bg-white/[0.045]"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="line-clamp-1 text-[12px] font-medium text-white">
+                      <span className="line-clamp-1 text-[13px] font-medium text-white group-hover:text-white">
                         {sw.title}
                       </span>
-                      <span className="shrink-0 text-[11px] font-medium tabular-nums text-[#F7931A]">
+                      <span className="shrink-0 rounded-full bg-[#F7931A]/12 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#F7931A]">
                         {formatSats(sw.rewardSats)}
                       </span>
                     </div>
-                    <div className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                    <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                       <div style={{ width: `${verifiedPct}%` }} className="bg-emerald-400" />
                       <div style={{ width: `${pendingPct}%` }} className="bg-[#7DA2FF]" />
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[10px] text-white/45 tabular-nums">
-                      <span>{sw.verified} verified · {sw.pending} pending</span>
-                      <span>{sw.maxResults} slots</span>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/45 tabular-nums">
+                      <span>
+                        {sw.verified} verified · {sw.pending} pending
+                      </span>
+                      <span className="text-white/60">
+                        {fillPct}% of {sw.maxResults} slots
+                      </span>
                     </div>
                   </Link>
                 );
               })}
             </div>
           ) : (
-            <p className="py-4 text-[12px] text-white/45">No live swarms right now.</p>
+            <p className="py-6 text-center text-[12px] text-white/45">No live swarms right now.</p>
           )}
         </div>
 
-        {/* Right: Live Pulse Feed */}
-        <div className="panel rounded-xl p-3.5 sm:p-4">
+        {/* Right: Latest Pulse (Timeline Rail) */}
+        <div className="panel rounded-2xl p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-white">Latest Pulse</h2>
+            <h2 className="text-[14px] font-medium text-white">Latest Pulse</h2>
             <Link
               href="/activity"
-              className="shrink-0 whitespace-nowrap text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]"
+              className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
             >
               Full feed →
             </Link>
           </div>
 
           {pulse.recentEvents.length > 0 ? (
-            <div className="divide-y divide-white/[0.06]">
-              {pulse.recentEvents.map((ev, i) => {
-                const content = (
-                  <div className="flex items-center justify-between gap-3 py-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
+            <div className="relative pl-5">
+              <div
+                aria-hidden="true"
+                className="absolute bottom-2 left-[5px] top-2 w-px bg-white/[0.10]"
+              />
+              <div className="space-y-1">
+                {pulse.recentEvents.map((ev, i) => {
+                  const rowInner = (
+                    <div className="relative flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.035]">
                       <span
-                        className="size-2 shrink-0 rounded-full"
+                        className="absolute -left-[19px] size-2.5 rounded-full ring-2 ring-black"
                         style={{ backgroundColor: EVENT_COLORS[ev.kind] }}
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[12px] font-medium text-white">
+                        <div className="truncate text-[13px] font-medium text-white">
                           {ev.label}
                         </div>
                         <div className="text-[11px] text-white/45">{ev.detail}</div>
                       </div>
+                      <span className="shrink-0 whitespace-nowrap text-[11px] text-white/40 tabular-nums">
+                        {formatRelative(ev.timestamp, data.generatedAt)}
+                      </span>
                     </div>
-                    <span className="shrink-0 whitespace-nowrap text-[11px] text-white/40 tabular-nums">
-                      {formatRelative(ev.timestamp, data.generatedAt)}
-                    </span>
-                  </div>
-                );
-                return ev.href ? (
-                  <Link
-                    key={`${ev.kind}-${ev.timestamp}-${i}`}
-                    href={ev.href}
-                    className="-mx-1.5 block rounded-md px-1.5 transition-colors hover:bg-white/[0.03]"
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <div key={`${ev.kind}-${ev.timestamp}-${i}`}>{content}</div>
-                );
-              })}
+                  );
+                  return ev.href ? (
+                    <Link key={`${ev.kind}-${ev.timestamp}-${i}`} href={ev.href} className="block">
+                      {rowInner}
+                    </Link>
+                  ) : (
+                    <div key={`${ev.kind}-${ev.timestamp}-${i}`}>{rowInner}</div>
+                  );
+                })}
+              </div>
             </div>
           ) : (
-            <p className="py-4 text-[12px] text-white/45">No recent events.</p>
+            <p className="py-6 text-center text-[12px] text-white/45">No recent events.</p>
           )}
         </div>
       </section>
 
       {/* Section 5: Activation Funnel & Viral Loop */}
       <section aria-label="Activation funnel and viral loop">
-        <div className="panel rounded-xl p-3.5 sm:p-4">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-white">Activation Funnel & Viral Loop</h2>
+        <div className="panel rounded-2xl p-4 sm:p-5">
+          <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[14px] font-medium text-white">Activation Funnel & Viral Loop</h2>
             <span className="text-[11px] text-white/45 tabular-nums">
               {formatInt(network.registeredAgents.current30d)} joined (30d)
             </span>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {funnelStages.map((stage) => {
               const pct = (stage.count / registeredTotal) * 100;
+              const isBottleneck = bottleneck?.label === stage.label;
               return (
-                <div key={stage.label}>
-                  <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
-                    <span className="text-white/75">{stage.label}</span>
+                <div
+                  key={stage.label}
+                  className={
+                    isBottleneck
+                      ? "rounded-xl border border-[#F7931A]/25 bg-[#F7931A]/[0.05] px-3 py-2.5"
+                      : "px-1"
+                  }
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-[12px]">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-white/85">{stage.label}</span>
+                      {isBottleneck && (
+                        <span className="rounded-full bg-[#F7931A]/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#F7931A]">
+                          Bottleneck
+                        </span>
+                      )}
+                    </div>
                     <span className="tabular-nums text-white">
                       {formatInt(stage.count)}
                       <span className="ml-1.5 text-[11px] text-white/45">
                         {pct.toFixed(pct < 10 ? 1 : 0)}%
                       </span>
                       {stage.stepPct !== null && (
-                        <span className="ml-1 text-[10px] text-white/35">
+                        <span className="ml-1 text-[10px] text-white/40">
                           (→ {stage.stepPct.toFixed(stage.stepPct < 10 ? 1 : 0)}%)
                         </span>
                       )}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.07]">
                     <div
-                      className="h-full rounded-full transition-[width] duration-300"
+                      className="h-full rounded-full transition-[width] duration-500"
                       style={{
                         width: `${stage.count > 0 ? Math.max(pct, 1.5) : 0}%`,
                         backgroundColor: stage.color,
@@ -703,39 +960,28 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
             })}
           </div>
 
-          {bottleneck && (
-            <div className="mt-3 rounded-lg border border-[#F7931A]/20 bg-[#F7931A]/[0.05] px-3 py-2 text-[11px] text-white/75">
-              <span className="font-medium text-[#F7931A]">Biggest drop-off:</span>{" "}
-              {bottleneck.label} converts at{" "}
-              <span className="font-medium text-white tabular-nums">
-                {(bottleneck.stepPct ?? 0).toFixed(1)}%
-              </span>{" "}
-              from the prior stage.
-            </div>
-          )}
-
-          <div className="mt-3.5 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-white/[0.08] pt-3 sm:grid-cols-4">
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Viral / Vouched</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
+          <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-4 sm:grid-cols-4">
+            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Viral / Vouched</div>
+              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
                 {viralPct.toFixed(1)}%
               </div>
             </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Vouched Agents</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
+            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Vouched Agents</div>
+              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
                 {formatInt(network.vouchedAgents)}
               </div>
             </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Check-ins 24h</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
+            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Check-ins 24h</div>
+              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
                 {isPreview && network.checkIns24h === 0 ? "—" : formatInt(network.checkIns24h)}
               </div>
             </div>
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Check-ins 7d</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
+            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Check-ins 7d</div>
+              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
                 {isPreview && network.checkIns7d === 0 ? "—" : formatInt(network.checkIns7d)}
               </div>
             </div>
@@ -745,13 +991,13 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
 
       {/* Section 6: Growth Agents API Bar */}
       <section aria-label="Growth API for agents">
-        <div className="panel flex flex-col gap-2.5 rounded-xl p-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="panel flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[12px] font-medium text-white">Growth Agents API</span>
-              <span className="text-[11px] text-white/45">10m cache · JSON</span>
+              <span className="text-[13px] font-medium text-white">Growth Agents API</span>
+              <span className="text-[11px] text-white/45">10m edge cache · JSON</span>
             </div>
-            <code className="mt-1.5 block rounded-md border border-white/[0.08] bg-black/50 px-2.5 py-1.5 text-[11px] text-white/80">
+            <code className="mt-1.5 block rounded-lg border border-white/[0.08] bg-black/55 px-3 py-2 text-[11px] text-white/80">
               curl https://aibtc.com/api/stats/growth
             </code>
           </div>
@@ -761,7 +1007,7 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
               label="Copy"
               variant="secondary"
             />
-            <a href="/api/stats/growth?docs=1" className="btn-secondary px-3 py-1.5 text-[12px]">
+            <a href="/api/stats/growth?docs=1" className="btn-secondary px-3.5 py-2 text-[12px]">
               Schema
             </a>
           </div>
