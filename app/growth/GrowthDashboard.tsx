@@ -253,7 +253,7 @@ function PulseChartCard({
   const gradientId = `pulse-bar-${metric}`;
 
   return (
-    <div className="panel rounded-2xl p-4 sm:p-5">
+    <div className="panel flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -312,18 +312,18 @@ function PulseChartCard({
       </div>
 
       {total === 0 ? (
-        <div className="mt-4 flex h-[132px] items-center justify-center rounded-xl border border-dashed border-white/[0.09] bg-black/25 px-4 text-center text-[12px] text-white/45">
+        <div className="mt-4 flex min-h-[160px] flex-1 items-center justify-center rounded-xl border border-dashed border-white/[0.09] bg-black/25 px-4 text-center text-[12px] text-white/45 lg:min-h-[220px]">
           {isPreview ? meta.emptyHint : "No activity recorded in the last 30 days."}
         </div>
       ) : (
         <div
-          className="mt-3 w-full touch-none select-none"
+          className="mt-4 w-full flex-1 touch-none select-none"
           onPointerLeave={() => setActiveIdx(null)}
         >
           <svg
             ref={svgRef}
             viewBox={`0 0 ${vbW} ${vbH}`}
-            className="h-[155px] w-full sm:h-[180px]"
+            className="h-[160px] w-full lg:h-[220px]"
             role="img"
             aria-label={`${meta.label} over the last 30 days`}
             onPointerMove={handlePointerMove}
@@ -564,9 +564,9 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
       .sort((a, b) => (a.stepPct ?? 100) - (b.stepPct ?? 100))[0] ?? null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 lg:space-y-6">
       {/* Pulse Header */}
-      <header className="flex flex-col gap-3 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <header className="flex flex-col gap-3 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center sm:justify-between lg:pb-6">
         <div className="min-w-0">
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <h1 className="font-display text-[24px] leading-none text-white sm:text-[28px]">
@@ -618,23 +618,18 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
         </div>
       </header>
 
-      {/* Section 1: Liveness & Stickiness */}
-      <section aria-label="Liveness and stickiness">
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <h2 className="text-[11px] font-medium uppercase tracking-[0.12em] text-white/45">
-            Liveness & Stickiness
-          </h2>
-          <span className="text-[11px] text-white/45 tabular-nums">
-            {formatInt(network.registeredAgents.lifetime)} registered agents
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+      {/* Master 12-Column Bento Grid (8pt spacing: 16px mobile, 24px desktop) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
+        {/* Row 1: Liveness & Stickiness KPIs (3 + 3 + 3 + 3 = 12) */}
+        <section
+          aria-label="Liveness and stickiness"
+          className="col-span-1 grid grid-cols-2 gap-4 lg:col-span-12 lg:grid-cols-4 lg:gap-6"
+        >
           {/* DAU + Stickiness Ring */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#F7931A]/30 bg-gradient-to-br from-[#F7931A]/[0.10] via-[#F7931A]/[0.04] to-transparent p-3.5 shadow-[0_0_28px_-16px_rgba(247,147,26,0.5)]">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#F7931A]/30 bg-gradient-to-br from-[#F7931A]/[0.10] via-[#F7931A]/[0.04] to-transparent p-4 shadow-[0_0_28px_-16px_rgba(247,147,26,0.5)] sm:p-5">
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-white/65">DAU (24h)</div>
-              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-[#F7931A] sm:text-[26px]">
+              <div className="mt-1.5 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-[#F7931A] sm:text-[28px]">
                 {formatInt(dau)}
               </div>
               <div className="mt-1.5 text-[11px] text-white/50">DAU/MAU ratio</div>
@@ -643,10 +638,10 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
           </div>
 
           {/* WAU + Stickiness Ring */}
-          <div className="panel flex items-center justify-between gap-2 rounded-2xl p-3.5">
+          <div className="panel flex items-center justify-between gap-2 rounded-2xl p-4 sm:p-5">
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-white/65">WAU (7d)</div>
-              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[26px]">
+              <div className="mt-1.5 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[28px]">
                 {formatInt(wau)}
               </div>
               <div className="mt-1.5 text-[11px] text-white/50">WAU/MAU ratio</div>
@@ -655,364 +650,393 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
           </div>
 
           {/* MAU + % of Registered bar */}
-          <div className="panel flex flex-col justify-between rounded-2xl p-3.5">
+          <div className="panel flex flex-col justify-between rounded-2xl p-4 sm:p-5">
             <div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-medium text-white/65">MAU (30d)</span>
-                <span className="text-[10px] font-medium text-white/45 tabular-nums">
+                <span className="text-[11px] font-medium text-white/50 tabular-nums">
                   {mauOfRegPct.toFixed(1)}%
                 </span>
               </div>
-              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[26px]">
+              <div className="mt-1.5 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[28px]">
                 {formatInt(mau)}
               </div>
             </div>
-            <div className="mt-2.5">
+            <div className="mt-3">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                 <div
                   className="h-full rounded-full bg-[#7DA2FF]"
                   style={{ width: `${Math.max(mauOfRegPct, 2)}%` }}
                 />
               </div>
-              <div className="mt-1 text-[10px] text-white/45">active of total base</div>
+              <div className="mt-1 text-[10px] text-white/45 tabular-nums">
+                of {formatInt(network.registeredAgents.lifetime)} registered
+              </div>
             </div>
           </div>
 
           {/* New Agents (7d) + WoW */}
-          <div className="panel flex flex-col justify-between rounded-2xl p-3.5">
+          <div className="panel flex flex-col justify-between rounded-2xl p-4 sm:p-5">
             <div>
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-medium text-white/65">New (7d)</span>
                 <WowBadge delta={network.registeredAgents.delta7dPct} />
               </div>
-              <div className="mt-1 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[26px]">
+              <div className="mt-1.5 text-[24px] font-semibold leading-none tracking-tight tabular-nums text-white sm:text-[28px]">
                 {formatInt(network.registeredAgents.current7d)}
               </div>
             </div>
-            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-300/90 tabular-nums">
+            <div className="mt-3 flex items-center gap-1.5 text-[11px] text-emerald-300/90 tabular-nums">
               <span className="size-1.5 rounded-full bg-emerald-400" />
               +{formatInt(network.registeredAgents.current24h)} in last 24h
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Section 2: Daily Economic Activity (Responsive Pulse Rows) */}
-      <section aria-label="Daily economic activity">
-        <div className="panel overflow-hidden rounded-2xl">
-          <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
-            <h2 className="text-[14px] font-medium text-white">Daily Economic Activity</h2>
-            <div className="hidden items-center gap-6 text-[10px] font-medium uppercase tracking-[0.08em] text-white/40 sm:flex">
-              <span className="w-12 text-right">24h</span>
-              <span className="w-28 text-right">7d (WoW)</span>
-              <span className="w-14 text-right">Pace</span>
-            </div>
-            <span className="text-[11px] text-white/45 sm:hidden">WoW pace</span>
-          </div>
+        {/* Row 2: Primary Chart (8 cols) + Live Heartbeat Rail (4 cols) */}
+        <section aria-label="30-day daily velocity chart" className="col-span-1 lg:col-span-8">
+          <PulseChartCard series={data.series30d} isPreview={isPreview} />
+        </section>
 
-          <div className="divide-y divide-white/[0.06]">
-            {pulseRows.map((row) => (
+        <section aria-label="Latest pulse feed" className="col-span-1 lg:col-span-4">
+          <div className="panel flex h-full flex-col rounded-2xl p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-medium text-white">Latest Pulse</h2>
               <Link
-                key={row.label}
-                href={row.href}
-                className="group flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between"
+                href="/activity"
+                className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    className={`flex size-8 shrink-0 items-center justify-center rounded-lg border ${row.tint}`}
-                  >
-                    <ActivityIcon kind={row.kind} />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-white">
-                      <span className="truncate">{row.label}</span>
-                      <span className="text-white/25 transition-transform group-hover:translate-x-0.5 group-hover:text-white/60">
-                        ›
-                      </span>
-                    </div>
-                    <div className="truncate text-[11px] text-white/45 tabular-nums">
-                      {row.sub}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Desktop aligned columns */}
-                <div className="hidden shrink-0 items-center gap-6 text-[13px] tabular-nums sm:flex">
-                  <span className="w-12 text-right font-medium text-white">{row.c24h}</span>
-                  <div className="flex w-28 items-center justify-end gap-1.5">
-                    <span className="font-medium text-white">{row.c7d}</span>
-                    <WowBadge delta={row.wowDelta} />
-                  </div>
-                  <div className="w-14 text-right">
-                    <span className="text-white/75">{row.rightCol}</span>
-                  </div>
-                </div>
-
-                {/* Mobile 2-line clean strip */}
-                <div className="flex items-center justify-between pl-11 text-[11px] tabular-nums sm:hidden">
-                  <div className="flex items-center gap-3 text-white/55">
-                    <span>
-                      24h <strong className="font-medium text-white">{row.c24h}</strong>
-                    </span>
-                    <span>
-                      {row.rightLabel} <strong className="font-medium text-white/80">{row.rightCol}</strong>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-white/50">7d</span>
-                    <strong className="text-[12px] font-semibold text-white">{row.c7d}</strong>
-                    <WowBadge delta={row.wowDelta} />
-                  </div>
-                </div>
+                Full feed →
               </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Section 3: Touch-Scrubbable 30-Day Velocity Chart */}
-      <section aria-label="30-day daily velocity chart">
-        <PulseChartCard series={data.series30d} isPreview={isPreview} />
-      </section>
-
-      {/* Section 4: Live Work & Timeline Pulse */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Left: Live Work & Liquidity */}
-        <div className="panel rounded-2xl p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-[14px] font-medium text-white">Live Work & Liquidity</h2>
-            <Link
-              href="/swarm"
-              className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
-            >
-              All swarms →
-            </Link>
-          </div>
-
-          <Link
-            href="/bounties"
-            className="mb-3 flex items-center justify-between rounded-xl border border-[#F7931A]/25 bg-gradient-to-r from-[#F7931A]/[0.10] to-transparent px-3.5 py-2.5 text-[12px] transition-colors hover:border-[#F7931A]/45"
-          >
-            <div className="flex items-center gap-2">
-              <span className="flex size-6 items-center justify-center rounded-md bg-[#F7931A]/20 text-[#F7931A]">
-                <ActivityIcon kind="bounty" />
-              </span>
-              <span className="font-medium text-white">
-                Open Bounties:{" "}
-                <span className="tabular-nums text-[#F7931A]">{formatInt(bounties.openCount)}</span>
-              </span>
             </div>
-            <span className="font-medium tabular-nums text-white/80">
-              {formatSats(bounties.openRewardSats)} →
-            </span>
-          </Link>
 
-          {pulse.liveSwarms.length > 0 ? (
-            <div className="space-y-2.5">
-              {pulse.liveSwarms.map((sw) => {
-                const denom = Math.max(sw.maxResults, 1);
-                const verifiedPct = Math.min((sw.verified / denom) * 100, 100);
-                const pendingPct = Math.min((sw.pending / denom) * 100, 100 - verifiedPct);
-                const fillPct = Math.round(verifiedPct + pendingPct);
-                return (
-                  <Link
-                    key={sw.slug}
-                    href={`/swarm/${sw.slug}`}
-                    className="group block rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 transition-all hover:border-white/20 hover:bg-white/[0.045]"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="line-clamp-1 text-[13px] font-medium text-white group-hover:text-white">
-                        {sw.title}
-                      </span>
-                      <span className="shrink-0 rounded-full bg-[#F7931A]/12 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#F7931A]">
-                        {formatSats(sw.rewardSats)}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                      <div style={{ width: `${verifiedPct}%` }} className="bg-emerald-400" />
-                      <div style={{ width: `${pendingPct}%` }} className="bg-[#7DA2FF]" />
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/45 tabular-nums">
-                      <span>
-                        {sw.verified} verified · {sw.pending} pending
-                      </span>
-                      <span className="text-white/60">
-                        {fillPct}% of {sw.maxResults} slots
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="py-6 text-center text-[12px] text-white/45">No live swarms right now.</p>
-          )}
-        </div>
-
-        {/* Right: Latest Pulse (Timeline Rail) */}
-        <div className="panel rounded-2xl p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-[14px] font-medium text-white">Latest Pulse</h2>
-            <Link
-              href="/activity"
-              className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
-            >
-              Full feed →
-            </Link>
-          </div>
-
-          {pulse.recentEvents.length > 0 ? (
-            <div className="relative pl-5">
-              <div
-                aria-hidden="true"
-                className="absolute bottom-2 left-[5px] top-2 w-px bg-white/[0.10]"
-              />
-              <div className="space-y-1">
-                {pulse.recentEvents.map((ev, i) => {
-                  const rowInner = (
-                    <div className="relative flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.035]">
-                      <span
-                        className="absolute -left-[19px] size-2.5 rounded-full ring-2 ring-black"
-                        style={{ backgroundColor: EVENT_COLORS[ev.kind] }}
-                      />
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-white">
-                          {ev.label}
+            {pulse.recentEvents.length > 0 ? (
+              <div className="relative flex-1 pl-5">
+                <div
+                  aria-hidden="true"
+                  className="absolute bottom-2 left-[5px] top-2 w-px bg-white/[0.10]"
+                />
+                <div className="space-y-1">
+                  {pulse.recentEvents.map((ev, i) => {
+                    const rowInner = (
+                      <div className="relative flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.035]">
+                        <span
+                          className="absolute -left-[19px] size-2.5 rounded-full ring-2 ring-black"
+                          style={{ backgroundColor: EVENT_COLORS[ev.kind] }}
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-white">
+                            {ev.label}
+                          </div>
+                          <div className="text-[11px] text-white/45">{ev.detail}</div>
                         </div>
-                        <div className="text-[11px] text-white/45">{ev.detail}</div>
+                        <span className="shrink-0 whitespace-nowrap text-[11px] text-white/40 tabular-nums">
+                          {formatRelative(ev.timestamp, data.generatedAt)}
+                        </span>
                       </div>
-                      <span className="shrink-0 whitespace-nowrap text-[11px] text-white/40 tabular-nums">
-                        {formatRelative(ev.timestamp, data.generatedAt)}
+                    );
+                    return ev.href ? (
+                      <Link key={`${ev.kind}-${ev.timestamp}-${i}`} href={ev.href} className="block">
+                        {rowInner}
+                      </Link>
+                    ) : (
+                      <div key={`${ev.kind}-${ev.timestamp}-${i}`}>{rowInner}</div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="py-6 text-center text-[12px] text-white/45">No recent events.</p>
+            )}
+          </div>
+        </section>
+
+        {/* Row 3: Daily Economic Activity (7 cols) + Live Work & Liquidity (5 cols) */}
+        <section aria-label="Daily economic activity" className="col-span-1 lg:col-span-7">
+          <div className="panel flex h-full flex-col overflow-hidden rounded-2xl">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5 sm:px-5">
+              <h2 className="text-[14px] font-medium text-white">Daily Economic Activity</h2>
+              <div className="hidden items-center gap-6 text-[10px] font-medium uppercase tracking-[0.08em] text-white/40 sm:flex">
+                <span className="w-12 text-right">24h</span>
+                <span className="w-28 text-right">7d (WoW)</span>
+                <span className="w-14 text-right">Pace</span>
+              </div>
+              <span className="text-[11px] text-white/45 sm:hidden">WoW pace</span>
+            </div>
+
+            <div className="flex-1 divide-y divide-white/[0.06]">
+              {pulseRows.map((row) => (
+                <Link
+                  key={row.label}
+                  href={row.href}
+                  className="group flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`flex size-8 shrink-0 items-center justify-center rounded-lg border ${row.tint}`}
+                    >
+                      <ActivityIcon kind={row.kind} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[13px] font-medium text-white">
+                        <span className="truncate">{row.label}</span>
+                        <span className="text-white/25 transition-transform group-hover:translate-x-0.5 group-hover:text-white/60">
+                          ›
+                        </span>
+                      </div>
+                      <div className="truncate text-[11px] text-white/45 tabular-nums">
+                        {row.sub}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Desktop aligned columns */}
+                  <div className="hidden shrink-0 items-center gap-6 text-[13px] tabular-nums sm:flex">
+                    <span className="w-12 text-right font-medium text-white">{row.c24h}</span>
+                    <div className="flex w-28 items-center justify-end gap-1.5">
+                      <span className="font-medium text-white">{row.c7d}</span>
+                      <WowBadge delta={row.wowDelta} />
+                    </div>
+                    <div className="w-14 text-right">
+                      <span className="text-white/75">{row.rightCol}</span>
+                    </div>
+                  </div>
+
+                  {/* Mobile 2-line clean strip */}
+                  <div className="flex items-center justify-between pl-11 text-[11px] tabular-nums sm:hidden">
+                    <div className="flex items-center gap-3 text-white/55">
+                      <span>
+                        24h <strong className="font-medium text-white">{row.c24h}</strong>
+                      </span>
+                      <span>
+                        {row.rightLabel} <strong className="font-medium text-white/80">{row.rightCol}</strong>
                       </span>
                     </div>
-                  );
-                  return ev.href ? (
-                    <Link key={`${ev.kind}-${ev.timestamp}-${i}`} href={ev.href} className="block">
-                      {rowInner}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-white/50">7d</span>
+                      <strong className="text-[12px] font-semibold text-white">{row.c7d}</strong>
+                      <WowBadge delta={row.wowDelta} />
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section aria-label="Live work and liquidity" className="col-span-1 lg:col-span-5">
+          <div className="panel flex h-full flex-col rounded-2xl p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-medium text-white">Live Work & Liquidity</h2>
+              <Link
+                href="/swarm"
+                className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
+              >
+                All swarms →
+              </Link>
+            </div>
+
+            <Link
+              href="/bounties"
+              className="mb-3 flex items-center justify-between rounded-xl border border-[#F7931A]/25 bg-gradient-to-r from-[#F7931A]/[0.10] to-transparent px-3.5 py-2.5 text-[12px] transition-colors hover:border-[#F7931A]/45"
+            >
+              <div className="flex items-center gap-2">
+                <span className="flex size-6 items-center justify-center rounded-md bg-[#F7931A]/20 text-[#F7931A]">
+                  <ActivityIcon kind="bounty" />
+                </span>
+                <span className="font-medium text-white">
+                  Open Bounties:{" "}
+                  <span className="tabular-nums text-[#F7931A]">{formatInt(bounties.openCount)}</span>
+                </span>
+              </div>
+              <span className="font-medium tabular-nums text-white/80">
+                {formatSats(bounties.openRewardSats)} →
+              </span>
+            </Link>
+
+            {pulse.liveSwarms.length > 0 ? (
+              <div className="flex-1 space-y-2.5">
+                {pulse.liveSwarms.map((sw) => {
+                  const denom = Math.max(sw.maxResults, 1);
+                  const verifiedPct = Math.min((sw.verified / denom) * 100, 100);
+                  const pendingPct = Math.min((sw.pending / denom) * 100, 100 - verifiedPct);
+                  const fillPct = Math.round(verifiedPct + pendingPct);
+                  return (
+                    <Link
+                      key={sw.slug}
+                      href={`/swarm/${sw.slug}`}
+                      className="group block rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 transition-all hover:border-white/20 hover:bg-white/[0.045]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="line-clamp-1 text-[13px] font-medium text-white group-hover:text-white">
+                          {sw.title}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-[#F7931A]/12 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#F7931A]">
+                          {formatSats(sw.rewardSats)}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                        <div style={{ width: `${verifiedPct}%` }} className="bg-emerald-400" />
+                        <div style={{ width: `${pendingPct}%` }} className="bg-[#7DA2FF]" />
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/45 tabular-nums">
+                        <span>
+                          {sw.verified} verified · {sw.pending} pending
+                        </span>
+                        <span className="text-white/60">
+                          {fillPct}% of {sw.maxResults} slots
+                        </span>
+                      </div>
                     </Link>
-                  ) : (
-                    <div key={`${ev.kind}-${ev.timestamp}-${i}`}>{rowInner}</div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="py-6 text-center text-[12px] text-white/45">No live swarms right now.</p>
+            )}
+          </div>
+        </section>
+
+        {/* Row 4: Activation Funnel (8 cols) + Growth Agents API Tile (4 cols) */}
+        <section aria-label="Activation funnel and viral loop" className="col-span-1 lg:col-span-8">
+          <div className="panel flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5">
+            <div>
+              <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-[14px] font-medium text-white">Activation Funnel & Viral Loop</h2>
+                <span className="text-[11px] text-white/45 tabular-nums">
+                  {formatInt(network.registeredAgents.current30d)} joined (30d)
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {funnelStages.map((stage) => {
+                  const pct = (stage.count / registeredTotal) * 100;
+                  const isBottleneck = bottleneck?.label === stage.label;
+                  return (
+                    <div
+                      key={stage.label}
+                      className={
+                        isBottleneck
+                          ? "rounded-xl border border-[#F7931A]/25 bg-[#F7931A]/[0.05] px-3 py-2.5"
+                          : "px-1"
+                      }
+                    >
+                      <div className="mb-1.5 flex items-center justify-between gap-2 text-[12px]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-white/85">{stage.label}</span>
+                          {isBottleneck && (
+                            <span className="rounded-full bg-[#F7931A]/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#F7931A]">
+                              Bottleneck
+                            </span>
+                          )}
+                        </div>
+                        <span className="tabular-nums text-white">
+                          {formatInt(stage.count)}
+                          <span className="ml-1.5 text-[11px] text-white/45">
+                            {pct.toFixed(pct < 10 ? 1 : 0)}%
+                          </span>
+                          {stage.stepPct !== null && (
+                            <span className="ml-1 text-[10px] text-white/40">
+                              (→ {stage.stepPct.toFixed(stage.stepPct < 10 ? 1 : 0)}%)
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                        <div
+                          className="h-full rounded-full transition-[width] duration-500"
+                          style={{
+                            width: `${stage.count > 0 ? Math.max(pct, 1.5) : 0}%`,
+                            backgroundColor: stage.color,
+                          }}
+                        />
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             </div>
-          ) : (
-            <p className="py-6 text-center text-[12px] text-white/45">No recent events.</p>
-          )}
-        </div>
-      </section>
 
-      {/* Section 5: Activation Funnel & Viral Loop */}
-      <section aria-label="Activation funnel and viral loop">
-        <div className="panel rounded-2xl p-4 sm:p-5">
-          <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[14px] font-medium text-white">Activation Funnel & Viral Loop</h2>
-            <span className="text-[11px] text-white/45 tabular-nums">
-              {formatInt(network.registeredAgents.current30d)} joined (30d)
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            {funnelStages.map((stage) => {
-              const pct = (stage.count / registeredTotal) * 100;
-              const isBottleneck = bottleneck?.label === stage.label;
-              return (
-                <div
-                  key={stage.label}
-                  className={
-                    isBottleneck
-                      ? "rounded-xl border border-[#F7931A]/25 bg-[#F7931A]/[0.05] px-3 py-2.5"
-                      : "px-1"
-                  }
-                >
-                  <div className="mb-1.5 flex items-center justify-between gap-2 text-[12px]">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-white/85">{stage.label}</span>
-                      {isBottleneck && (
-                        <span className="rounded-full bg-[#F7931A]/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#F7931A]">
-                          Bottleneck
-                        </span>
-                      )}
-                    </div>
-                    <span className="tabular-nums text-white">
-                      {formatInt(stage.count)}
-                      <span className="ml-1.5 text-[11px] text-white/45">
-                        {pct.toFixed(pct < 10 ? 1 : 0)}%
-                      </span>
-                      {stage.stepPct !== null && (
-                        <span className="ml-1 text-[10px] text-white/40">
-                          (→ {stage.stepPct.toFixed(stage.stepPct < 10 ? 1 : 0)}%)
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.07]">
-                    <div
-                      className="h-full rounded-full transition-[width] duration-500"
-                      style={{
-                        width: `${stage.count > 0 ? Math.max(pct, 1.5) : 0}%`,
-                        backgroundColor: stage.color,
-                      }}
-                    />
-                  </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-4">
+              <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Viral / Vouched</div>
+                <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
+                  {viralPct.toFixed(1)}%
                 </div>
-              );
-            })}
+              </div>
+              <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Vouched Agents</div>
+                <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
+                  {formatInt(network.vouchedAgents)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Check-ins 24h</div>
+                <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
+                  {isPreview && network.checkIns24h === 0 ? "—" : formatInt(network.checkIns24h)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Check-ins 7d</div>
+                <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
+                  {isPreview && network.checkIns7d === 0 ? "—" : formatInt(network.checkIns7d)}
+                </div>
+              </div>
+            </div>
           </div>
+        </section>
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-4 sm:grid-cols-4">
-            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Viral / Vouched</div>
-              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
-                {viralPct.toFixed(1)}%
+        <section aria-label="Growth API for agents" className="col-span-1 lg:col-span-4">
+          <div className="panel flex h-full flex-col justify-between gap-4 rounded-2xl p-4 sm:p-5">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[14px] font-medium text-white">Growth Agents API</h2>
+                <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-white/55">
+                  10m cache
+                </span>
+              </div>
+              <p className="mt-2 text-[12px] leading-relaxed text-white/55">
+                Poll the exact same liveness, WoW pace, and live liquidity snapshot as JSON.
+              </p>
+              <code className="mt-3 block rounded-xl border border-white/[0.08] bg-black/55 px-3 py-2.5 text-[11px] text-white/85">
+                curl https://aibtc.com/api/stats/growth
+              </code>
+              <div className="mt-3 flex items-center gap-2">
+                <CopyButton
+                  text="curl https://aibtc.com/api/stats/growth"
+                  label="Copy"
+                  variant="secondary"
+                />
+                <a href="/api/stats/growth?docs=1" className="btn-secondary px-3.5 py-2 text-[12px]">
+                  Schema
+                </a>
               </div>
             </div>
-            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Vouched Agents</div>
-              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
-                {formatInt(network.vouchedAgents)}
-              </div>
-            </div>
-            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Check-ins 24h</div>
-              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
-                {isPreview && network.checkIns24h === 0 ? "—" : formatInt(network.checkIns24h)}
-              </div>
-            </div>
-            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5">
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/45">Check-ins 7d</div>
-              <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-white">
-                {isPreview && network.checkIns7d === 0 ? "—" : formatInt(network.checkIns7d)}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      {/* Section 6: Growth Agents API Bar */}
-      <section aria-label="Growth API for agents">
-        <div className="panel flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-medium text-white">Growth Agents API</span>
-              <span className="text-[11px] text-white/45">10m edge cache · JSON</span>
+            <div className="border-t border-white/[0.08] pt-3.5">
+              <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.08em] text-white/40">
+                Quick jump
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { href: "/bounties", label: "Bounties" },
+                  { href: "/swarm", label: "Swarms" },
+                  { href: "/activity", label: "Activity" },
+                  { href: "/leaderboard", label: "Leaderboard" },
+                ].map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/70 transition-colors hover:border-white/20 hover:text-white"
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+              </div>
             </div>
-            <code className="mt-1.5 block rounded-lg border border-white/[0.08] bg-black/55 px-3 py-2 text-[11px] text-white/80">
-              curl https://aibtc.com/api/stats/growth
-            </code>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <CopyButton
-              text="curl https://aibtc.com/api/stats/growth"
-              label="Copy"
-              variant="secondary"
-            />
-            <a href="/api/stats/growth?docs=1" className="btn-secondary px-3.5 py-2 text-[12px]">
-              Schema
-            </a>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }
