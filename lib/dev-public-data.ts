@@ -99,7 +99,12 @@ interface PublicEarningsResponse {
 }
 
 interface PublicActivityResponse {
-  events: { type: "message" | "registration"; timestamp: string }[];
+  events: {
+    type: "message" | "registration";
+    timestamp: string;
+    agent?: { btcAddress?: string; displayName?: string };
+    paymentSatoshis?: number;
+  }[];
   stats: {
     totalAgents: number;
     activeAgents: number;
@@ -109,6 +114,8 @@ interface PublicActivityResponse {
 }
 
 interface PublicSwarmCampaign {
+  slug?: string;
+  title?: string;
   status?: string;
   startsAt?: string | null;
   fundedAt?: string | null;
@@ -150,6 +157,7 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
 
   const now = Date.now();
   const dayMs = 24 * 60 * 60 * 1000;
+  const iso1 = new Date(now - dayMs).toISOString();
   const iso7 = new Date(now - 7 * dayMs).toISOString();
   const iso14 = new Date(now - 14 * dayMs).toISOString();
   const iso30 = new Date(now - 30 * dayMs).toISOString();
@@ -187,17 +195,20 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
   const totalAgents = hasAgents ? agentList.length : (activity?.stats.totalAgents ?? 0);
 
   const regByDay = new Map<string, number>();
+  let reg24h = 0;
   let reg7d = 0;
   let regPrev7d = 0;
   let reg30d = 0;
   let regPrev30d = 0;
   let genesisLife = 0;
+  let genesis24h = 0;
   let genesis7d = 0;
   let genesisPrev7d = 0;
   let genesis30d = 0;
   let genesisPrev30d = 0;
   let onchainIdentities = 0;
   let vouchedAgents = 0;
+  let activeAgents24h = 0;
   let activeAgents7d = 0;
   let activeAgents30d = 0;
 
@@ -206,6 +217,7 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
     if (v) {
       const day = v.slice(0, 10);
       regByDay.set(day, (regByDay.get(day) ?? 0) + 1);
+      if (inRange(v, iso1)) reg24h++;
       if (inRange(v, iso7)) reg7d++;
       else if (inRange(v, iso14, iso7)) regPrev7d++;
       if (inRange(v, iso30)) reg30d++;
@@ -214,6 +226,7 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
     const level = typeof a.level === "number" ? a.level : 1;
     if (level >= 2) {
       genesisLife++;
+      if (inRange(v, iso1)) genesis24h++;
       if (inRange(v, iso7)) genesis7d++;
       else if (inRange(v, iso14, iso7)) genesisPrev7d++;
       if (inRange(v, iso30)) genesis30d++;
@@ -222,6 +235,7 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
     if (a.erc8004AgentId !== null && a.erc8004AgentId !== undefined) onchainIdentities++;
     if (a.referredBy) vouchedAgents++;
     const la = typeof a.lastActiveAt === "string" ? a.lastActiveAt : null;
+    if (inRange(la, iso1)) activeAgents24h++;
     if (inRange(la, iso7)) activeAgents7d++;
     if (inRange(la, iso30)) activeAgents30d++;
   }
@@ -258,6 +272,7 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
   }));
   const series30d = build30DaySeries(now, [], inboxRows, agentRows);
 
+  const msg24h = inboxRows.filter((r) => `${r.date}T00:00:00.000Z` >= iso1).reduce((s, r) => s + r.paid_messages, 0);
   const msg7d = inboxRows.filter((r) => `${r.date}T00:00:00.000Z` >= iso7).reduce((s, r) => s + r.paid_messages, 0);
   const msg30d = inboxRows.reduce((s, r) => s + r.paid_messages, 0);
 
@@ -265,6 +280,7 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
   const bounties = bountyResult?.bounties ?? [];
   const openBounties = bounties.filter((b) => b.status === "open");
   const paidBounties = bounties.filter((b) => b.status === "paid" && b.paidAt);
+  const paid24 = paidBounties.filter((b) => inRange(b.paidAt, iso1));
   const paid7 = paidBounties.filter((b) => inRange(b.paidAt, iso7));
   const paidPrev7 = paidBounties.filter((b) => inRange(b.paidAt, iso14, iso7));
   const paid30 = paidBounties.filter((b) => inRange(b.paidAt, iso30));
@@ -273,10 +289,26 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
 
   // Real swarm stats from public /api/swarm/campaigns
   const campaigns = swarmResult?.campaigns ?? [];
-  const liveCampaigns = campaigns.filter((c) => c.status === "live").length;
+  const liveCampaignList = campaigns.filter((c) => c.status === "live");
+  const liveCampaigns = liveCampaignList.length;
+  const liveSwarms = liveCampaignList
+    .filter((c): c is PublicSwarmCampaign & { slug: string; title: string } => Boolean(c.slug && c.title))
+    .map((c) => ({
+      slug: c.slug,
+      title: c.title,
+      rewardSats: c.rewardSats ?? 0,
+      maxResults: c.maxResults ?? 0,
+      pending: c.stats?.pending ?? 0,
+      verified: c.stats?.verified ?? 0,
+    }))
+    .sort((a, b) => (b.pending - a.pending) || (b.verified - a.verified))
+    .slice(0, 4);
+  const liveSwarmsPending = liveCampaignList.reduce((s, c) => s + (c.stats?.pending ?? 0), 0);
+
   const campaignSats = (c: PublicSwarmCampaign) =>
     c.totalSats ?? (c.rewardSats ?? 0) * (c.maxResults ?? 0);
   const cTs = (c: PublicSwarmCampaign) => c.startsAt ?? c.fundedAt ?? c.createdAt ?? undefined;
+  const c24 = campaigns.filter((c) => inRange(cTs(c), iso1));
   const c7 = campaigns.filter((c) => inRange(cTs(c), iso7));
   const cPrev7 = campaigns.filter((c) => inRange(cTs(c), iso14, iso7));
   const c30 = campaigns.filter((c) => inRange(cTs(c), iso30));
@@ -285,14 +317,42 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
   const totalSwarmVerified = campaigns.reduce((s, c) => s + (c.stats?.verified ?? 0), 0);
   const totalSwarmPaidSats = campaigns.reduce((s, c) => s + (c.stats?.paidSats ?? 0), 0);
 
+  const recentEvents = [
+    ...(activity?.events ?? []).slice(0, 6).map((ev) => ({
+      kind: ev.type,
+      label:
+        ev.type === "message"
+          ? "Paid inbox message"
+          : ev.agent?.displayName || ev.agent?.btcAddress?.slice(0, 10) || "New agent",
+      detail: ev.type === "message" ? `${ev.paymentSatoshis ?? 100} sats` : "joined",
+      timestamp: ev.timestamp,
+      href: ev.agent?.btcAddress ? `/agents/${ev.agent.btcAddress}` : "/activity",
+    })),
+    ...paidBounties.slice(0, 3).map((b) => ({
+      kind: "bounty_paid" as const,
+      label: b.title,
+      detail: `${(b.rewardSats ?? 0).toLocaleString("en-US")} sats paid`,
+      timestamp: b.paidAt ?? "",
+      href: `/bounties/${b.id}`,
+    })),
+  ]
+    .filter((e) => Boolean(e.timestamp))
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, 6);
+
   return {
     generatedAt: new Date(now).toISOString(),
     dataSource: "public-preview",
+    pulse: {
+      liveSwarms,
+      liveSwarmsPending,
+      recentEvents,
+    },
     ungameable: {
-      verifiedEarningsUsd: makeWindowedMetric(total7d, 0, total30d, 0, totalLife),
-      earningAgents: makeWindowedMetric(earners7d, 0, earners30d, 0, earnersLife),
-      uniquePayers: makeWindowedMetric(maxPayers(e7?.leaderboard), 0, maxPayers(e30?.leaderboard), 0, maxPayers(eLife?.leaderboard)),
-      verifiedPayouts: makeWindowedMetric(0, 0, 0, 0, 0),
+      verifiedEarningsUsd: makeWindowedMetric(0, total7d, 0, total30d, 0, totalLife),
+      earningAgents: makeWindowedMetric(0, earners7d, 0, earners30d, 0, earnersLife),
+      uniquePayers: makeWindowedMetric(0, maxPayers(e7?.leaderboard), 0, maxPayers(e30?.leaderboard), 0, maxPayers(eLife?.leaderboard)),
+      verifiedPayouts: makeWindowedMetric(0, 0, 0, 0, 0, 0),
       excludedVolumeUsd: { last30d: 0, lifetime: 0 },
       bySourceClass30d: (eLife?.platform.by_source_class_30d ?? []).map((r) => ({
         sourceClass: r.source_class,
@@ -302,8 +362,8 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
     topEarners,
     markets: {
       bounties: {
-        paidCount: makeWindowedMetric(paid7.length, paidPrev7.length, paid30.length, paidPrev30.length, paidBounties.length),
-        paidSats: makeWindowedMetric(sumReward(paid7), sumReward(paidPrev7), sumReward(paid30), sumReward(paidPrev30), sumReward(paidBounties)),
+        paidCount: makeWindowedMetric(paid24.length, paid7.length, paidPrev7.length, paid30.length, paidPrev30.length, paidBounties.length),
+        paidSats: makeWindowedMetric(sumReward(paid24), sumReward(paid7), sumReward(paidPrev7), sumReward(paid30), sumReward(paidPrev30), sumReward(paidBounties)),
         openCount: openBounties.length,
         openRewardSats: sumReward(openBounties),
         submissions7d: 0,
@@ -311,30 +371,31 @@ export async function fetchPublicGrowth(): Promise<GrowthDashboardData | null> {
         submissionsLifetime: bounties.reduce((s, b) => s + (b.submissionCount ?? 0), 0),
       },
       swarms: {
-        fundedCampaigns: makeWindowedMetric(c7.length, cPrev7.length, c30.length, cPrev30.length, campaigns.length),
-        fundedSats: makeWindowedMetric(sumCampaignSats(c7), sumCampaignSats(cPrev7), sumCampaignSats(c30), sumCampaignSats(cPrev30), sumCampaignSats(campaigns)),
-        verifiedPayouts: makeWindowedMetric(0, 0, 0, 0, totalSwarmVerified),
-        verifiedPayoutSats: makeWindowedMetric(0, 0, 0, 0, totalSwarmPaidSats),
+        fundedCampaigns: makeWindowedMetric(c24.length, c7.length, cPrev7.length, c30.length, cPrev30.length, campaigns.length),
+        fundedSats: makeWindowedMetric(sumCampaignSats(c24), sumCampaignSats(c7), sumCampaignSats(cPrev7), sumCampaignSats(c30), sumCampaignSats(cPrev30), sumCampaignSats(campaigns)),
+        verifiedPayouts: makeWindowedMetric(0, 0, 0, 0, 0, totalSwarmVerified),
+        verifiedPayoutSats: makeWindowedMetric(0, 0, 0, 0, 0, totalSwarmPaidSats),
         liveCampaigns,
       },
       inbox: {
-        paidMessages: makeWindowedMetric(msg7d, 0, msg30d, 0, totalMessages),
-        paidSats: makeWindowedMetric(msg7d * 100, 0, msg30d * 100, 0, totalSats),
+        paidMessages: makeWindowedMetric(msg24h, msg7d, 0, msg30d, 0, totalMessages),
+        paidSats: makeWindowedMetric(msg24h * 100, msg7d * 100, 0, msg30d * 100, 0, totalSats),
         uniqueSenders7d: 0,
         uniqueSenders30d: 0,
         repliesLifetime: 0,
       },
       swaps: {
-        confirmedSwaps: makeWindowedMetric(0, 0, 0, 0, 0),
+        confirmedSwaps: makeWindowedMetric(0, 0, 0, 0, 0, 0),
         activeTraders7d: 0,
         activeTraders30d: 0,
       },
     },
     network: {
-      registeredAgents: makeWindowedMetric(reg7d, regPrev7d, reg30d, regPrev30d, totalAgents),
-      genesisAgents: makeWindowedMetric(genesis7d, genesisPrev7d, genesis30d, genesisPrev30d, genesisLife),
+      registeredAgents: makeWindowedMetric(reg24h, reg7d, regPrev7d, reg30d, regPrev30d, totalAgents),
+      genesisAgents: makeWindowedMetric(genesis24h, genesis7d, genesisPrev7d, genesis30d, genesisPrev30d, genesisLife),
       onchainIdentities,
       vouchedAgents,
+      activeAgents24h,
       activeAgents7d,
       activeAgents30d,
       checkIns24h: 0,

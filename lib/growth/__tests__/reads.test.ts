@@ -57,7 +57,8 @@ describe("computeDeltaPct", () => {
 
 describe("makeWindowedMetric", () => {
   it("attaches deltas for 7d and 30d windows", () => {
-    expect(makeWindowedMetric(120, 80, 300, 300, 900)).toEqual({
+    expect(makeWindowedMetric(18, 120, 80, 300, 300, 900)).toEqual({
+      current24h: 18,
       current7d: 120,
       prior7d: 80,
       delta7dPct: 50,
@@ -165,7 +166,7 @@ describe("getGrowthDashboardData", () => {
         first: { sub_7d: 14, sub_30d: 40, sub_life: 110 },
       },
       {
-        match: (s) => s.includes("FROM campaigns"),
+        match: (s) => s.includes("funded_7d"),
         first: {
           funded_7d: 2,
           funded_prev_7d: 1,
@@ -240,6 +241,7 @@ describe("getGrowthDashboardData", () => {
           reg_life: 320,
           onchain_ids: 95,
           vouched: 60,
+          active_24h: 48,
           active_7d: 85,
           active_30d: 160,
           checkins_24h: 42,
@@ -275,11 +277,26 @@ describe("getGrowthDashboardData", () => {
           },
         ],
       },
+      {
+        match: (s) => s.includes("LEFT JOIN submissions"),
+        all: [
+          {
+            slug: "live-swarm-1",
+            title: "Live Research Swarm",
+            reward_sats: 1000,
+            max_results: 20,
+            pending: 7,
+            verified: 3,
+          },
+        ],
+      },
     ]);
 
     const data = await getGrowthDashboardData(db, FIXED_NOW);
     expect(data.generatedAt).toBe("2026-12-29T15:00:00.000Z");
     expect(data.dataSource).toBe("d1");
+    expect(data.pulse.liveSwarmsPending).toBe(7);
+    expect(data.pulse.liveSwarms).toHaveLength(1);
     expect(data.topEarners).toEqual([
       {
         stxAddress: "SP123",
@@ -304,6 +321,7 @@ describe("getGrowthDashboardData", () => {
     expect(data.markets.inbox.repliesLifetime).toBe(210);
     expect(data.markets.swaps.confirmedSwaps.lifetime).toBe(190);
     expect(data.network.registeredAgents.lifetime).toBe(320);
+    expect(data.network.activeAgents24h).toBe(48);
     expect(data.network.genesisAgents.lifetime).toBe(180);
     expect(data.series30d).toHaveLength(30);
     expect(data.series30d[29]).toEqual({

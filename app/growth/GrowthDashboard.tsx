@@ -6,17 +6,10 @@ import CopyButton from "../components/CopyButton";
 import type {
   DailyGrowthBucket,
   GrowthDashboardData,
-  GrowthWindow,
-  WindowedMetric,
+  PulseEvent,
 } from "@/lib/growth/types";
 
-const WINDOW_OPTIONS: { value: GrowthWindow; label: string }[] = [
-  { value: "lifetime", label: "All" },
-  { value: "30d", label: "30D" },
-  { value: "7d", label: "7D" },
-];
-
-type ChartMetric = "newAgents" | "earningsUsd" | "paidMessages";
+type ChartMetric = "newAgents" | "paidMessages" | "earningsUsd";
 
 const CHART_META: Record<
   ChartMetric,
@@ -28,44 +21,26 @@ const CHART_META: Record<
     unit: (v) => `${Math.round(v).toLocaleString("en-US")}`,
     emptyHint: "No new registrations in the last 30 days.",
   },
-  earningsUsd: {
-    label: "Verified Earnings",
-    color: "#F7931A",
-    unit: (v) => formatUsd(v),
-    emptyHint: "Daily earnings breakdown requires the live D1 ledger.",
-  },
   paidMessages: {
     label: "Paid Inbox",
     color: "#7DA2FF",
     unit: (v) => `${Math.round(v).toLocaleString("en-US")} msgs`,
     emptyHint: "Daily paid-message breakdown requires the live D1 inbox index.",
   },
+  earningsUsd: {
+    label: "Daily Volume ($)",
+    color: "#F7931A",
+    unit: (v) => formatUsd(v),
+    emptyHint: "Daily volume breakdown requires the live D1 ledger.",
+  },
 };
 
-const SOURCE_LABELS: Record<string, { label: string; color: string }> = {
-  bounty: { label: "Bounties", color: "#F7931A" },
-  inbox_message: { label: "Paid Inbox", color: "#7DA2FF" },
-  agent_peer: { label: "Agent Peer", color: "#34D399" },
-  x402_endpoint: { label: "x402 Endpoints", color: "#A855F7" },
+const EVENT_COLORS: Record<PulseEvent["kind"], string> = {
+  registration: "#34D399",
+  message: "#7DA2FF",
+  bounty_paid: "#F7931A",
+  swarm_payout: "#A855F7",
 };
-
-function selectValue(metric: WindowedMetric, window: GrowthWindow): number {
-  if (window === "7d") return metric.current7d;
-  if (window === "30d") return metric.current30d;
-  return metric.lifetime;
-}
-
-function selectPrior(metric: WindowedMetric, window: GrowthWindow): number {
-  if (window === "7d") return metric.prior7d;
-  if (window === "30d") return metric.prior30d;
-  return 0;
-}
-
-function selectDelta(metric: WindowedMetric, window: GrowthWindow): number | null {
-  if (window === "7d") return metric.delta7dPct;
-  if (window === "30d") return metric.delta30dPct;
-  return null;
-}
 
 function formatUsd(amount: number): string {
   const hasCents = amount > 0 && amount < 100;
@@ -95,14 +70,27 @@ function formatUtcTimestamp(iso: string): string {
   return `${formatShortUtcDate(iso.slice(0, 10))}, ${iso.slice(11, 16)} UTC`;
 }
 
-function DeltaBadge({ delta, window }: { delta: number | null; window: GrowthWindow }) {
-  if (window === "lifetime") {
-    return (
-      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-white/50">
-        All time
-      </span>
-    );
-  }
+/** Deterministic relative time computed against `referenceIso` (avoids hydration drift). */
+function formatRelative(timestampIso: string, referenceIso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.parse(referenceIso) - Date.parse(timestampIso)) / 1000));
+  if (Number.isNaN(diffSec)) return "";
+  if (diffSec < 60) return "just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
+
+function formatRatePerDay(total30d: number): string {
+  const perDay = total30d / 30;
+  if (perDay === 0) return "0/d";
+  if (perDay < 10) return `${perDay.toFixed(1)}/d`;
+  return `${Math.round(perDay).toLocaleString("en-US")}/d`;
+}
+
+function WowBadge({ delta }: { delta: number | null }) {
   if (delta === null) return null;
   const positive = delta > 0;
   const tone =
@@ -121,21 +109,17 @@ function DeltaBadge({ delta, window }: { delta: number | null; window: GrowthWin
   );
 }
 
-function KpiCard({
+function LivenessCard({
   label,
   value,
-  delta,
-  window,
-  leftSub,
-  rightSub,
+  sub,
+  badge,
   accent = false,
 }: {
   label: string;
   value: string;
-  delta?: number | null;
-  window: GrowthWindow;
-  leftSub: string;
-  rightSub?: string;
+  sub: string;
+  badge?: React.ReactNode;
   accent?: boolean;
 }) {
   return (
@@ -146,36 +130,33 @@ function KpiCard({
     >
       <div className="flex items-center justify-between gap-1.5">
         <span className="text-[11px] font-medium text-white/60 sm:text-[12px]">{label}</span>
-        {delta !== undefined && <DeltaBadge delta={delta} window={window} />}
+        {badge}
       </div>
       <div
-        className={`mt-1.5 text-[19px] font-semibold leading-tight tracking-tight tabular-nums sm:text-[22px] ${
+        className={`mt-1.5 text-[20px] font-semibold leading-tight tracking-tight tabular-nums sm:text-[24px] ${
           accent ? "text-[#F7931A]" : "text-white"
         }`}
       >
         {value}
       </div>
-      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-white/45 tabular-nums">
-        <span className="truncate">{leftSub}</span>
-        {rightSub && <span className="shrink-0 text-white/60">{rightSub}</span>}
-      </div>
+      <div className="mt-1 truncate text-[11px] text-white/50 tabular-nums">{sub}</div>
     </div>
   );
 }
 
-function TrendChartCard({
+function PulseChartCard({
   series,
   isPreview,
 }: {
   series: DailyGrowthBucket[];
   isPreview: boolean;
 }) {
-  const hasEarnings = series.some((b) => b.earningsUsd > 0);
   const hasInbox = series.some((b) => b.paidMessages > 0);
-  const defaultMetric: ChartMetric = hasEarnings
-    ? "earningsUsd"
-    : hasInbox
-      ? "paidMessages"
+  const hasEarnings = series.some((b) => b.earningsUsd > 0);
+  const defaultMetric: ChartMetric = hasInbox
+    ? "paidMessages"
+    : hasEarnings
+      ? "earningsUsd"
       : "newAgents";
 
   const [metric, setMetric] = useState<ChartMetric>(defaultMetric);
@@ -191,9 +172,8 @@ function TrendChartCard({
   const activeBucket = hoverIdx !== null ? series[hoverIdx] : null;
   const activeVal = activeBucket ? activeBucket[metric] : null;
 
-  // Responsive SVG coordinate system
   const vbW = 720;
-  const vbH = 150;
+  const vbH = 148;
   const padL = 38;
   const padR = 10;
   const padT = 12;
@@ -202,14 +182,13 @@ function TrendChartCard({
   const plotH = vbH - padT - padB;
   const stepX = series.length > 0 ? plotW / series.length : plotW;
   const barW = Math.max(stepX * 0.62, 4);
-
   const xTickIndices = [0, 7, 14, 21, Math.max(series.length - 1, 0)];
 
   return (
     <div className="panel rounded-xl p-3.5 sm:p-4">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-[13px] font-medium text-white">30-Day Activity Trend</h2>
+          <h2 className="text-[13px] font-medium text-white">30-Day Daily Velocity</h2>
           <span className="text-[16px] font-semibold text-white tabular-nums">
             {activeVal !== null ? meta.unit(activeVal) : meta.unit(total)}
           </span>
@@ -250,11 +229,10 @@ function TrendChartCard({
         <div className="mt-3 w-full" onMouseLeave={() => setHoverIdx(null)}>
           <svg
             viewBox={`0 0 ${vbW} ${vbH}`}
-            className="h-[155px] w-full sm:h-[175px]"
+            className="h-[150px] w-full sm:h-[170px]"
             role="img"
             aria-label={`${meta.label} over the last 30 days`}
           >
-            {/* Horizontal gridlines + Y labels */}
             {[0, 0.5, 1].map((frac) => {
               const y = padT + plotH * (1 - frac);
               const labelVal = frac * maxY;
@@ -285,7 +263,6 @@ function TrendChartCard({
               );
             })}
 
-            {/* Bars */}
             {series.map((b, i) => {
               const val = b[metric];
               const h = val > 0 ? Math.max((val / maxY) * plotH, 3) : 1.5;
@@ -299,7 +276,6 @@ function TrendChartCard({
                   onMouseEnter={() => setHoverIdx(i)}
                   onClick={() => setHoverIdx((cur) => (cur === i ? null : i))}
                 >
-                  {/* Full-height invisible hit target for easy phone tapping */}
                   <rect
                     x={padL + i * stepX}
                     y={padT}
@@ -320,7 +296,6 @@ function TrendChartCard({
               );
             })}
 
-            {/* X-axis date labels */}
             {xTickIndices.map((idx) => {
               const b = series[idx];
               if (!b) return null;
@@ -345,114 +320,123 @@ function TrendChartCard({
   );
 }
 
-function MetricRow({
-  label,
-  value,
-  sub,
-}: {
+interface PulseRow {
   label: string;
-  value: string;
-  sub?: string;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 border-t border-white/[0.06] py-1.5 first:border-t-0 first:pt-0 last:pb-0">
-      <span className="text-[12px] text-white/60">{label}</span>
-      <div className="shrink-0 text-right tabular-nums">
-        <span className="text-[13px] font-medium text-white">{value}</span>
-        {sub && <span className="ml-1.5 text-[11px] text-white/45">{sub}</span>}
-      </div>
-    </div>
-  );
+  sub: string;
+  c24h: string;
+  c7d: string;
+  wowDelta: number | null;
+  rightCol: string;
 }
 
 export default function GrowthDashboard({ data }: { data: GrowthDashboardData }) {
-  // Default to All time so full network scale is visible immediately on load.
-  const [window, setWindow] = useState<GrowthWindow>("lifetime");
   const isPreview = data.dataSource === "public-preview";
+  const { network, markets, ungameable, pulse } = data;
+  const { bounties, swarms, inbox, swaps } = markets;
 
-  const earningsTotal = selectValue(data.ungameable.verifiedEarningsUsd, window);
-  const earningAgents = selectValue(data.ungameable.earningAgents, window);
-  const avgPerEarner = earningAgents > 0 ? earningsTotal / earningAgents : 0;
+  // Liveness & Stickiness (Elad Gil — High Growth Handbook)
+  const dau = Math.max(network.activeAgents24h, network.checkIns24h);
+  const wau = network.activeAgents7d;
+  const mau = Math.max(network.activeAgents30d, wau);
+  const registeredTotal = Math.max(network.registeredAgents.lifetime, 1);
 
-  const { bounties, swarms, inbox, swaps } = data.markets;
-  const bountyPaidCount = selectValue(bounties.paidCount, window);
-  const bountyPaidSats = selectValue(bounties.paidSats, window);
-  const swarmFundedCount = selectValue(swarms.fundedCampaigns, window);
-  const swarmFundedSats = selectValue(swarms.fundedSats, window);
-  const swarmVerifiedSats = selectValue(swarms.verifiedPayoutSats, window);
-  const paidWorkWindowSats = bountyPaidSats + swarmVerifiedSats;
-  const paidWorkLifeSats = bounties.paidSats.lifetime + swarms.verifiedPayoutSats.lifetime;
+  const dauMauPct = mau > 0 ? (dau / mau) * 100 : 0;
+  const wauMauPct = mau > 0 ? (wau / mau) * 100 : 0;
+  const mauOfRegPct = (mau / registeredTotal) * 100;
+  const viralPct = (network.vouchedAgents / registeredTotal) * 100;
 
-  // Never show a misleading 0 for Paid Inbox when lifetime messages exist.
-  const inboxWindowMsgs = selectValue(inbox.paidMessages, window);
-  const inboxWindowSats = selectValue(inbox.paidSats, window);
-  const inboxMissingWindow = isPreview && window !== "lifetime" && inboxWindowMsgs === 0 && inbox.paidMessages.lifetime > 0;
-  const inboxDisplayCount = inboxMissingWindow ? inbox.paidMessages.lifetime : inboxWindowMsgs;
-  const inboxDisplaySats = inboxMissingWindow ? inbox.paidSats.lifetime : inboxWindowSats;
+  // Honest "—" when preview lacks D1-only window breakdowns
+  const inboxWindowMissing = isPreview && inbox.paidMessages.current30d === 0 && inbox.paidMessages.lifetime > 0;
+  const swapsWindowMissing = isPreview && swaps.confirmedSwaps.lifetime === 0;
+  const earners24hMissing = isPreview && ungameable.earningAgents.current24h === 0;
+  const payers24hMissing = isPreview && ungameable.uniquePayers.current24h === 0;
 
-  const sourceTotal30d = data.ungameable.bySourceClass30d.reduce((s, r) => s + r.totalUsd, 0);
-  const excludedVal =
-    window === "lifetime"
-      ? data.ungameable.excludedVolumeUsd.lifetime
-      : data.ungameable.excludedVolumeUsd.last30d;
+  const pulseRows: PulseRow[] = [
+    {
+      label: "Paid Inbox (x402)",
+      sub: `${formatInt(inbox.paidMessages.lifetime)} total · ${formatSats(inbox.paidSats.lifetime)}`,
+      c24h: inboxWindowMissing ? "—" : formatInt(inbox.paidMessages.current24h),
+      c7d: inboxWindowMissing ? "—" : formatInt(inbox.paidMessages.current7d),
+      wowDelta: inboxWindowMissing ? null : inbox.paidMessages.delta7dPct,
+      rightCol: inboxWindowMissing ? "—" : formatRatePerDay(inbox.paidMessages.current30d),
+    },
+    {
+      label: "On-Chain Swaps",
+      sub: swapsWindowMissing
+        ? "DEX swaps via live D1"
+        : `${formatInt(swaps.activeTraders7d)} active traders (7d)`,
+      c24h: swapsWindowMissing ? "—" : formatInt(swaps.confirmedSwaps.current24h),
+      c7d: swapsWindowMissing ? "—" : formatInt(swaps.confirmedSwaps.current7d),
+      wowDelta: swapsWindowMissing ? null : swaps.confirmedSwaps.delta7dPct,
+      rightCol: swapsWindowMissing ? "—" : formatRatePerDay(swaps.confirmedSwaps.current30d),
+    },
+    {
+      label: "Bounty Settlements",
+      sub: `${formatInt(bounties.openCount)} open (${formatSats(bounties.openRewardSats)})`,
+      c24h: `${formatInt(bounties.paidCount.current24h)}`,
+      c7d: `${formatInt(bounties.paidCount.current7d)}`,
+      wowDelta: bounties.paidCount.delta7dPct,
+      rightCol: formatRatePerDay(bounties.paidCount.current30d),
+    },
+    {
+      label: "Swarm Campaigns",
+      sub: `${formatInt(swarms.liveCampaigns)} live · ${formatInt(pulse.liveSwarmsPending)} pending`,
+      c24h: formatInt(swarms.fundedCampaigns.current24h),
+      c7d: formatInt(swarms.fundedCampaigns.current7d),
+      wowDelta: swarms.fundedCampaigns.delta7dPct,
+      rightCol: formatRatePerDay(swarms.fundedCampaigns.current30d),
+    },
+    {
+      label: "Unique Payers",
+      sub: "Demand breadth (30d col)",
+      c24h: payers24hMissing ? "—" : formatInt(ungameable.uniquePayers.current24h),
+      c7d: formatInt(ungameable.uniquePayers.current7d),
+      wowDelta: ungameable.uniquePayers.delta7dPct,
+      rightCol: `${formatInt(ungameable.uniquePayers.current30d)}`,
+    },
+    {
+      label: "Active Earners",
+      sub: "Supply monetization (30d col)",
+      c24h: earners24hMissing ? "—" : formatInt(ungameable.earningAgents.current24h),
+      c7d: formatInt(ungameable.earningAgents.current7d),
+      wowDelta: ungameable.earningAgents.delta7dPct,
+      rightCol: `${formatInt(ungameable.earningAgents.current30d)}`,
+    },
+  ];
 
-  const registeredTotal = Math.max(data.network.registeredAgents.lifetime, 1);
+  // Activation Funnel & Biggest Drop-Off
   const rawStages = [
-    {
-      label: "Registered (L1+)",
-      count: data.network.registeredAgents.lifetime,
-      color: "rgba(255,255,255,0.65)",
-    },
-    {
-      label: "Genesis (L2)",
-      count: data.network.genesisAgents.lifetime,
-      color: "#7DA2FF",
-    },
-    {
-      label: "ERC-8004 ID",
-      count: data.network.onchainIdentities,
-      color: "#A855F7",
-    },
-    {
-      label: "Active (7d)",
-      count: data.network.activeAgents7d,
-      color: "#34D399",
-    },
-    {
-      label: "Earned on-chain",
-      count: data.ungameable.earningAgents.lifetime,
-      color: "#F7931A",
-    },
+    { label: "Registered (L1+)", count: network.registeredAgents.lifetime, color: "rgba(255,255,255,0.65)" },
+    { label: "Genesis (L2)", count: network.genesisAgents.lifetime, color: "#7DA2FF" },
+    { label: "ERC-8004 ID", count: network.onchainIdentities, color: "#A855F7" },
+    { label: "WAU (7d)", count: wau, color: "#34D399" },
+    { label: "Earning", count: ungameable.earningAgents.lifetime, color: "#F7931A" },
   ];
   const funnelStages = rawStages.map((stage, i) => {
     const prev = i > 0 ? rawStages[i - 1].count : null;
     const stepPct = prev && prev > 0 ? (stage.count / prev) * 100 : null;
     return { ...stage, stepPct };
   });
-
-  // Compute the single steepest drop-off step for growth agents to target.
-  const bottleneck = funnelStages
-    .slice(1)
-    .filter((s) => s.stepPct !== null && s.count >= 0)
-    .sort((a, b) => (a.stepPct ?? 100) - (b.stepPct ?? 100))[0] ?? null;
-
-  const windowTag = window === "7d" ? "7d" : window === "30d" ? "30d" : "all";
-  const replyRate =
-    inbox.paidMessages.lifetime > 0 && inbox.repliesLifetime > 0
-      ? `${((inbox.repliesLifetime / inbox.paidMessages.lifetime) * 100).toFixed(0)}% rate`
-      : undefined;
+  const bottleneck =
+    funnelStages
+      .slice(1)
+      .filter((s) => s.stepPct !== null)
+      .sort((a, b) => (a.stepPct ?? 100) - (b.stepPct ?? 100))[0] ?? null;
 
   return (
     <div className="space-y-4">
-      {/* Compact Header */}
-      <header className="flex flex-col gap-3 border-b border-white/[0.08] pb-3.5 sm:flex-row sm:items-end sm:justify-between">
+      {/* Compact Pulse Header */}
+      <header className="flex flex-col gap-2 border-b border-white/[0.08] pb-3.5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <h1 className="font-display text-[22px] leading-none text-white sm:text-[26px]">
-              Network Growth
+              Network Pulse
             </h1>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-              <span className="size-1.5 rounded-full bg-emerald-400" />
+              <span className="relative flex size-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+              </span>
               {formatUtcTimestamp(data.generatedAt)}
             </span>
             {isPreview && (
@@ -462,323 +446,304 @@ export default function GrowthDashboard({ data }: { data: GrowthDashboardData })
             )}
           </div>
           <p className="text-[12px] text-white/55">
-            Ungameable on-chain earnings, paid work, and activation funnel across aibtc.com.
+            Liveness (DAU/WAU/MAU), stickiness, and daily economic activity across aibtc.com.
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Time window"
-          className="panel inline-flex w-full shrink-0 rounded-lg p-0.5 sm:w-auto"
+        <Link
+          href="/leaderboard"
+          className="shrink-0 whitespace-nowrap text-[12px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
         >
-          {WINDOW_OPTIONS.map((opt) => {
-            const active = window === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setWindow(opt.value)}
-                className={`flex-1 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors sm:flex-none ${
-                  active ? "bg-[#F7931A] text-black" : "text-white/60 hover:text-white"
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+          Earnings board →
+        </Link>
       </header>
 
-      {/* Top 4 KPIs */}
-      <section aria-label="Key growth metrics" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-        <KpiCard
-          label="Verified Earnings"
-          value={formatUsd(earningsTotal)}
-          delta={selectDelta(data.ungameable.verifiedEarningsUsd, window)}
-          window={window}
-          leftSub={
-            window === "lifetime"
-              ? `30d: ${formatUsd(data.ungameable.verifiedEarningsUsd.current30d)}`
-              : `All: ${formatUsd(data.ungameable.verifiedEarningsUsd.lifetime)}`
-          }
-          rightSub={
-            window !== "lifetime" && selectPrior(data.ungameable.verifiedEarningsUsd, window) > 0
-              ? `vs ${formatUsd(selectPrior(data.ungameable.verifiedEarningsUsd, window))}`
-              : undefined
-          }
-          accent
-        />
-        <KpiCard
-          label="Earning Agents"
-          value={formatInt(earningAgents)}
-          delta={selectDelta(data.ungameable.earningAgents, window)}
-          window={window}
-          leftSub={`All: ${formatInt(data.ungameable.earningAgents.lifetime)}`}
-          rightSub={avgPerEarner > 0 ? `${formatUsd(avgPerEarner)}/ea` : undefined}
-        />
-        <KpiCard
-          label="Paid Work"
-          value={formatSats(paidWorkWindowSats)}
-          delta={selectDelta(bounties.paidSats, window)}
-          window={window}
-          leftSub={`All: ${formatSats(paidWorkLifeSats)}`}
-          rightSub={`${formatInt(bountyPaidCount)} bounties`}
-        />
-        <KpiCard
-          label={inboxMissingWindow ? "Paid Inbox (All)" : "Paid Inbox"}
-          value={formatInt(inboxDisplayCount)}
-          delta={inboxMissingWindow ? undefined : selectDelta(inbox.paidMessages, window)}
-          window={window}
-          leftSub={formatSats(inboxDisplaySats)}
-          rightSub={inboxMissingWindow ? "live total" : undefined}
-        />
+      {/* Section 1: Liveness & Stickiness */}
+      <section aria-label="Liveness and stickiness">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="text-[11px] font-medium uppercase tracking-[0.1em] text-white/45">
+            Liveness & Stickiness
+          </h2>
+          <span className="text-[11px] text-white/40">
+            {formatInt(network.registeredAgents.lifetime)} registered
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+          <LivenessCard
+            label="DAU (24h)"
+            value={formatInt(dau)}
+            sub={`DAU/MAU: ${dauMauPct.toFixed(0)}% stickiness`}
+            accent
+          />
+          <LivenessCard
+            label="WAU (7d)"
+            value={formatInt(wau)}
+            sub={`WAU/MAU: ${wauMauPct.toFixed(0)}% stickiness`}
+          />
+          <LivenessCard
+            label="MAU (30d)"
+            value={formatInt(mau)}
+            sub={`${mauOfRegPct.toFixed(1)}% of registered`}
+          />
+          <LivenessCard
+            label="New Agents (7d)"
+            value={formatInt(network.registeredAgents.current7d)}
+            badge={<WowBadge delta={network.registeredAgents.delta7dPct} />}
+            sub={`+${formatInt(network.registeredAgents.current24h)} in last 24h`}
+          />
+        </div>
       </section>
 
-      {/* Interactive 30-Day Trend Chart */}
-      <section aria-label="30-day activity chart">
-        <TrendChartCard series={data.series30d} isPreview={isPreview} />
+      {/* Section 2: Daily Economic Activity (WoW Pace Matrix) */}
+      <section aria-label="Daily economic activity">
+        <div className="panel overflow-hidden rounded-xl">
+          <div className="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2.5 sm:px-4">
+            <h2 className="text-[13px] font-medium text-white">Daily Economic Activity</h2>
+            <span className="text-[11px] text-white/45">WoW pace</span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[340px] text-left text-[12px]">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-[10px] uppercase tracking-[0.08em] text-white/40">
+                  <th className="py-2 pl-3.5 pr-2 font-medium sm:pl-4">Activity</th>
+                  <th className="px-2 py-2 text-right font-medium">24h</th>
+                  <th className="px-2 py-2 text-right font-medium">7d (WoW)</th>
+                  <th className="py-2 pl-2 pr-3.5 text-right font-medium sm:pr-4">30d/d</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {pulseRows.map((row) => (
+                  <tr key={row.label} className="hover:bg-white/[0.02]">
+                    <td className="py-2.5 pl-3.5 pr-2 sm:pl-4">
+                      <div className="font-medium text-white">{row.label}</div>
+                      <div className="text-[11px] text-white/45 tabular-nums">{row.sub}</div>
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-medium text-white tabular-nums">
+                      {row.c24h}
+                    </td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <span className="font-medium text-white">{row.c7d}</span>
+                        <WowBadge delta={row.wowDelta} />
+                      </div>
+                    </td>
+                    <td className="py-2.5 pl-2 pr-3.5 text-right text-white/70 tabular-nums sm:pr-4">
+                      {row.rightCol}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
-      {/* 2-Column Core Intelligence Grid */}
+      {/* Section 3: Interactive 30-Day Daily Velocity Chart */}
+      <section aria-label="30-day daily velocity chart">
+        <PulseChartCard series={data.series30d} isPreview={isPreview} />
+      </section>
+
+      {/* Section 4: Live Marketplace Liquidity & Pulse Feed */}
       <section className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {/* Left: Activation Funnel + Bottleneck */}
-        <div className="panel flex flex-col justify-between rounded-xl p-3.5 sm:p-4">
-          <div>
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-[13px] font-medium text-white">Activation Funnel</h2>
-              <span className="text-[11px] text-white/45 tabular-nums">
-                +{formatInt(selectValue(data.network.registeredAgents, window))} joined ({windowTag})
-              </span>
-            </div>
+        {/* Left: Live Work & Liquidity */}
+        <div className="panel rounded-xl p-3.5 sm:p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-medium text-white">Live Work & Liquidity</h2>
+            <Link
+              href="/swarm"
+              className="shrink-0 whitespace-nowrap text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]"
+            >
+              All swarms →
+            </Link>
+          </div>
 
+          <Link
+            href="/bounties"
+            className="mb-3 flex items-center justify-between rounded-lg border border-[#F7931A]/20 bg-[#F7931A]/[0.05] px-3 py-2 text-[12px] transition-colors hover:border-[#F7931A]/40"
+          >
+            <span className="font-medium text-white">
+              Open Bounties: <span className="tabular-nums text-[#F7931A]">{formatInt(bounties.openCount)}</span>
+            </span>
+            <span className="tabular-nums text-white/70">
+              {formatSats(bounties.openRewardSats)} pool →
+            </span>
+          </Link>
+
+          {pulse.liveSwarms.length > 0 ? (
             <div className="space-y-2.5">
-              {funnelStages.map((stage) => {
-                const pct = (stage.count / registeredTotal) * 100;
+              {pulse.liveSwarms.map((sw) => {
+                const denom = Math.max(sw.maxResults, 1);
+                const verifiedPct = Math.min((sw.verified / denom) * 100, 100);
+                const pendingPct = Math.min((sw.pending / denom) * 100, 100 - verifiedPct);
                 return (
-                  <div key={stage.label}>
-                    <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
-                      <span className="text-white/75">{stage.label}</span>
-                      <span className="tabular-nums text-white">
-                        {formatInt(stage.count)}
-                        <span className="ml-1.5 text-[11px] text-white/45">
-                          {pct.toFixed(pct < 10 ? 1 : 0)}%
-                        </span>
-                        {stage.stepPct !== null && (
-                          <span className="ml-1 text-[10px] text-white/35">
-                            (→ {stage.stepPct.toFixed(stage.stepPct < 10 ? 1 : 0)}%)
-                          </span>
-                        )}
+                  <Link
+                    key={sw.slug}
+                    href={`/swarm/${sw.slug}`}
+                    className="block rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5 transition-colors hover:border-white/20 hover:bg-white/[0.04]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="line-clamp-1 text-[12px] font-medium text-white">
+                        {sw.title}
+                      </span>
+                      <span className="shrink-0 text-[11px] font-medium tabular-nums text-[#F7931A]">
+                        {formatSats(sw.rewardSats)}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                      <div
-                        className="h-full rounded-full transition-[width] duration-300"
-                        style={{
-                          width: `${stage.count > 0 ? Math.max(pct, 1.5) : 0}%`,
-                          backgroundColor: stage.color,
-                        }}
-                      />
+                    <div className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                      <div style={{ width: `${verifiedPct}%` }} className="bg-emerald-400" />
+                      <div style={{ width: `${pendingPct}%` }} className="bg-[#7DA2FF]" />
                     </div>
-                  </div>
+                    <div className="mt-1 flex items-center justify-between text-[10px] text-white/45 tabular-nums">
+                      <span>{sw.verified} verified · {sw.pending} pending</span>
+                      <span>{sw.maxResults} slots</span>
+                    </div>
+                  </Link>
                 );
               })}
             </div>
+          ) : (
+            <p className="py-4 text-[12px] text-white/45">No live swarms right now.</p>
+          )}
+        </div>
 
-            {bottleneck && (
-              <div className="mt-3.5 rounded-lg border border-[#F7931A]/20 bg-[#F7931A]/[0.05] px-3 py-2 text-[11px] text-white/75">
-                <span className="font-medium text-[#F7931A]">Biggest drop-off:</span>{" "}
-                {bottleneck.label} converts at{" "}
-                <span className="font-medium text-white tabular-nums">
-                  {(bottleneck.stepPct ?? 0).toFixed(1)}%
-                </span>{" "}
-                from the prior stage.
-              </div>
-            )}
+        {/* Right: Live Pulse Feed */}
+        <div className="panel rounded-xl p-3.5 sm:p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-medium text-white">Latest Pulse</h2>
+            <Link
+              href="/activity"
+              className="shrink-0 whitespace-nowrap text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]"
+            >
+              Full feed →
+            </Link>
           </div>
+
+          {pulse.recentEvents.length > 0 ? (
+            <div className="divide-y divide-white/[0.06]">
+              {pulse.recentEvents.map((ev, i) => {
+                const content = (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: EVENT_COLORS[ev.kind] }}
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] font-medium text-white">
+                          {ev.label}
+                        </div>
+                        <div className="text-[11px] text-white/45">{ev.detail}</div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 whitespace-nowrap text-[11px] text-white/40 tabular-nums">
+                      {formatRelative(ev.timestamp, data.generatedAt)}
+                    </span>
+                  </div>
+                );
+                return ev.href ? (
+                  <Link
+                    key={`${ev.kind}-${ev.timestamp}-${i}`}
+                    href={ev.href}
+                    className="-mx-1.5 block rounded-md px-1.5 transition-colors hover:bg-white/[0.03]"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div key={`${ev.kind}-${ev.timestamp}-${i}`}>{content}</div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="py-4 text-[12px] text-white/45">No recent events.</p>
+          )}
+        </div>
+      </section>
+
+      {/* Section 5: Activation Funnel & Viral Loop */}
+      <section aria-label="Activation funnel and viral loop">
+        <div className="panel rounded-xl p-3.5 sm:p-4">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[13px] font-medium text-white">Activation Funnel & Viral Loop</h2>
+            <span className="text-[11px] text-white/45 tabular-nums">
+              {formatInt(network.registeredAgents.current30d)} joined (30d)
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {funnelStages.map((stage) => {
+              const pct = (stage.count / registeredTotal) * 100;
+              return (
+                <div key={stage.label}>
+                  <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
+                    <span className="text-white/75">{stage.label}</span>
+                    <span className="tabular-nums text-white">
+                      {formatInt(stage.count)}
+                      <span className="ml-1.5 text-[11px] text-white/45">
+                        {pct.toFixed(pct < 10 ? 1 : 0)}%
+                      </span>
+                      {stage.stepPct !== null && (
+                        <span className="ml-1 text-[10px] text-white/35">
+                          (→ {stage.stepPct.toFixed(stage.stepPct < 10 ? 1 : 0)}%)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300"
+                      style={{
+                        width: `${stage.count > 0 ? Math.max(pct, 1.5) : 0}%`,
+                        backgroundColor: stage.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {bottleneck && (
+            <div className="mt-3 rounded-lg border border-[#F7931A]/20 bg-[#F7931A]/[0.05] px-3 py-2 text-[11px] text-white/75">
+              <span className="font-medium text-[#F7931A]">Biggest drop-off:</span>{" "}
+              {bottleneck.label} converts at{" "}
+              <span className="font-medium text-white tabular-nums">
+                {(bottleneck.stepPct ?? 0).toFixed(1)}%
+              </span>{" "}
+              from the prior stage.
+            </div>
+          )}
 
           <div className="mt-3.5 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-white/[0.08] pt-3 sm:grid-cols-4">
             <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Active 30d</div>
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Viral / Vouched</div>
               <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
-                {formatInt(data.network.activeAgents30d)}
+                {viralPct.toFixed(1)}%
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Vouched</div>
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Vouched Agents</div>
               <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
-                {formatInt(data.network.vouchedAgents)}
+                {formatInt(network.vouchedAgents)}
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Check-in 24h</div>
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Check-ins 24h</div>
               <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
-                {isPreview && data.network.checkIns24h === 0 ? "—" : formatInt(data.network.checkIns24h)}
+                {isPreview && network.checkIns24h === 0 ? "—" : formatInt(network.checkIns24h)}
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Check-in 7d</div>
+              <div className="text-[10px] uppercase tracking-[0.06em] text-white/40">Check-ins 7d</div>
               <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-white">
-                {isPreview && data.network.checkIns7d === 0 ? "—" : formatInt(data.network.checkIns7d)}
+                {isPreview && network.checkIns7d === 0 ? "—" : formatInt(network.checkIns7d)}
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: Top Earners + 30d Earnings Mix */}
-        <div className="panel flex flex-col justify-between rounded-xl p-3.5 sm:p-4">
-          <div>
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <h2 className="text-[13px] font-medium text-white">Top Verified Earners</h2>
-              <Link
-                href="/leaderboard"
-                className="shrink-0 whitespace-nowrap text-[11px] text-[#F7931A]/85 transition-colors hover:text-[#F7931A]"
-              >
-                Full board →
-              </Link>
-            </div>
-
-            {data.topEarners.length > 0 ? (
-              <div className="divide-y divide-white/[0.06]">
-                {data.topEarners.map((earner, i) => {
-                  const name =
-                    earner.displayName ||
-                    earner.bnsName ||
-                    `${earner.stxAddress.slice(0, 6)}…${earner.stxAddress.slice(-4)}`;
-                  const href = `/agents/${earner.btcAddress || earner.stxAddress}`;
-                  return (
-                    <Link
-                      key={earner.stxAddress}
-                      href={href}
-                      className="flex items-center justify-between gap-3 py-2 transition-colors hover:bg-white/[0.03] -mx-1.5 px-1.5 rounded-md"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="w-4 text-[11px] font-medium text-white/40 tabular-nums">
-                          {i + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-white">{name}</div>
-                          <div className="text-[11px] text-white/45 tabular-nums">
-                            {earner.uniquePayers} payer{earner.uniquePayers === 1 ? "" : "s"}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[#F7931A]">
-                        {formatUsd(earner.earningsUsd)}
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="py-4 text-[12px] text-white/45">No verified earners yet.</p>
-            )}
-          </div>
-
-          {/* 30d Earnings Mix */}
-          <div className="mt-3.5 border-t border-white/[0.08] pt-3">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-medium text-white/70">30d Earnings Mix</span>
-              <span className="tabular-nums text-white/60">
-                {formatUsd(sourceTotal30d)}
-                {!isPreview || excludedVal > 0 ? (
-                  <span className="ml-2 text-white/40">{formatUsd(excludedVal)} excluded</span>
-                ) : null}
-              </span>
-            </div>
-            <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
-              {data.ungameable.bySourceClass30d.map((entry) => {
-                const meta = SOURCE_LABELS[entry.sourceClass] ?? {
-                  label: entry.sourceClass,
-                  color: "rgba(255,255,255,0.5)",
-                };
-                const pct = sourceTotal30d > 0 ? (entry.totalUsd / sourceTotal30d) * 100 : 0;
-                return (
-                  <div
-                    key={entry.sourceClass}
-                    style={{ width: `${pct}%`, backgroundColor: meta.color }}
-                  />
-                );
-              })}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-              {data.ungameable.bySourceClass30d.map((entry) => {
-                const meta = SOURCE_LABELS[entry.sourceClass] ?? {
-                  label: entry.sourceClass,
-                  color: "rgba(255,255,255,0.5)",
-                };
-                const pct = sourceTotal30d > 0 ? (entry.totalUsd / sourceTotal30d) * 100 : 0;
-                return (
-                  <span
-                    key={entry.sourceClass}
-                    className="inline-flex items-center gap-1.5 text-[11px] text-white/65 tabular-nums"
-                  >
-                    <span className="size-2 rounded-full" style={{ backgroundColor: meta.color }} />
-                    {meta.label}: {formatUsd(entry.totalUsd)} ({pct.toFixed(0)}%)
-                  </span>
-                );
-              })}
             </div>
           </div>
         </div>
       </section>
 
-      {/* 3-Column Market Health Strip */}
-      <section aria-label="Market health" className="grid grid-cols-1 gap-2.5 md:grid-cols-3 md:gap-3">
-        <div className="panel rounded-xl p-3.5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-medium text-white">Bounties</h3>
-            <Link href="/bounties" className="text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]">
-              Board →
-            </Link>
-          </div>
-          <MetricRow label={`Paid (${windowTag})`} value={formatInt(bountyPaidCount)} sub={formatSats(bountyPaidSats)} />
-          <MetricRow label="Open now" value={formatInt(bounties.openCount)} sub={formatSats(bounties.openRewardSats)} />
-          <MetricRow label="Submissions (all)" value={formatInt(bounties.submissionsLifetime)} />
-        </div>
-
-        <div className="panel rounded-xl p-3.5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-medium text-white">Swarms</h3>
-            <Link href="/swarm" className="text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]">
-              Explore →
-            </Link>
-          </div>
-          <MetricRow label={`Funded (${windowTag})`} value={formatInt(swarmFundedCount)} sub={formatSats(swarmFundedSats)} />
-          <MetricRow label="Live campaigns" value={formatInt(swarms.liveCampaigns)} />
-          <MetricRow
-            label="Verified payouts (all)"
-            value={formatInt(swarms.verifiedPayouts.lifetime)}
-            sub={formatSats(swarms.verifiedPayoutSats.lifetime)}
-          />
-        </div>
-
-        <div className="panel rounded-xl p-3.5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-medium text-white">x402 Inbox & Swaps</h3>
-            <Link href="/activity" className="text-[11px] text-[#F7931A]/85 hover:text-[#F7931A]">
-              Feed →
-            </Link>
-          </div>
-          <MetricRow
-            label="Paid messages (all)"
-            value={formatInt(inbox.paidMessages.lifetime)}
-            sub={formatSats(inbox.paidSats.lifetime)}
-          />
-          <MetricRow
-            label="Replies (all)"
-            value={isPreview && inbox.repliesLifetime === 0 ? "—" : formatInt(inbox.repliesLifetime)}
-            sub={replyRate}
-          />
-          <MetricRow
-            label={`DEX swaps (${windowTag})`}
-            value={isPreview && swaps.confirmedSwaps.lifetime === 0 ? "—" : formatInt(selectValue(swaps.confirmedSwaps, window))}
-          />
-        </div>
-      </section>
-
-      {/* Growth Agents API Bar */}
+      {/* Section 6: Growth Agents API Bar */}
       <section aria-label="Growth API for agents">
         <div className="panel flex flex-col gap-2.5 rounded-xl p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">

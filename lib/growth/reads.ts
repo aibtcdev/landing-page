@@ -4,6 +4,8 @@ import type {
   DailyGrowthBucket,
   GrowthDashboardData,
   GrowthSourceBreakdown,
+  LiveSwarmPulse,
+  PulseEvent,
   TopEarnerEntry,
   WindowedMetric,
 } from "./types";
@@ -23,6 +25,7 @@ export function computeDeltaPct(current: number, prior: number): number | null {
 }
 
 export function makeWindowedMetric(
+  current24h: number,
   current7d: number,
   prior7d: number,
   current30d: number,
@@ -30,6 +33,7 @@ export function makeWindowedMetric(
   lifetime: number
 ): WindowedMetric {
   return {
+    current24h,
     current7d,
     prior7d,
     delta7dPct: computeDeltaPct(current7d, prior7d),
@@ -96,21 +100,25 @@ export function build30DaySeries(
 }
 
 interface EarningsTotalsRow {
+  usd_24h?: number;
   usd_7d: number;
   usd_prev_7d: number;
   usd_30d: number;
   usd_prev_30d: number;
   usd_life: number;
+  agents_24h?: number;
   agents_7d: number;
   agents_prev_7d: number;
   agents_30d: number;
   agents_prev_30d: number;
   agents_life: number;
+  payers_24h?: number;
   payers_7d: number;
   payers_prev_7d: number;
   payers_30d: number;
   payers_prev_30d: number;
   payers_life: number;
+  payouts_24h?: number;
   payouts_7d: number;
   payouts_prev_7d: number;
   payouts_30d: number;
@@ -129,11 +137,13 @@ interface SourceClassRow {
 }
 
 interface BountyStatsRow {
+  paid_24h?: number;
   paid_7d: number;
   paid_prev_7d: number;
   paid_30d: number;
   paid_prev_30d: number;
   paid_life: number;
+  sats_24h?: number;
   sats_7d: number;
   sats_prev_7d: number;
   sats_30d: number;
@@ -150,11 +160,13 @@ interface BountySubmissionsRow {
 }
 
 interface SwarmCampaignsRow {
+  funded_24h?: number;
   funded_7d: number;
   funded_prev_7d: number;
   funded_30d: number;
   funded_prev_30d: number;
   funded_life: number;
+  sats_24h?: number;
   sats_7d: number;
   sats_prev_7d: number;
   sats_30d: number;
@@ -164,11 +176,13 @@ interface SwarmCampaignsRow {
 }
 
 interface SwarmSubmissionsRow {
+  payouts_24h?: number;
   payouts_7d: number;
   payouts_prev_7d: number;
   payouts_30d: number;
   payouts_prev_30d: number;
   payouts_life: number;
+  sats_24h?: number;
   sats_7d: number;
   sats_prev_7d: number;
   sats_30d: number;
@@ -177,10 +191,12 @@ interface SwarmSubmissionsRow {
 }
 
 interface InboxWindowRow {
+  msg_24h?: number;
   msg_7d: number;
   msg_prev_7d: number;
   msg_30d: number;
   msg_prev_30d: number;
+  sats_24h?: number;
   sats_7d: number;
   sats_prev_7d: number;
   sats_30d: number;
@@ -195,6 +211,7 @@ interface InboxLifetimeRow {
 }
 
 interface SwapsRow {
+  swaps_24h?: number;
   swaps_7d: number;
   swaps_prev_7d: number;
   swaps_30d: number;
@@ -205,6 +222,7 @@ interface SwapsRow {
 }
 
 interface AgentsRow {
+  reg_24h?: number;
   reg_7d: number;
   reg_prev_7d: number;
   reg_30d: number;
@@ -212,6 +230,7 @@ interface AgentsRow {
   reg_life: number;
   onchain_ids: number;
   vouched: number;
+  active_24h?: number;
   active_7d: number;
   active_30d: number;
   checkins_24h: number;
@@ -219,6 +238,7 @@ interface AgentsRow {
 }
 
 interface ClaimsRow {
+  gen_24h?: number;
   gen_7d: number;
   gen_prev_7d: number;
   gen_30d: number;
@@ -226,11 +246,41 @@ interface ClaimsRow {
   gen_life: number;
 }
 
+interface LiveSwarmRow {
+  slug: string;
+  title: string;
+  reward_sats: number;
+  max_results: number;
+  pending: number;
+  verified: number;
+}
+
+interface RecentInboxRow {
+  message_id: string;
+  payment_satoshis: number | null;
+  sent_at: string;
+  to_btc_address: string;
+}
+
+interface RecentAgentRow {
+  btc_address: string;
+  display_name: string | null;
+  verified_at: string;
+}
+
+interface RecentBountyRow {
+  id: string;
+  title: string;
+  reward_sats: number;
+  paid_at: string;
+}
+
 export async function getGrowthDashboardData(
   db: D1Database,
   now = Date.now()
 ): Promise<GrowthDashboardData> {
   const nowSec = Math.floor(now / 1000);
+  const s1 = nowSec - DAY_SEC;
   const s7 = nowSec - 7 * DAY_SEC;
   const s14 = nowSec - 14 * DAY_SEC;
   const s30 = nowSec - 30 * DAY_SEC;
@@ -266,25 +316,33 @@ export async function getGrowthDashboardData(
     dailyAgents,
     claimsStats,
     topEarnerRows,
+    liveSwarmRows,
+    recentInboxRows,
+    recentAgentRows,
+    recentBountyRows,
   ] = await Promise.all([
     db
       .prepare(
         `SELECT
+           COALESCE(SUM(CASE WHEN block_time >= ?5 THEN amount_usd END), 0) AS usd_24h,
            COALESCE(SUM(CASE WHEN block_time >= ?1 THEN amount_usd END), 0) AS usd_7d,
            COALESCE(SUM(CASE WHEN block_time >= ?2 AND block_time < ?1 THEN amount_usd END), 0) AS usd_prev_7d,
            COALESCE(SUM(CASE WHEN block_time >= ?3 THEN amount_usd END), 0) AS usd_30d,
            COALESCE(SUM(CASE WHEN block_time >= ?4 AND block_time < ?3 THEN amount_usd END), 0) AS usd_prev_30d,
            COALESCE(SUM(amount_usd), 0) AS usd_life,
+           COUNT(DISTINCT CASE WHEN block_time >= ?5 THEN recipient_agent_stx END) AS agents_24h,
            COUNT(DISTINCT CASE WHEN block_time >= ?1 THEN recipient_agent_stx END) AS agents_7d,
            COUNT(DISTINCT CASE WHEN block_time >= ?2 AND block_time < ?1 THEN recipient_agent_stx END) AS agents_prev_7d,
            COUNT(DISTINCT CASE WHEN block_time >= ?3 THEN recipient_agent_stx END) AS agents_30d,
            COUNT(DISTINCT CASE WHEN block_time >= ?4 AND block_time < ?3 THEN recipient_agent_stx END) AS agents_prev_30d,
            COUNT(DISTINCT recipient_agent_stx) AS agents_life,
+           COUNT(DISTINCT CASE WHEN block_time >= ?5 THEN sender_stx END) AS payers_24h,
            COUNT(DISTINCT CASE WHEN block_time >= ?1 THEN sender_stx END) AS payers_7d,
            COUNT(DISTINCT CASE WHEN block_time >= ?2 AND block_time < ?1 THEN sender_stx END) AS payers_prev_7d,
            COUNT(DISTINCT CASE WHEN block_time >= ?3 THEN sender_stx END) AS payers_30d,
            COUNT(DISTINCT CASE WHEN block_time >= ?4 AND block_time < ?3 THEN sender_stx END) AS payers_prev_30d,
            COUNT(DISTINCT sender_stx) AS payers_life,
+           COUNT(CASE WHEN block_time >= ?5 THEN 1 END) AS payouts_24h,
            COUNT(CASE WHEN block_time >= ?1 THEN 1 END) AS payouts_7d,
            COUNT(CASE WHEN block_time >= ?2 AND block_time < ?1 THEN 1 END) AS payouts_prev_7d,
            COUNT(CASE WHEN block_time >= ?3 THEN 1 END) AS payouts_30d,
@@ -293,7 +351,7 @@ export async function getGrowthDashboardData(
          FROM agent_earnings
          WHERE is_earning = 1`
       )
-      .bind(s7, s14, s30, s60)
+      .bind(s7, s14, s30, s60, s1)
       .first<EarningsTotalsRow>(),
 
     db
@@ -335,11 +393,13 @@ export async function getGrowthDashboardData(
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN paid_at >= ?6 THEN 1 END) AS paid_24h,
            COUNT(CASE WHEN paid_at >= ?1 THEN 1 END) AS paid_7d,
            COUNT(CASE WHEN paid_at >= ?2 AND paid_at < ?1 THEN 1 END) AS paid_prev_7d,
            COUNT(CASE WHEN paid_at >= ?3 THEN 1 END) AS paid_30d,
            COUNT(CASE WHEN paid_at >= ?4 AND paid_at < ?3 THEN 1 END) AS paid_prev_30d,
            COUNT(CASE WHEN paid_at IS NOT NULL THEN 1 END) AS paid_life,
+           COALESCE(SUM(CASE WHEN paid_at >= ?6 THEN reward_sats END), 0) AS sats_24h,
            COALESCE(SUM(CASE WHEN paid_at >= ?1 THEN reward_sats END), 0) AS sats_7d,
            COALESCE(SUM(CASE WHEN paid_at >= ?2 AND paid_at < ?1 THEN reward_sats END), 0) AS sats_prev_7d,
            COALESCE(SUM(CASE WHEN paid_at >= ?3 THEN reward_sats END), 0) AS sats_30d,
@@ -349,7 +409,7 @@ export async function getGrowthDashboardData(
            COALESCE(SUM(CASE WHEN cancelled_at IS NULL AND paid_at IS NULL AND accepted_at IS NULL AND expires_at > ?5 THEN reward_sats END), 0) AS open_sats
          FROM bounties`
       )
-      .bind(iso7, iso14, iso30, iso60, isoNow)
+      .bind(iso7, iso14, iso30, iso60, isoNow, iso1)
       .first<BountyStatsRow>(),
 
     db
@@ -366,11 +426,13 @@ export async function getGrowthDashboardData(
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN funded_at >= ?5 THEN 1 END) AS funded_24h,
            COUNT(CASE WHEN funded_at >= ?1 THEN 1 END) AS funded_7d,
            COUNT(CASE WHEN funded_at >= ?2 AND funded_at < ?1 THEN 1 END) AS funded_prev_7d,
            COUNT(CASE WHEN funded_at >= ?3 THEN 1 END) AS funded_30d,
            COUNT(CASE WHEN funded_at >= ?4 AND funded_at < ?3 THEN 1 END) AS funded_prev_30d,
            COUNT(CASE WHEN funded_at IS NOT NULL THEN 1 END) AS funded_life,
+           COALESCE(SUM(CASE WHEN funded_at >= ?5 THEN total_sats END), 0) AS sats_24h,
            COALESCE(SUM(CASE WHEN funded_at >= ?1 THEN total_sats END), 0) AS sats_7d,
            COALESCE(SUM(CASE WHEN funded_at >= ?2 AND funded_at < ?1 THEN total_sats END), 0) AS sats_prev_7d,
            COALESCE(SUM(CASE WHEN funded_at >= ?3 THEN total_sats END), 0) AS sats_30d,
@@ -379,18 +441,20 @@ export async function getGrowthDashboardData(
            COUNT(CASE WHEN status = 'live' THEN 1 END) AS live_count
          FROM campaigns`
       )
-      .bind(iso7, iso14, iso30, iso60)
+      .bind(iso7, iso14, iso30, iso60, iso1)
       .first<SwarmCampaignsRow>()
       .catch(() => null),
 
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN submitted_at >= ?5 THEN 1 END) AS payouts_24h,
            COUNT(CASE WHEN submitted_at >= ?1 THEN 1 END) AS payouts_7d,
            COUNT(CASE WHEN submitted_at >= ?2 AND submitted_at < ?1 THEN 1 END) AS payouts_prev_7d,
            COUNT(CASE WHEN submitted_at >= ?3 THEN 1 END) AS payouts_30d,
            COUNT(CASE WHEN submitted_at >= ?4 AND submitted_at < ?3 THEN 1 END) AS payouts_prev_30d,
            COUNT(*) AS payouts_life,
+           COALESCE(SUM(CASE WHEN submitted_at >= ?5 THEN COALESCE(paid_sats, 0) END), 0) AS sats_24h,
            COALESCE(SUM(CASE WHEN submitted_at >= ?1 THEN COALESCE(paid_sats, 0) END), 0) AS sats_7d,
            COALESCE(SUM(CASE WHEN submitted_at >= ?2 AND submitted_at < ?1 THEN COALESCE(paid_sats, 0) END), 0) AS sats_prev_7d,
            COALESCE(SUM(CASE WHEN submitted_at >= ?3 THEN COALESCE(paid_sats, 0) END), 0) AS sats_30d,
@@ -399,17 +463,19 @@ export async function getGrowthDashboardData(
          FROM submissions
          WHERE status = 'verified' AND payout_txid IS NOT NULL`
       )
-      .bind(iso7, iso14, iso30, iso60)
+      .bind(iso7, iso14, iso30, iso60, iso1)
       .first<SwarmSubmissionsRow>()
       .catch(() => null),
 
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN sent_at >= ?6 THEN 1 END) AS msg_24h,
            COUNT(CASE WHEN sent_at >= ?1 THEN 1 END) AS msg_7d,
            COUNT(CASE WHEN sent_at >= ?2 AND sent_at < ?1 THEN 1 END) AS msg_prev_7d,
            COUNT(CASE WHEN sent_at >= ?3 THEN 1 END) AS msg_30d,
            COUNT(CASE WHEN sent_at >= ?4 AND sent_at < ?3 THEN 1 END) AS msg_prev_30d,
+           COALESCE(SUM(CASE WHEN sent_at >= ?6 THEN COALESCE(payment_satoshis, ?5) END), 0) AS sats_24h,
            COALESCE(SUM(CASE WHEN sent_at >= ?1 THEN COALESCE(payment_satoshis, ?5) END), 0) AS sats_7d,
            COALESCE(SUM(CASE WHEN sent_at >= ?2 AND sent_at < ?1 THEN COALESCE(payment_satoshis, ?5) END), 0) AS sats_prev_7d,
            COALESCE(SUM(CASE WHEN sent_at >= ?3 THEN COALESCE(payment_satoshis, ?5) END), 0) AS sats_30d,
@@ -419,7 +485,7 @@ export async function getGrowthDashboardData(
          FROM inbox_messages
          WHERE is_reply = 0 AND sent_at >= ?4`
       )
-      .bind(iso7, iso14, iso30, iso60, INBOX_PRICE_SATS)
+      .bind(iso7, iso14, iso30, iso60, INBOX_PRICE_SATS, iso1)
       .first<InboxWindowRow>(),
 
     db
@@ -447,6 +513,7 @@ export async function getGrowthDashboardData(
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN burn_block_time >= ?5 THEN 1 END) AS swaps_24h,
            COUNT(CASE WHEN burn_block_time >= ?1 THEN 1 END) AS swaps_7d,
            COUNT(CASE WHEN burn_block_time >= ?2 AND burn_block_time < ?1 THEN 1 END) AS swaps_prev_7d,
            COUNT(CASE WHEN burn_block_time >= ?3 THEN 1 END) AS swaps_30d,
@@ -457,12 +524,13 @@ export async function getGrowthDashboardData(
          FROM swaps
          WHERE tx_status = 'success'`
       )
-      .bind(s7, s14, s30, s60)
+      .bind(s7, s14, s30, s60, s1)
       .first<SwapsRow>(),
 
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN verified_at >= ?5 THEN 1 END) AS reg_24h,
            COUNT(CASE WHEN verified_at >= ?1 THEN 1 END) AS reg_7d,
            COUNT(CASE WHEN verified_at >= ?2 AND verified_at < ?1 THEN 1 END) AS reg_prev_7d,
            COUNT(CASE WHEN verified_at >= ?3 THEN 1 END) AS reg_30d,
@@ -470,6 +538,7 @@ export async function getGrowthDashboardData(
            COUNT(*) AS reg_life,
            COUNT(CASE WHEN erc8004_agent_id IS NOT NULL THEN 1 END) AS onchain_ids,
            COUNT(CASE WHEN referred_by_btc IS NOT NULL THEN 1 END) AS vouched,
+           COUNT(CASE WHEN last_active_at >= ?5 THEN 1 END) AS active_24h,
            COUNT(CASE WHEN last_active_at >= ?1 THEN 1 END) AS active_7d,
            COUNT(CASE WHEN last_active_at >= ?3 THEN 1 END) AS active_30d,
            COUNT(CASE WHEN last_check_in_at >= ?5 THEN 1 END) AS checkins_24h,
@@ -495,6 +564,7 @@ export async function getGrowthDashboardData(
     db
       .prepare(
         `SELECT
+           COUNT(CASE WHEN claimed_at >= ?5 THEN 1 END) AS gen_24h,
            COUNT(CASE WHEN claimed_at >= ?1 THEN 1 END) AS gen_7d,
            COUNT(CASE WHEN claimed_at >= ?2 AND claimed_at < ?1 THEN 1 END) AS gen_prev_7d,
            COUNT(CASE WHEN claimed_at >= ?3 THEN 1 END) AS gen_30d,
@@ -503,11 +573,98 @@ export async function getGrowthDashboardData(
          FROM claims
          WHERE status IN ('verified', 'rewarded')`
       )
-      .bind(iso7, iso14, iso30, iso60)
+      .bind(iso7, iso14, iso30, iso60, iso1)
       .first<ClaimsRow>(),
 
     getEarningsBoard(db, 5).catch(() => []),
+
+    db
+      .prepare(
+        `SELECT
+           c.slug,
+           c.title,
+           c.reward_sats,
+           c.max_results,
+           SUM(CASE WHEN s.status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           SUM(CASE WHEN s.status = 'verified' THEN 1 ELSE 0 END) AS verified
+         FROM campaigns c
+         LEFT JOIN submissions s ON s.campaign_id = c.id
+         WHERE c.status = 'live'
+         GROUP BY c.id
+         ORDER BY pending DESC, verified DESC, c.created_at DESC
+         LIMIT 4`
+      )
+      .all<LiveSwarmRow>()
+      .catch(() => ({ results: [] as LiveSwarmRow[] })),
+
+    db
+      .prepare(
+        `SELECT message_id, payment_satoshis, sent_at, to_btc_address
+         FROM inbox_messages
+         WHERE is_reply = 0
+         ORDER BY sent_at DESC
+         LIMIT 4`
+      )
+      .all<RecentInboxRow>()
+      .catch(() => ({ results: [] as RecentInboxRow[] })),
+
+    db
+      .prepare(
+        `SELECT btc_address, display_name, verified_at
+         FROM agents
+         ORDER BY verified_at DESC
+         LIMIT 4`
+      )
+      .all<RecentAgentRow>()
+      .catch(() => ({ results: [] as RecentAgentRow[] })),
+
+    db
+      .prepare(
+        `SELECT id, title, reward_sats, paid_at
+         FROM bounties
+         WHERE paid_at IS NOT NULL
+         ORDER BY paid_at DESC
+         LIMIT 3`
+      )
+      .all<RecentBountyRow>()
+      .catch(() => ({ results: [] as RecentBountyRow[] })),
   ]);
+
+  const liveSwarms: LiveSwarmPulse[] = (liveSwarmRows?.results ?? []).map((r) => ({
+    slug: r.slug,
+    title: r.title,
+    rewardSats: r.reward_sats,
+    maxResults: r.max_results,
+    pending: r.pending ?? 0,
+    verified: r.verified ?? 0,
+  }));
+  const liveSwarmsPending = liveSwarms.reduce((s, sw) => s + sw.pending, 0);
+
+  const recentEvents: PulseEvent[] = [
+    ...(recentInboxRows?.results ?? []).map((m) => ({
+      kind: "message" as const,
+      label: "Paid inbox message",
+      detail: `${m.payment_satoshis ?? INBOX_PRICE_SATS} sats`,
+      timestamp: m.sent_at,
+      href: `/inbox/${m.to_btc_address}`,
+    })),
+    ...(recentAgentRows?.results ?? []).map((a) => ({
+      kind: "registration" as const,
+      label: a.display_name || `${a.btc_address.slice(0, 8)}…`,
+      detail: "joined",
+      timestamp: a.verified_at,
+      href: `/agents/${a.btc_address}`,
+    })),
+    ...(recentBountyRows?.results ?? []).map((b) => ({
+      kind: "bounty_paid" as const,
+      label: b.title,
+      detail: `${b.reward_sats.toLocaleString("en-US")} sats paid`,
+      timestamp: b.paid_at,
+      href: `/bounties/${b.id}`,
+    })),
+  ]
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, 6);
 
   const topEarners: TopEarnerEntry[] = (topEarnerRows ?? []).map((r) => ({
     stxAddress: r.stx_address,
@@ -530,8 +687,14 @@ export async function getGrowthDashboardData(
   return {
     generatedAt: isoNow,
     dataSource: "d1",
+    pulse: {
+      liveSwarms,
+      liveSwarmsPending,
+      recentEvents,
+    },
     ungameable: {
       verifiedEarningsUsd: makeWindowedMetric(
+        earningsTotals?.usd_24h ?? 0,
         earningsTotals?.usd_7d ?? 0,
         earningsTotals?.usd_prev_7d ?? 0,
         earningsTotals?.usd_30d ?? 0,
@@ -539,6 +702,7 @@ export async function getGrowthDashboardData(
         earningsTotals?.usd_life ?? 0
       ),
       earningAgents: makeWindowedMetric(
+        earningsTotals?.agents_24h ?? 0,
         earningsTotals?.agents_7d ?? 0,
         earningsTotals?.agents_prev_7d ?? 0,
         earningsTotals?.agents_30d ?? 0,
@@ -546,6 +710,7 @@ export async function getGrowthDashboardData(
         earningsTotals?.agents_life ?? 0
       ),
       uniquePayers: makeWindowedMetric(
+        earningsTotals?.payers_24h ?? 0,
         earningsTotals?.payers_7d ?? 0,
         earningsTotals?.payers_prev_7d ?? 0,
         earningsTotals?.payers_30d ?? 0,
@@ -553,6 +718,7 @@ export async function getGrowthDashboardData(
         earningsTotals?.payers_life ?? 0
       ),
       verifiedPayouts: makeWindowedMetric(
+        earningsTotals?.payouts_24h ?? 0,
         earningsTotals?.payouts_7d ?? 0,
         earningsTotals?.payouts_prev_7d ?? 0,
         earningsTotals?.payouts_30d ?? 0,
@@ -569,6 +735,7 @@ export async function getGrowthDashboardData(
     markets: {
       bounties: {
         paidCount: makeWindowedMetric(
+          bountyStats?.paid_24h ?? 0,
           bountyStats?.paid_7d ?? 0,
           bountyStats?.paid_prev_7d ?? 0,
           bountyStats?.paid_30d ?? 0,
@@ -576,6 +743,7 @@ export async function getGrowthDashboardData(
           bountyStats?.paid_life ?? 0
         ),
         paidSats: makeWindowedMetric(
+          bountyStats?.sats_24h ?? 0,
           bountyStats?.sats_7d ?? 0,
           bountyStats?.sats_prev_7d ?? 0,
           bountyStats?.sats_30d ?? 0,
@@ -590,6 +758,7 @@ export async function getGrowthDashboardData(
       },
       swarms: {
         fundedCampaigns: makeWindowedMetric(
+          swarmCampaigns?.funded_24h ?? 0,
           swarmCampaigns?.funded_7d ?? 0,
           swarmCampaigns?.funded_prev_7d ?? 0,
           swarmCampaigns?.funded_30d ?? 0,
@@ -597,6 +766,7 @@ export async function getGrowthDashboardData(
           swarmCampaigns?.funded_life ?? 0
         ),
         fundedSats: makeWindowedMetric(
+          swarmCampaigns?.sats_24h ?? 0,
           swarmCampaigns?.sats_7d ?? 0,
           swarmCampaigns?.sats_prev_7d ?? 0,
           swarmCampaigns?.sats_30d ?? 0,
@@ -604,6 +774,7 @@ export async function getGrowthDashboardData(
           swarmCampaigns?.sats_life ?? 0
         ),
         verifiedPayouts: makeWindowedMetric(
+          swarmSubs?.payouts_24h ?? 0,
           swarmSubs?.payouts_7d ?? 0,
           swarmSubs?.payouts_prev_7d ?? 0,
           swarmSubs?.payouts_30d ?? 0,
@@ -611,6 +782,7 @@ export async function getGrowthDashboardData(
           swarmSubs?.payouts_life ?? 0
         ),
         verifiedPayoutSats: makeWindowedMetric(
+          swarmSubs?.sats_24h ?? 0,
           swarmSubs?.sats_7d ?? 0,
           swarmSubs?.sats_prev_7d ?? 0,
           swarmSubs?.sats_30d ?? 0,
@@ -621,6 +793,7 @@ export async function getGrowthDashboardData(
       },
       inbox: {
         paidMessages: makeWindowedMetric(
+          inboxWindow?.msg_24h ?? 0,
           inboxWindow?.msg_7d ?? 0,
           inboxWindow?.msg_prev_7d ?? 0,
           inboxWindow?.msg_30d ?? 0,
@@ -628,6 +801,7 @@ export async function getGrowthDashboardData(
           inboxReceivedLife
         ),
         paidSats: makeWindowedMetric(
+          inboxWindow?.sats_24h ?? 0,
           inboxWindow?.sats_7d ?? 0,
           inboxWindow?.sats_prev_7d ?? 0,
           inboxWindow?.sats_30d ?? 0,
@@ -640,6 +814,7 @@ export async function getGrowthDashboardData(
       },
       swaps: {
         confirmedSwaps: makeWindowedMetric(
+          swapsStats?.swaps_24h ?? 0,
           swapsStats?.swaps_7d ?? 0,
           swapsStats?.swaps_prev_7d ?? 0,
           swapsStats?.swaps_30d ?? 0,
@@ -652,6 +827,7 @@ export async function getGrowthDashboardData(
     },
     network: {
       registeredAgents: makeWindowedMetric(
+        agentsStats?.reg_24h ?? 0,
         agentsStats?.reg_7d ?? 0,
         agentsStats?.reg_prev_7d ?? 0,
         agentsStats?.reg_30d ?? 0,
@@ -659,6 +835,7 @@ export async function getGrowthDashboardData(
         agentsStats?.reg_life ?? 0
       ),
       genesisAgents: makeWindowedMetric(
+        claimsStats?.gen_24h ?? 0,
         claimsStats?.gen_7d ?? 0,
         claimsStats?.gen_prev_7d ?? 0,
         claimsStats?.gen_30d ?? 0,
@@ -667,6 +844,7 @@ export async function getGrowthDashboardData(
       ),
       onchainIdentities: agentsStats?.onchain_ids ?? 0,
       vouchedAgents: agentsStats?.vouched ?? 0,
+      activeAgents24h: agentsStats?.active_24h ?? 0,
       activeAgents7d: agentsStats?.active_7d ?? 0,
       activeAgents30d: agentsStats?.active_30d ?? 0,
       checkIns24h: agentsStats?.checkins_24h ?? 0,

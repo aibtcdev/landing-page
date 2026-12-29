@@ -1,6 +1,7 @@
 export type GrowthWindow = "7d" | "30d" | "lifetime";
 
 export interface WindowedMetric {
+  current24h: number;
   current7d: number;
   prior7d: number;
   delta7dPct: number | null;
@@ -33,9 +34,31 @@ export interface TopEarnerEntry {
   uniquePayers: number;
 }
 
+export interface LiveSwarmPulse {
+  slug: string;
+  title: string;
+  rewardSats: number;
+  maxResults: number;
+  pending: number;
+  verified: number;
+}
+
+export interface PulseEvent {
+  kind: "registration" | "message" | "bounty_paid" | "swarm_payout";
+  label: string;
+  detail: string;
+  timestamp: string;
+  href?: string;
+}
+
 export interface GrowthDashboardData {
   generatedAt: string;
   dataSource?: "d1" | "public-preview";
+  pulse: {
+    liveSwarms: LiveSwarmPulse[];
+    liveSwarmsPending: number;
+    recentEvents: PulseEvent[];
+  };
   ungameable: {
     verifiedEarningsUsd: WindowedMetric;
     earningAgents: WindowedMetric;
@@ -83,6 +106,7 @@ export interface GrowthDashboardData {
     genesisAgents: WindowedMetric;
     onchainIdentities: number;
     vouchedAgents: number;
+    activeAgents24h: number;
     activeAgents7d: number;
     activeAgents30d: number;
     checkIns24h: number;
