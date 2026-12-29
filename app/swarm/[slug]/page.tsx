@@ -16,7 +16,7 @@ interface PageProps {
 
 function ogImage(campaign: Campaign) {
   return {
-    url: `/api/swarm/og/${campaign.slug}`,
+    url: `/swarm/${campaign.slug}/og.png`,
     width: 1200,
     height: 630,
     type: "image/png",
