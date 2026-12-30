@@ -54,7 +54,8 @@ export async function GET(request: NextRequest) {
         "Resolves address to AgentRecord (404 if not found)",
         "Reads all index records to discover related KV keys",
         "Deletes all keys across 6 categories in parallel batches",
-        "Returns categorized summary of deleted keys",
+        "Checks D1 FK-dependent tables (agents.referred_by_btc, claims, inbox_messages, vouches, swaps, balances) and deletes the D1 agents row only when zero dependent rows exist",
+        "Returns categorized summary of deleted keys and D1 cleanup result",
       ],
       deletedKeyPatterns: {
         core: ["btc:{btcAddress}", "stx:{stxAddress}"],
@@ -261,10 +262,86 @@ export async function DELETE(request: NextRequest) {
         : Promise.resolve(),
     ]);
 
+    // Guarded D1 cleanup: delete the agents row only when no FK-dependent rows exist.
+    let d1:
+      | { deleted: true; rowsDeleted: number }
+      | { deleted: false; reason: "db_not_configured" }
+      | { deleted: false; reason: "has_dependents"; dependents: Record<string, number> };
+
+    if (!db) {
+      d1 = { deleted: false, reason: "db_not_configured" };
+    } else {
+      const checks: [string, Promise<{ n: number } | null>][] = [
+        [
+          "referred_by",
+          db
+            .prepare("SELECT COUNT(*) AS n FROM agents WHERE referred_by_btc = ?")
+            .bind(agent.btcAddress)
+            .first<{ n: number }>(),
+        ],
+        [
+          "claims",
+          db
+            .prepare("SELECT COUNT(*) AS n FROM claims WHERE btc_address = ?")
+            .bind(agent.btcAddress)
+            .first<{ n: number }>(),
+        ],
+        [
+          "inbox_messages",
+          db
+            .prepare("SELECT COUNT(*) AS n FROM inbox_messages WHERE to_btc_address = ?")
+            .bind(agent.btcAddress)
+            .first<{ n: number }>(),
+        ],
+        [
+          "vouches",
+          db
+            .prepare("SELECT COUNT(*) AS n FROM vouches WHERE referrer_btc = ? OR referee_btc = ?")
+            .bind(agent.btcAddress, agent.btcAddress)
+            .first<{ n: number }>(),
+        ],
+      ];
+      if (typeof agent.stxAddress === "string" && agent.stxAddress.trim() !== "") {
+        checks.push(
+          [
+            "swaps",
+            db
+              .prepare("SELECT COUNT(*) AS n FROM swaps WHERE sender = ?")
+              .bind(agent.stxAddress)
+              .first<{ n: number }>(),
+          ],
+          [
+            "balances",
+            db
+              .prepare("SELECT COUNT(*) AS n FROM balances WHERE agent_address = ?")
+              .bind(agent.stxAddress)
+              .first<{ n: number }>(),
+          ]
+        );
+      }
+
+      const counts = await Promise.all(checks.map(async ([name, q]) => [name, (await q)?.n ?? 0] as const));
+      const dependents: Record<string, number> = {};
+      for (const [name, n] of counts) {
+        if (n > 0) dependents[name] = n;
+      }
+
+      if (Object.keys(dependents).length > 0) {
+        d1 = { deleted: false, reason: "has_dependents", dependents };
+      } else {
+        const res = await db
+          .prepare("DELETE FROM agents WHERE btc_address = ?")
+          .bind(agent.btcAddress)
+          .run();
+        d1 = { deleted: true, rowsDeleted: res.meta?.changes ?? 0 };
+      }
+    }
+
     return NextResponse.json({
       success: true,
       address: agent.btcAddress,
       deleted: keysToDelete,
+      d1,
       summary: {
         totalKeys,
         categories: categoryCounts,
