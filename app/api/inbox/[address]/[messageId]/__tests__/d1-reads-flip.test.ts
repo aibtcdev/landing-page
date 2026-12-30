@@ -162,7 +162,7 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.message).toMatchObject({ messageId: MSG_ID, toBtcAddress: ADDR_A });
     expect(body.reply).toBeNull();
     expect(body.recipient).toMatchObject({ btcAddress: ADDR_A });
@@ -179,7 +179,7 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
     );
 
     expect(res.status).toBe(404);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("Message not found");
   });
 
@@ -196,7 +196,7 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
 
     // MUST be 404, not 200 — a 200 would be a non-auth disclosure
     expect(res.status).toBe(404);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("Message not found");
 
     // Verify the D1 query was called with ADDR_B (not ADDR_A), confirming
@@ -220,7 +220,7 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
 
     expect(res.status).toBe(503);
     expect(res.status).not.toBe(500);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({
       error: "transient_d1_unavailable",
       retry_after: 5,
@@ -242,7 +242,7 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
     );
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
   });
 
@@ -261,7 +261,7 @@ describe("Phase 2.5 Step 3.2 — GET /api/inbox/[address]/[messageId] D1 flip", 
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.reply).not.toBeNull();
     expect(body.reply).toMatchObject({
       messageId: MSG_ID,

@@ -221,7 +221,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.success).toBe(true);
     expect(body.message).toMatch(/reply sent/i);
 
@@ -246,7 +246,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(404);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("Message not found");
     expect(body.messageId).toBe(MSG_ID);
   });
@@ -262,7 +262,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(409);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("Reply already exists for this message");
     expect(body.status).toBe("already_delivered");
     expect(body.action).toBe("stop_polling");
@@ -297,7 +297,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(422);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({
       error: "reply_recipient_unregistered",
       messageId: MSG_ID,
@@ -317,7 +317,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(422);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("reply_recipient_unregistered");
     expect(body.message).toMatch(/no sender or payer address was recorded/i);
     expect(body.message).not.toMatch(/registers/);
@@ -377,7 +377,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(422);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.message).toMatch(/signer of this message.*unless the signer registers/);
   });
 
@@ -387,7 +387,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({ error: "transient_d1_unavailable", retry_after: 5 });
     expect(res.headers.get("Retry-After")).toBe("5");
   });
@@ -401,7 +401,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
 
     expect(res.status).toBe(503);
     expect(res.status).not.toBe(500);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({
       error: "transient_d1_unavailable",
       retry_after: 5,
@@ -420,7 +420,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(res.headers.get("Retry-After")).toBe("5");
@@ -437,7 +437,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
     const res = await POST(buildPostRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(res.headers.get("Retry-After")).toBe("5");
@@ -457,7 +457,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
 
     // Partial write detected → complete the operation → 201 with recovered=true
     expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.success).toBe(true);
     expect(body.recovered).toBe(true);
 
@@ -541,7 +541,7 @@ describe("Phase 2.5 Step 3.5 — POST outbox write-path D1 flip", () => {
 
     // D1 is required for auth reads — no DB → 503
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(res.headers.get("Retry-After")).toBe("5");

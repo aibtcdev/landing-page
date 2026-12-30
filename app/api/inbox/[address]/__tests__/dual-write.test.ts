@@ -332,7 +332,7 @@ describe("POST /api/inbox/[address] — D1 sole-source-of-truth (Phase 2.5 Step 
     // D1 failure must propagate — sender retries rather than losing the message
     expect(resp.status).toBe(503);
     expect(resp.headers.get("Retry-After")).toBe("5");
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
   });
@@ -490,7 +490,7 @@ describe("POST /api/outbox/[address] — D1 sole-source-of-truth (Phase 2.5 Step
     // D1 failure must propagate — replier retries rather than losing the reply
     expect(resp.status).toBe(503);
     expect(resp.headers.get("Retry-After")).toBe("5");
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
   });

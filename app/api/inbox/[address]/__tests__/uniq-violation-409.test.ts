@@ -270,7 +270,7 @@ describe("POST /api/inbox/[address] — txid-recovery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildTxidRecoveryRequest(), routeParams());
 
     expect(resp.status).toBe(409);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     // Standardized to match the post-INSERT UNIQUE-violation 409 shape.
     expect(body.error).toBe("already_redeemed");
     expect(body.existingMessageId).toBe(EXISTING_MESSAGE_ID);
@@ -302,7 +302,7 @@ describe("POST /api/inbox/[address] — txid-recovery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildTxidRecoveryRequest(), routeParams());
 
     expect(resp.status).toBe(409);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("already_redeemed");
     expect(body.existingMessageId).toBe(EXISTING_MESSAGE_ID);
   });
@@ -342,7 +342,7 @@ describe("POST /api/inbox/[address] — txid-recovery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildTxidRecoveryRequest(), routeParams());
 
     expect(resp.status).toBe(409);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("already_redeemed");
     expect(body.existingMessageId).toBeNull();
   });
@@ -363,7 +363,7 @@ describe("POST /api/inbox/[address] — txid-recovery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildTxidRecoveryRequest(), routeParams());
 
     expect(resp.status).toBe(503);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(resp.headers.get("Retry-After")).toBe("5");
@@ -416,7 +416,7 @@ describe("POST /api/inbox/[address] — x402 delivery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildX402Request(), routeParams());
 
     expect(resp.status).toBe(409);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("already_redeemed");
     expect(body.existingMessageId).toBe(EXISTING_MESSAGE_ID);
   });
@@ -450,7 +450,7 @@ describe("POST /api/inbox/[address] — x402 delivery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildX402Request(), routeParams());
 
     expect(resp.status).toBe(409);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("already_redeemed");
     expect(body.existingMessageId).toBeNull();
   });
@@ -469,7 +469,7 @@ describe("POST /api/inbox/[address] — x402 delivery UNIQUE violation → 409 (
     const resp = await inboxPOST(buildX402Request(), routeParams());
 
     expect(resp.status).toBe(503);
-    const body = await resp.json();
+    const body = (await resp.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(resp.headers.get("Retry-After")).toBe("5");
@@ -556,7 +556,7 @@ describe("retry-storm simulation — 5 concurrent requests with same payment_txi
     const conflictResponses = await Promise.all(
       responses
         .filter((r) => r.status === 409)
-        .map((r) => r.json())
+        .map((r) => r.json() as Promise<{ error: string; existingMessageId: string }>)
     );
     for (const body of conflictResponses) {
       expect(body.error).toBe("already_redeemed");
@@ -618,7 +618,7 @@ describe("retry-storm simulation — 5 concurrent requests with same payment_txi
     const conflictBodies = await Promise.all(
       responses
         .filter((r) => r.status === 409)
-        .map((r) => r.json())
+        .map((r) => r.json() as Promise<{ error: string; existingMessageId: string }>)
     );
     for (const body of conflictBodies) {
       expect(body.error).toBe("already_redeemed");

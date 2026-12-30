@@ -177,7 +177,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox).toBeDefined();
     expect(body.outbox.replies).toHaveLength(1);
     expect(body.outbox.replies[0]).toMatchObject({
@@ -198,7 +198,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox.replies).toHaveLength(0);
     expect(body.outbox.totalCount).toBe(0);
     // Self-documenting — includes howToReply
@@ -212,7 +212,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(404);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("Agent not found");
   });
 
@@ -229,7 +229,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
     const res = await GET(buildGetRequest(ADDR_B), buildContext(ADDR_B));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     // MUST be empty — addr_A's reply must NOT appear here
     expect(body.outbox.replies).toHaveLength(0);
     expect(body.outbox.totalCount).toBe(0);
@@ -252,7 +252,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
 
     expect(res.status).toBe(503);
     expect(res.status).not.toBe(500);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({
       error: "transient_d1_unavailable",
       retry_after: 5,
@@ -271,7 +271,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
   });
 
@@ -283,7 +283,7 @@ describe("Phase 2.5 Step 3.3 — GET /api/outbox/[address] D1 flip", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox.pagination).toBeDefined();
     expect(body.outbox.pagination).toMatchObject({
       limit: 20,
@@ -308,7 +308,7 @@ describe("Phase 2.5 Step 3.3 — pagination metadata correctness", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox.totalCount).toBe(50);
     expect(body.outbox.replies).toHaveLength(20);
     expect(body.outbox.pagination.hasMore).toBe(true);
@@ -329,7 +329,7 @@ describe("Phase 2.5 Step 3.3 — pagination metadata correctness", () => {
     const res = await GET(buildGetRequest(ADDR_A), buildContext(ADDR_A));
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox.pagination.hasMore).toBe(false);
     expect(body.outbox.pagination.nextOffset).toBeNull();
   });
@@ -349,7 +349,7 @@ describe("Phase 2.5 Step 3.3 — pagination metadata correctness", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox.replies).toHaveLength(0);
     expect(body.outbox.totalCount).toBe(5);
     expect(body.outbox.pagination.offset).toBe(100);
@@ -371,7 +371,7 @@ describe("Phase 2.5 Step 3.3 — query param validation (NaN guard)", () => {
 
     expect(res.status).toBe(400);
     expect(res.status).not.toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("invalid_query_param");
     // D1 helpers must never be invoked for invalid input
     expect(listOutboxRepliesFromD1).not.toHaveBeenCalled();
@@ -386,7 +386,7 @@ describe("Phase 2.5 Step 3.3 — query param validation (NaN guard)", () => {
     );
 
     expect(res.status).toBe(400);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("invalid_query_param");
   });
 
@@ -433,7 +433,7 @@ describe("Phase 2.5 Step 3.3 — query param validation (NaN guard)", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.outbox.pagination.limit).toBe(100);
     expect(body.outbox.pagination.offset).toBe(0);
   });

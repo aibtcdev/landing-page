@@ -8,7 +8,7 @@ async function expectRetiredResponse(response: Response) {
   );
   expect(response.headers.has("allow")).toBe(false);
 
-  const body = await response.json();
+  const body = (await response.json()) as any;
   expect(body).toMatchObject({
     error: "retired",
     replacement: {

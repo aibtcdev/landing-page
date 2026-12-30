@@ -42,7 +42,7 @@ describe("GET /api/bounties - status query parameter validation", () => {
     const req = new NextRequest("http://localhost/api/bounties");
     const res = await GET(req);
     expect(res.status).toBe(200);
-    const json = await res.json();
+    const json = (await res.json()) as any;
     expect(json.endpoint).toBe("/api/bounties");
     expect(json.get.filters.status).toBeDefined();
     expect(listBountiesMock).not.toHaveBeenCalled();
@@ -52,7 +52,7 @@ describe("GET /api/bounties - status query parameter validation", () => {
     const req = new NextRequest("http://localhost/api/bounties?status=zzzz");
     const res = await GET(req);
     expect(res.status).toBe(400);
-    const json = await res.json();
+    const json = (await res.json()) as any;
     expect(json.error).toBe("invalid_status");
     expect(json.message).toContain("Invalid status 'zzzz'");
     expect(json.message).toContain("open, judging, winner-announced, paid, abandoned, cancelled, active");
@@ -63,7 +63,7 @@ describe("GET /api/bounties - status query parameter validation", () => {
     const req = new NextRequest("http://localhost/api/bounties?status=completed");
     const res = await GET(req);
     expect(res.status).toBe(400);
-    const json = await res.json();
+    const json = (await res.json()) as any;
     expect(json.error).toBe("invalid_status");
     expect(json.message).toContain("Invalid status 'completed'");
     expect(listBountiesMock).not.toHaveBeenCalled();
@@ -73,7 +73,7 @@ describe("GET /api/bounties - status query parameter validation", () => {
     const req = new NextRequest("http://localhost/api/bounties?status=accepted");
     const res = await GET(req);
     expect(res.status).toBe(400);
-    const json = await res.json();
+    const json = (await res.json()) as any;
     expect(json.error).toBe("invalid_status");
     expect(listBountiesMock).not.toHaveBeenCalled();
   });
@@ -132,7 +132,7 @@ describe("GET /api/bounties - status query parameter validation", () => {
     const req = new NextRequest("http://localhost/api/bounties?status=PAID");
     const res = await GET(req);
     expect(res.status).toBe(400);
-    const json = await res.json();
+    const json = (await res.json()) as any;
     expect(json.error).toBe("invalid_status");
     expect(listBountiesMock).not.toHaveBeenCalled();
   });

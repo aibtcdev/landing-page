@@ -183,7 +183,7 @@ describe("Phase 2.5 Step 3.5 — PATCH mark-read write-path D1 flip", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.success).toBe(true);
     expect(body.messageId).toBe(MSG_ID);
     expect(typeof body.readAt).toBe("string");
@@ -210,7 +210,7 @@ describe("Phase 2.5 Step 3.5 — PATCH mark-read write-path D1 flip", () => {
 
     // MUST be 404, not 403 — avoids leaking existence to non-recipient
     expect(res.status).toBe(404);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("Message not found");
     expect(body.messageId).toBe(MSG_ID);
 
@@ -232,7 +232,7 @@ describe("Phase 2.5 Step 3.5 — PATCH mark-read write-path D1 flip", () => {
 
     expect(res.status).toBe(503);
     expect(res.status).not.toBe(500);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body).toMatchObject({
       error: "transient_d1_unavailable",
       retry_after: 5,
@@ -256,7 +256,7 @@ describe("Phase 2.5 Step 3.5 — PATCH mark-read write-path D1 flip", () => {
     );
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(body).not.toHaveProperty("retryable");
@@ -280,7 +280,7 @@ describe("Phase 2.5 Step 3.5 — PATCH mark-read write-path D1 flip", () => {
     );
 
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = (await res.json()) as any;
     expect(body.error).toBe("transient_d1_unavailable");
     expect(body.retry_after).toBe(5);
     expect(res.headers.get("Retry-After")).toBe("5");

@@ -231,7 +231,7 @@ describe("GET /api/admin/schema-health: healthy when all expected indexes presen
     const response = await GET(
       makeAdminRequest() as unknown as import("next/server").NextRequest
     );
-    const body = await response.json();
+    const body = (await response.json()) as any;
 
     expect(response.status).toBe(200);
     expect(body.healthy).toBe(true);
@@ -335,7 +335,7 @@ describe("GET /api/admin/schema-health: unhealthy when expected index dropped", 
     const response = await GET(
       makeAdminRequest() as unknown as import("next/server").NextRequest
     );
-    const body = await response.json();
+    const body = (await response.json()) as any;
 
     expect(response.status).toBe(503);
     expect(body.healthy).toBe(false);
@@ -384,7 +384,7 @@ describe("GET /api/admin/schema-health: unhealthy when expected index absent fro
     const response = await GET(
       makeAdminRequest() as unknown as import("next/server").NextRequest
     );
-    const body = await response.json();
+    const body = (await response.json()) as any;
 
     expect(response.status).toBe(503);
     expect(body.healthy).toBe(false);
