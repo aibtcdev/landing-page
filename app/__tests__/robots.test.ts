@@ -14,7 +14,7 @@ describe("robots.txt rules", () => {
     const wildcardRule = rules.find((r) => r.userAgent === "*");
     expect(wildcardRule).toBeDefined();
     expect(wildcardRule?.allow).toEqual(
-      expect.arrayContaining(["/", "/api/og/", "/api/swarm/og/"])
+      expect.arrayContaining(["/", "/api/og/", "/api/swarm/og/", "/api/badge/"])
     );
     expect(wildcardRule?.disallow).toEqual(["/api/"]);
   });
