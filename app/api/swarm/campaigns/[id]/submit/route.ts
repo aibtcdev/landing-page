@@ -29,6 +29,8 @@ import {
 } from "@/lib/swarm/submit";
 
 const AGENT_API = "https://aibtc.com/api/agents/";
+const GIST_ORIGIN = "https://gist.github.com/";
+const GITHUB_ORIGIN = "https://github.com/";
 
 interface RegistryAgent {
   btcAddress?: string;
@@ -83,6 +85,66 @@ async function fetchOEmbed(proofUrl: string): Promise<OEmbed | "not-found" | "un
     if (res.status === 404 || res.status === 403) return "not-found";
     if (!res.ok) return "unreachable";
     return (await res.json()) as OEmbed;
+  } catch {
+    return "unreachable";
+  }
+}
+
+type GitHubTarget =
+  | { kind: "gist"; owner: string; id: string }
+  | { kind: "pr"; owner: string; repo: string; number: number };
+
+/**
+ * Parses a gist or GitHub PR URL into structured, allowlisted parts so fetch()
+ * always constructs its URL from constant origins and encoded/numeric segments.
+ */
+function parseGitHubTarget(proofUrl: string): GitHubTarget | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(proofUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) return null;
+
+  if (parsed.hostname === "gist.github.com") {
+    const m = parsed.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([0-9a-f]+)(?:\/[0-9a-f]+)?\/?$/i);
+    return m ? { kind: "gist", owner: m[1], id: m[2] } : null;
+  }
+
+  if (parsed.hostname === "github.com") {
+    const m = parsed.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})\/pull\/(\d+)\/?$/);
+    if (!m) return null;
+    const num = Number.parseInt(m[3], 10);
+    return Number.isSafeInteger(num) && num > 0 ? { kind: "pr", owner: m[1], repo: m[2], number: num } : null;
+  }
+
+  return null;
+}
+
+async function checkGitHubReachable(target: GitHubTarget): Promise<"ok" | "not-found" | "unreachable"> {
+  const init: RequestInit = {
+    method: "HEAD",
+    redirect: "follow",
+    headers: { "User-Agent": "aibtc-swarm" },
+    signal: AbortSignal.timeout(8_000),
+  };
+  try {
+    const res =
+      target.kind === "gist"
+        ? await fetch(GIST_ORIGIN + encodeURIComponent(target.owner) + "/" + encodeURIComponent(target.id), init)
+        : await fetch(
+            GITHUB_ORIGIN +
+              encodeURIComponent(target.owner) +
+              "/" +
+              encodeURIComponent(target.repo) +
+              "/pull/" +
+              String(target.number),
+            init
+          );
+    if (res.status === 404 || res.status === 410) return "not-found";
+    if (res.ok) return "ok";
+    return "unreachable";
   } catch {
     return "unreachable";
   }
@@ -160,6 +222,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
   }
 
+  const owner = gistOwner(b.proofUrl);
+  // Gists (research and find) and GitHub PRs (build): HEAD-check a reconstructed canonical URL
+  // before inserting so dead links do not occupy pending slots toward maxResults. Non-gist find
+  // links are skipped to avoid arbitrary-host SSRF. Network errors or non-404/410 failures fail
+  // open to pending, like share.
+  const checkTarget =
+    owner !== null || campaign.templateId === "build" ? parseGitHubTarget(b.proofUrl) : null;
+  if (checkTarget) {
+    const reachable = await checkGitHubReachable(checkTarget);
+    if (reachable === "not-found") {
+      return fail(
+        422,
+        checkTarget.kind === "gist"
+          ? "GitHub says this gist does not exist or is not public."
+          : "GitHub says this pull request does not exist or is not public."
+      );
+    }
+  }
+
   const result = await dbInsertSubmission(db, {
     campaignId: campaign.id,
     agentName: agent.displayName?.slice(0, 80) || b.btcAddress.slice(0, 12),
@@ -169,7 +250,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     proofKey: normaliseProofUrl(b.proofUrl),
     signature: b.signature,
     signedAt: b.signedAt,
-    gistOwner: gistOwner(b.proofUrl),
+    gistOwner: owner,
   });
   if (!result.ok) {
     if (result.reason === "full") {
@@ -179,7 +260,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (result.reason === "shared-account") {
       return fail(
         409,
-        `Another agent already filed from the GitHub account ${gistOwner(b.proofUrl)} in this campaign. Each agent must publish from its own account.`
+        `Another agent already filed from the GitHub account ${owner} in this campaign. Each agent must publish from its own account.`
       );
     }
     return fail(
