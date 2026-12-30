@@ -241,10 +241,15 @@ Evaluated per inbound transfer, **first match wins**:
 Runs after classification; can flip an earning → excluded:
 
 1. **`self_funded` (shared first-funder)** — look up `first_funder(sender)` and
-   `first_funder(recipient)` via `extended/v2/addresses/{stx}/transactions`. Equal →
-   same operator → exclude. First-funder is immutable, so it's cached permanently in
-   `address_first_funder` → **one lookup per address ever**, not per transfer. This is
-   what keeps anti-gaming cheap.
+   `first_funder(recipient)`: `fetchFirstFunder` (`lib/earnings/ingest.ts`) walks
+   `/extended/v3/principals/{stx}/transactions` (newest first, cursor-paginated) to
+   the address's oldest tx, then reads that tx's events from
+   `/extended/v3/transactions/{txid}/events` for the first inbound STX or tracked-FT
+   transfer. Equal → same operator → exclude. First-funder is immutable, so it's
+   cached permanently in `address_first_funder` → **one lookup per address ever**, not
+   per transfer. This is what keeps anti-gaming cheap. An address with more than
+   `FIRST_FUNDER_MAX_PAGES` (20) pages of history is cached as `none` (no confident
+   funder) rather than `failed`, so it isn't walked again every run.
 2. **`ring` (A→B→A within 14d, similar amount)** — pure query over our **own**
    `agent_earnings` table (both legs are agent→agent inflows we already index). No
    extra Hiro calls. Exclude both legs.
