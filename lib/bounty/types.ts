@@ -11,7 +11,7 @@
  * computes the same status, instantly.
  */
 
-import { ACCEPT_GRACE_MS, PAY_GRACE_MS } from "./constants";
+import { ACCEPT_GRACE_MS, PAY_GRACE_MS, TEAM_MAX } from "./constants";
 
 /**
  * The seven observable states of a bounty.
@@ -68,6 +68,10 @@ export interface BountyRecord {
   rulingUrl?: string;
   updatedAt: string;
   tags?: string[];
+  /** Optional minimum team size (lead included). Defaults to 1. */
+  teamMin?: number;
+  /** Optional maximum team size (lead included). Defaults to TEAM_MAX. */
+  teamMax?: number;
 }
 
 /**
@@ -193,4 +197,23 @@ export interface BountyPaymentHint {
   recipientBtcAddress?: string;
   amountSats: number;
   sbtcContract: string;
+}
+
+/**
+ * Returned in `payment` on team wins so older clients reading
+ * `payment.recipientStxAddress` fail loudly instead of paying only the lead.
+ */
+export interface BountyTeamPaymentGuard {
+  split: true;
+  see: "payments";
+}
+
+/** Effective team size bounds for a bounty (defaults to 1..TEAM_MAX). */
+export function bountyTeamBounds(
+  bounty: Pick<BountyRecord, "teamMin" | "teamMax">
+): { min: number; max: number } {
+  return {
+    min: bounty.teamMin ?? 1,
+    max: bounty.teamMax ?? TEAM_MAX,
+  };
 }

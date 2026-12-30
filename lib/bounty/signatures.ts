@@ -12,7 +12,7 @@
  * address matches and `signedAt` is within `SIGNATURE_WINDOW_SECONDS`.
  */
 
-import { SIGNATURE_MESSAGE_FORMATS } from "./constants";
+import { SIGNATURE_MESSAGE_FORMATS, TEAM_MAX } from "./constants";
 
 /** Join tags with commas; empty string when no tags. */
 function joinTags(tags: string[] | undefined): string {
@@ -36,8 +36,10 @@ export function buildCreateMessage(params: {
   tags?: string[];
   signedAt: string;
   opensAt?: string;
+  teamMin?: number;
+  teamMax?: number;
 }): string {
-  const message = SIGNATURE_MESSAGE_FORMATS.CREATE
+  const base = SIGNATURE_MESSAGE_FORMATS.CREATE
     .replace("{posterBtc}", params.posterBtcAddress)
     .replace("{title}", params.title)
     .replace("{description}", params.description)
@@ -45,7 +47,11 @@ export function buildCreateMessage(params: {
     .replace("{expiresAt}", params.expiresAt)
     .replace("{tags}", joinTags(params.tags))
     .replace("{signedAt}", params.signedAt);
-  return params.opensAt ? `${message} | ${params.opensAt}` : message;
+  let message = params.opensAt ? `${base} | ${params.opensAt}` : base;
+  if (params.teamMin !== undefined || params.teamMax !== undefined) {
+    message = `${message} | team:${params.teamMin ?? 1}-${params.teamMax ?? TEAM_MAX}`;
+  }
+  return message;
 }
 
 /**

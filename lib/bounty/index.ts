@@ -11,10 +11,11 @@ export type {
   BountySubmission,
   BountyWinner,
   BountyPaymentHint,
+  BountyTeamPaymentGuard,
   BountyTeamMember,
   BountyPayout,
 } from "./types";
-export { bountyStatus, splitReward } from "./types";
+export { bountyStatus, bountyTeamBounds, splitReward } from "./types";
 
 export {
   TITLE_MAX,

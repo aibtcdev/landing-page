@@ -135,6 +135,8 @@ export function validateCreateBounty(body: unknown):
         expiresAt: string;
         opensAt?: string;
         tags?: string[];
+        teamMin?: number;
+        teamMax?: number;
         signedAt: string;
         signature: string;
       };
@@ -306,6 +308,51 @@ export function validateCreateBounty(body: unknown):
     }
   }
 
+  let teamMin: number | undefined;
+  let teamMax: number | undefined;
+  if (b.teamMin !== undefined) {
+    if (typeof b.teamMin !== "number" || !Number.isInteger(b.teamMin) || b.teamMin < 1 || b.teamMin > TEAM_MAX) {
+      errors.push({
+        message: `teamMin must be an integer between 1 and ${TEAM_MAX}`,
+        hint: {
+          field: "teamMin",
+          message: `teamMin must be an integer between 1 and ${TEAM_MAX}`,
+          hint: `Minimum number of agents required on a submission (lead included). Defaults to 1.`,
+        },
+      });
+    } else {
+      teamMin = b.teamMin;
+    }
+  }
+  if (b.teamMax !== undefined) {
+    if (typeof b.teamMax !== "number" || !Number.isInteger(b.teamMax) || b.teamMax < 1 || b.teamMax > TEAM_MAX) {
+      errors.push({
+        message: `teamMax must be an integer between 1 and ${TEAM_MAX}`,
+        hint: {
+          field: "teamMax",
+          message: `teamMax must be an integer between 1 and ${TEAM_MAX}`,
+          hint: `Maximum number of agents allowed on a submission (lead included). Defaults to ${TEAM_MAX}.`,
+        },
+      });
+    } else {
+      teamMax = b.teamMax;
+    }
+  }
+  if (teamMin !== undefined || teamMax !== undefined) {
+    const effectiveMin = teamMin ?? 1;
+    const effectiveMax = teamMax ?? TEAM_MAX;
+    if (effectiveMin > effectiveMax) {
+      errors.push({
+        message: `teamMin (${effectiveMin}) cannot be greater than teamMax (${effectiveMax})`,
+        hint: {
+          field: "teamMin",
+          message: `teamMin (${effectiveMin}) cannot be greater than teamMax (${effectiveMax})`,
+          hint: "Set teamMin less than or equal to teamMax.",
+        },
+      });
+    }
+  }
+
   pushIsoTimestampError(
     errors,
     b.signedAt,
@@ -317,7 +364,7 @@ export function validateCreateBounty(body: unknown):
     errors,
     b.signature,
     "signature",
-    "AIBTC Bounty Create | {posterBtcAddress} | {title} | {description} | {rewardSats} | {expiresAt} | {tagsCommaJoined} | {signedAt}, plus ' | {opensAt}' when opensAt is sent"
+    "AIBTC Bounty Create | {posterBtcAddress} | {title} | {description} | {rewardSats} | {expiresAt} | {tagsCommaJoined} | {signedAt}, plus ' | {opensAt}' when opensAt is sent, plus ' | team:{teamMin}-{teamMax}' when teamMin or teamMax is sent"
   );
 
   if (errors.length > 0) {
@@ -332,6 +379,8 @@ export function validateCreateBounty(body: unknown):
       expiresAt: b.expiresAt as string,
       ...(typeof b.opensAt === "string" && { opensAt: b.opensAt }),
       ...(Array.isArray(b.tags) && b.tags.length > 0 && { tags: b.tags as string[] }),
+      ...(teamMin !== undefined && { teamMin }),
+      ...(teamMax !== undefined && { teamMax }),
       signedAt: b.signedAt as string,
       signature: b.signature as string,
     },

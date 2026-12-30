@@ -43,6 +43,8 @@ interface D1BountyRow {
   ruling_url: string | null;
   updated_at: string;
   tags: string | null;
+  team_min?: number | null;
+  team_max?: number | null;
 }
 
 interface D1SubmissionRow {
@@ -91,6 +93,8 @@ function rowToBounty(row: D1BountyRow): BountyRecord {
     ...(row.ruling_url != null && { rulingUrl: row.ruling_url }),
     updatedAt: row.updated_at,
     ...(row.tags != null && safeParseTags(row.tags)),
+    ...(row.team_min != null && { teamMin: row.team_min }),
+    ...(row.team_max != null && { teamMax: row.team_max }),
   };
 }
 
@@ -338,6 +342,34 @@ export async function insertBounty(
   db: D1Database,
   bounty: BountyRecord
 ): Promise<void> {
+  if (bounty.teamMin !== undefined || bounty.teamMax !== undefined) {
+    await db
+      .prepare(
+        `INSERT INTO bounties (
+          id, poster_btc_address, poster_stx_address, title, description,
+          reward_sats, submission_count, created_at, expires_at, opens_at, updated_at, tags,
+          team_min, team_max
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        bounty.id,
+        bounty.posterBtcAddress,
+        bounty.posterStxAddress,
+        bounty.title,
+        bounty.description,
+        bounty.rewardSats,
+        bounty.submissionCount,
+        bounty.createdAt,
+        bounty.expiresAt,
+        bounty.opensAt ?? null,
+        bounty.updatedAt,
+        bounty.tags && bounty.tags.length > 0 ? JSON.stringify(bounty.tags) : null,
+        bounty.teamMin ?? 1,
+        bounty.teamMax ?? 5
+      )
+      .run();
+    return;
+  }
   await db
     .prepare(
       `INSERT INTO bounties (

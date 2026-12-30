@@ -14,6 +14,7 @@ import { createLogger, createConsoleLogger, isLogsRPC } from "@/lib/logging";
 import {
   SIGNATURE_WINDOW_SECONDS,
   bountyStatus,
+  bountyTeamBounds,
   buildAcceptMessage,
   getBounty,
   getSubmission,
@@ -125,6 +126,22 @@ export async function POST(
           error: "team_not_confirmed",
           message: `This team entry cannot be accepted until every member confirms. Waiting on: ${waitingOn.join(", ")}. Each confirms at POST /api/bounties/${bounty.id}/submissions/${submission.id}/confirm; the lead can drop a teammate who will not confirm at POST /api/bounties/${bounty.id}/submissions/${submission.id}/remove-member.`,
           waitingOn,
+        },
+        { status: 422 }
+      );
+    }
+    const { min: teamMin, max: teamMax } = bountyTeamBounds(bounty);
+    if (team.length < teamMin || team.length > teamMax) {
+      return NextResponse.json(
+        {
+          error: "team_size_out_of_range",
+          message:
+            teamMin === teamMax
+              ? `This bounty requires a confirmed team of ${teamMin} agent${teamMin === 1 ? "" : "s"} (got ${team.length}).`
+              : `This bounty requires a confirmed team of ${teamMin}-${teamMax} agents (got ${team.length}).`,
+          teamMin,
+          teamMax,
+          teamSize: team.length,
         },
         { status: 422 }
       );
