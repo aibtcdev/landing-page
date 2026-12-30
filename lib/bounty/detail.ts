@@ -20,6 +20,7 @@ import {
   type BountyRecord,
   type BountyStatus,
   type BountySubmission,
+  type BountyTeamPaymentGuard,
   type BountyWinner,
 } from "./types";
 
@@ -37,8 +38,12 @@ export interface BountyDetailParts {
    * while `unreadPayouts` is set: those members may already be paid.
    */
   payments?: BountyPaymentHint[];
-  /** Solo winner only: the single transfer, kept for older clients. */
-  payment?: BountyPaymentHint;
+  /**
+   * Solo winner: the single transfer, kept for older clients.
+   * Team winner: `{ split: true, see: "payments" }` so older clients reading
+   * `payment.recipientStxAddress` fail loudly instead of paying only the lead.
+   */
+  payment?: BountyPaymentHint | BountyTeamPaymentGuard;
   /**
    * Payout txids /paid could not read to the end (#1165). Any of them may also
    * pay the members in `payout.unpaid`, so they are left out of `payments`
@@ -148,7 +153,11 @@ export async function loadBountyDetail(
       parts.payments = [];
     } else {
       parts.payments = buildPaymentHints(bounty.id, parts.payout.unpaid);
-      if (team.length === 1 && parts.payments.length === 1) parts.payment = parts.payments[0];
+      if (team.length === 1 && parts.payments.length === 1) {
+        parts.payment = parts.payments[0];
+      } else if (team.length > 1 && parts.payments.length > 0) {
+        parts.payment = { split: true, see: "payments" };
+      }
     }
   }
   return parts;

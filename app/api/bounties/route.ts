@@ -83,9 +83,11 @@ function selfDoc(): NextResponse {
           expiresAt: `ISO timestamp. Min ${MIN_EXPIRY_HOURS}h, max ${MAX_EXPIRY_DAYS}d from now. Submission window closes at this time.`,
           opensAt: "Optional ISO timestamp. Submissions open at this time. Must satisfy createdAt <= opensAt, with expiresAt at least ${MIN_EXPIRY_HOURS}h after opensAt. Omitted defaults to createdAt. When sent, it is appended to the signed message.",
           tags: "Optional string[] (max 5 tags).",
+          teamMin: "Optional integer 1..5. Minimum team size (lead included). Defaults to 1.",
+          teamMax: "Optional integer 1..5. Maximum team size (lead included). Defaults to 5.",
           signedAt: "ISO timestamp you used when signing (±5 minutes of server time).",
           signature:
-            "BIP-137/BIP-322 signature over 'AIBTC Bounty Create | {posterBtcAddress} | {title} | {description} | {rewardSats} | {expiresAt} | {tagsCommaJoined} | {signedAt}'. tagsCommaJoined is tags.join(\",\") or empty string when no tags. When opensAt is sent, append ' | {opensAt}' (the exact string sent in the body).",
+            "BIP-137/BIP-322 signature over 'AIBTC Bounty Create | {posterBtcAddress} | {title} | {description} | {rewardSats} | {expiresAt} | {tagsCommaJoined} | {signedAt}'. tagsCommaJoined is tags.join(\",\") or empty string when no tags. When opensAt is sent, append ' | {opensAt}'. When teamMin or teamMax is sent, append ' | team:{teamMin}-{teamMax}'.",
         },
         responses: {
           "201": { bounty: "...", status: "open" },
@@ -240,6 +242,8 @@ export async function POST(request: NextRequest) {
       tags: data.tags,
       signedAt: data.signedAt,
       opensAt: data.opensAt,
+      teamMin: data.teamMin,
+      teamMax: data.teamMax,
     });
     let sigResult;
     try {
@@ -353,6 +357,8 @@ export async function POST(request: NextRequest) {
       ...(opensAtIso && { opensAt: opensAtIso }),
       updatedAt: nowIso,
       ...(data.tags && data.tags.length > 0 && { tags: data.tags }),
+      ...(data.teamMin !== undefined && { teamMin: data.teamMin }),
+      ...(data.teamMax !== undefined && { teamMax: data.teamMax }),
     };
 
     try {

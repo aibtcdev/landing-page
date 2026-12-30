@@ -30,6 +30,7 @@ import {
   SIGNATURE_WINDOW_SECONDS,
   TEAM_MAX,
   bountyStatus,
+  bountyTeamBounds,
   buildSubmitMessage,
   buildTeamConfirmMessage,
   dropUnconfirmableInvites,
@@ -203,6 +204,22 @@ export async function POST(
 
     const teammateAddresses = data.teammates ?? [];
     const teamSize = 1 + teammateAddresses.length;
+    const { min: teamMin, max: teamMax } = bountyTeamBounds(bounty);
+    if (teamSize < teamMin || teamSize > teamMax) {
+      return NextResponse.json(
+        {
+          error: "team_size_out_of_range",
+          message:
+            teamMin === teamMax
+              ? `This bounty requires a team of ${teamMin} agent${teamMin === 1 ? "" : "s"} (got ${teamSize}).`
+              : `This bounty requires a team of ${teamMin}-${teamMax} agents (got ${teamSize}).`,
+          teamMin,
+          teamMax,
+          teamSize,
+        },
+        { status: 400 }
+      );
+    }
     if (teamSize > bounty.rewardSats) {
       return NextResponse.json(
         {

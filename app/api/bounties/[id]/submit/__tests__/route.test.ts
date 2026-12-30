@@ -367,4 +367,11 @@ describe("POST /api/bounties/[id]/submit: team entries", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe("team_too_large");
   });
+
+  it("refuses a submission outside the bounty's teamMin..teamMax bounds", async () => {
+    getBountyMock.mockResolvedValue({ ...openBounty(), teamMin: 2, teamMax: 3 });
+    const solo = await call({});
+    expect(solo.status).toBe(400);
+    expect(((await solo.json()) as { error: string }).error).toBe("team_size_out_of_range");
+  });
 });
