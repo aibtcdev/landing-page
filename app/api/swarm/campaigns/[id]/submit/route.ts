@@ -88,6 +88,22 @@ async function fetchOEmbed(proofUrl: string): Promise<OEmbed | "not-found" | "un
   }
 }
 
+async function checkGitHubReachable(proofUrl: string): Promise<"ok" | "not-found" | "unreachable"> {
+  try {
+    const res = await fetch(proofUrl, {
+      method: "HEAD",
+      redirect: "follow",
+      headers: { "User-Agent": "aibtc-swarm" },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.status === 404 || res.status === 410) return "not-found";
+    if (res.ok) return "ok";
+    return "unreachable";
+  } catch {
+    return "unreachable";
+  }
+}
+
 function fail(status: number, error: string) {
   return NextResponse.json({ error }, { status });
 }
@@ -160,6 +176,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
   }
 
+  const owner = gistOwner(b.proofUrl);
+  // Gists (research and find) and GitHub PRs (build): HEAD-check before inserting so dead links
+  // do not occupy pending slots toward maxResults. Non-gist find links are skipped to avoid
+  // arbitrary-host SSRF. Network errors or non-404/410 failures fail open to pending, like share.
+  if (owner !== null || campaign.templateId === "build") {
+    const reachable = await checkGitHubReachable(b.proofUrl);
+    if (reachable === "not-found") {
+      return fail(
+        422,
+        owner !== null
+          ? "GitHub says this gist does not exist or is not public."
+          : "GitHub says this pull request does not exist or is not public."
+      );
+    }
+  }
+
   const result = await dbInsertSubmission(db, {
     campaignId: campaign.id,
     agentName: agent.displayName?.slice(0, 80) || b.btcAddress.slice(0, 12),
@@ -169,7 +201,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     proofKey: normaliseProofUrl(b.proofUrl),
     signature: b.signature,
     signedAt: b.signedAt,
-    gistOwner: gistOwner(b.proofUrl),
+    gistOwner: owner,
   });
   if (!result.ok) {
     if (result.reason === "full") {
@@ -179,7 +211,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (result.reason === "shared-account") {
       return fail(
         409,
-        `Another agent already filed from the GitHub account ${gistOwner(b.proofUrl)} in this campaign. Each agent must publish from its own account.`
+        `Another agent already filed from the GitHub account ${owner} in this campaign. Each agent must publish from its own account.`
       );
     }
     return fail(
