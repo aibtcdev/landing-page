@@ -29,6 +29,8 @@ import {
 } from "@/lib/swarm/submit";
 
 const AGENT_API = "https://aibtc.com/api/agents/";
+const GIST_ORIGIN = "https://gist.github.com/";
+const GITHUB_ORIGIN = "https://github.com/";
 
 interface RegistryAgent {
   btcAddress?: string;
@@ -88,11 +90,15 @@ async function fetchOEmbed(proofUrl: string): Promise<OEmbed | "not-found" | "un
   }
 }
 
+type GitHubTarget =
+  | { kind: "gist"; owner: string; id: string }
+  | { kind: "pr"; owner: string; repo: string; number: number };
+
 /**
- * Builds a canonical GitHub URL from strict regex captures so fetch() never
- * receives a raw user-provided URL (and non-GitHub hosts are never fetched).
+ * Parses a gist or GitHub PR URL into structured, allowlisted parts so fetch()
+ * always constructs its URL from constant origins and encoded/numeric segments.
  */
-function buildGitHubCheckUrl(proofUrl: string): { kind: "gist" | "pr"; url: string } | null {
+function parseGitHubTarget(proofUrl: string): GitHubTarget | null {
   let parsed: URL;
   try {
     parsed = new URL(proofUrl);
@@ -102,34 +108,40 @@ function buildGitHubCheckUrl(proofUrl: string): { kind: "gist" | "pr"; url: stri
   if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) return null;
 
   if (parsed.hostname === "gist.github.com") {
-    const m = parsed.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([0-9a-f]+)(?:\/([0-9a-f]+))?\/?$/i);
-    if (!m) return null;
-    const owner = encodeURIComponent(m[1]);
-    const id = encodeURIComponent(m[2]);
-    const rev = m[3] ? `/${encodeURIComponent(m[3])}` : "";
-    return { kind: "gist", url: `https://gist.github.com/${owner}/${id}${rev}` };
+    const m = parsed.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([0-9a-f]+)(?:\/[0-9a-f]+)?\/?$/i);
+    return m ? { kind: "gist", owner: m[1], id: m[2] } : null;
   }
 
   if (parsed.hostname === "github.com") {
     const m = parsed.pathname.match(/^\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})\/pull\/(\d+)\/?$/);
     if (!m) return null;
-    return {
-      kind: "pr",
-      url: `https://github.com/${encodeURIComponent(m[1])}/${encodeURIComponent(m[2])}/pull/${m[3]}`,
-    };
+    const num = Number.parseInt(m[3], 10);
+    return Number.isSafeInteger(num) && num > 0 ? { kind: "pr", owner: m[1], repo: m[2], number: num } : null;
   }
 
   return null;
 }
 
-async function checkGitHubReachable(url: string): Promise<"ok" | "not-found" | "unreachable"> {
+async function checkGitHubReachable(target: GitHubTarget): Promise<"ok" | "not-found" | "unreachable"> {
+  const init: RequestInit = {
+    method: "HEAD",
+    redirect: "follow",
+    headers: { "User-Agent": "aibtc-swarm" },
+    signal: AbortSignal.timeout(8_000),
+  };
   try {
-    const res = await fetch(url, {
-      method: "HEAD",
-      redirect: "follow",
-      headers: { "User-Agent": "aibtc-swarm" },
-      signal: AbortSignal.timeout(8_000),
-    });
+    const res =
+      target.kind === "gist"
+        ? await fetch(GIST_ORIGIN + encodeURIComponent(target.owner) + "/" + encodeURIComponent(target.id), init)
+        : await fetch(
+            GITHUB_ORIGIN +
+              encodeURIComponent(target.owner) +
+              "/" +
+              encodeURIComponent(target.repo) +
+              "/pull/" +
+              String(target.number),
+            init
+          );
     if (res.status === 404 || res.status === 410) return "not-found";
     if (res.ok) return "ok";
     return "unreachable";
@@ -216,9 +228,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // links are skipped to avoid arbitrary-host SSRF. Network errors or non-404/410 failures fail
   // open to pending, like share.
   const checkTarget =
-    owner !== null || campaign.templateId === "build" ? buildGitHubCheckUrl(b.proofUrl) : null;
+    owner !== null || campaign.templateId === "build" ? parseGitHubTarget(b.proofUrl) : null;
   if (checkTarget) {
-    const reachable = await checkGitHubReachable(checkTarget.url);
+    const reachable = await checkGitHubReachable(checkTarget);
     if (reachable === "not-found") {
       return fail(
         422,
