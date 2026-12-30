@@ -4,8 +4,12 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
-        userAgent: "*",
+        userAgent: "Twitterbot",
         allow: "/",
+      },
+      {
+        userAgent: "*",
+        allow: ["/", "/api/og/", "/api/swarm/og/"],
         disallow: ["/api/"],
       },
     ],

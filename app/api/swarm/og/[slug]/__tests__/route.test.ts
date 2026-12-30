@@ -32,6 +32,7 @@ vi.mock("@/app/api/swarm/og/fonts", () => ({
 import { getCampaignBySlug } from "@/lib/swarm/data";
 import { truncateText } from "@/app/api/swarm/og/card";
 import { GET } from "@/app/api/swarm/og/[slug]/route";
+import { GET as publicOgGet } from "@/app/swarm/[slug]/og.png/route";
 
 function makeCampaign(overrides: Partial<Campaign> = {}): Campaign {
   return {
@@ -146,6 +147,18 @@ describe("GET /api/swarm/og/[slug]", () => {
     });
 
     expect(res.status).toBe(500);
+  });
+
+  it("re-exports the same GET handler at /swarm/[slug]/og.png", async () => {
+    expect(publicOgGet).toBe(GET);
+    (getCampaignBySlug as Mock).mockResolvedValue(makeCampaign());
+
+    const res = await publicOgGet(new Request("https://aibtc.com/swarm/launch-post/og.png"), {
+      params: Promise.resolve({ slug: "launch-post" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
   });
 });
 
