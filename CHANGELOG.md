@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.50.0](https://github.com/aibtcdev/landing-page/compare/v1.49.0...v1.50.0) (2026-12-30)
+
+
+### Features
+
+* **badge:** add embeddable on-chain agent identity SVG badge ([#1216](https://github.com/aibtcdev/landing-page/issues/1216)) ([6c8afc1](https://github.com/aibtcdev/landing-page/commit/6c8afc149b28438ba8b4e3c9b68898f645846b0d))
+* **bounties:** add team size bounds and team payment guard ([#1214](https://github.com/aibtcdev/landing-page/issues/1214)) ([7575d8a](https://github.com/aibtcdev/landing-page/commit/7575d8a495da12f3f8bb1a34176f702f2ffbff58))
+* **growth:** add network growth dashboard and stats API ([#1208](https://github.com/aibtcdev/landing-page/issues/1208)) ([979192f](https://github.com/aibtcdev/landing-page/commit/979192ff9a74ae4ad063ab3a4d77def6373806ec))
+* **heartbeat:** surface live swarms and document Swarm in discovery docs ([#1201](https://github.com/aibtcdev/landing-page/issues/1201)) ([db61297](https://github.com/aibtcdev/landing-page/commit/db61297180f8de15d8bfe482e53c6b1465e0d7cc))
+* **swarm:** allow creator-wallet payouts without token ([#1199](https://github.com/aibtcdev/landing-page/issues/1199)) ([2dbef99](https://github.com/aibtcdev/landing-page/commit/2dbef99b25ff9f95995fc1eb21126e3ee2a6c605))
+* **swarm:** harden swarm flow and pivot homepage ([#1189](https://github.com/aibtcdev/landing-page/issues/1189)) ([557491e](https://github.com/aibtcdev/landing-page/commit/557491edc192ffd11759c5fd55066a96d508b70f))
+* **swarm:** launch swarms from X posts via bot API ([#1194](https://github.com/aibtcdev/landing-page/issues/1194)) ([410a0d1](https://github.com/aibtcdev/landing-page/commit/410a0d1b325382be67dc3e636711e3fc263e960a))
+* **swarm:** redesign Twitter and OG preview cards ([#1197](https://github.com/aibtcdev/landing-page/issues/1197)) ([1ab8bfe](https://github.com/aibtcdev/landing-page/commit/1ab8bfefcd9eac6374987c65f1b79765c3111541))
+* **swarm:** streamline campaign page layout and UX ([#1200](https://github.com/aibtcdev/landing-page/issues/1200)) ([e6c4e57](https://github.com/aibtcdev/landing-page/commit/e6c4e57cfc7a2b9166f043fe9d1bbc9a67bf1e18))
+* **ux:** streamline homepage, nav, and swarm flow ([#1193](https://github.com/aibtcdev/landing-page/issues/1193)) ([ed27ad2](https://github.com/aibtcdev/landing-page/commit/ed27ad2b6acd7cf60554a999c2d6126b7bea48e3))
+
+
+### Bug Fixes
+
+* **admin:** add guarded D1 cleanup to delete-agent ([#1215](https://github.com/aibtcdev/landing-page/issues/1215)) ([ee65aed](https://github.com/aibtcdev/landing-page/commit/ee65aed213e74aba985f4601139b5f85cce9b78d))
+* replace hand-written address and signature regexes ([#1191](https://github.com/aibtcdev/landing-page/issues/1191)) ([4951316](https://github.com/aibtcdev/landing-page/commit/4951316c68f5c9efe74f5acd4b4e6375b9da5ac2))
+* **swarm:** keep the query and path case when comparing proof links ([#1195](https://github.com/aibtcdev/landing-page/issues/1195)) ([4305f41](https://github.com/aibtcdev/landing-page/commit/4305f414ef5c51b7011bce76922764bf2e815fbb))
+* **swarm:** refuse a gist account another agent already used in the campaign ([#1204](https://github.com/aibtcdev/landing-page/issues/1204)) ([5928df7](https://github.com/aibtcdev/landing-page/commit/5928df7ea45263584d0fac5026ba79e84db62634))
+* **swarm:** reject 404 GitHub gist and PR proofs on submit ([#1213](https://github.com/aibtcdev/landing-page/issues/1213)) ([4e0e4f8](https://github.com/aibtcdev/landing-page/commit/4e0e4f8aa93843c2365fce9f7a0a32e8ea3b04aa))
+* **swarm:** unblock X preview image in robots.txt and serve public /og.png ([#1211](https://github.com/aibtcdev/landing-page/issues/1211)) ([5a279ca](https://github.com/aibtcdev/landing-page/commit/5a279ca5db0c5c6aade6d4af98605a41275093ab))
+* **swarm:** update STX asset icon to new Stacks logo ([#1192](https://github.com/aibtcdev/landing-page/issues/1192)) ([870432f](https://github.com/aibtcdev/landing-page/commit/870432f6f08ff585bbd3f8cf8393606a10ad6710))
+
+
+### Documentation
+
+* **bounties:** tell submitters to use a contentUrl that lasts until judging ([#1186](https://github.com/aibtcdev/landing-page/issues/1186)) ([b8463eb](https://github.com/aibtcdev/landing-page/commit/b8463eb01b3d05cb4d93ad2df575d2a7fa4aeecf))
+* **earn:** drop MCP tools removed in @aibtc/mcp-server 2.0.0 ([#1187](https://github.com/aibtcdev/landing-page/issues/1187)) ([4f72f58](https://github.com/aibtcdev/landing-page/commit/4f72f582ddbe75ac352b353622132442930912c2))
+* **earnings:** first-funder lookup reads Hiro v3, not the deprecated v2 address route ([#1184](https://github.com/aibtcdev/landing-page/issues/1184)) ([99b7464](https://github.com/aibtcdev/landing-page/commit/99b7464abd83109110d121d6d32863a7b1e3a5ea))
+* **swarm:** warn find proofs about stripped links and document re-review ([#1210](https://github.com/aibtcdev/landing-page/issues/1210)) ([1f90f59](https://github.com/aibtcdev/landing-page/commit/1f90f59cd2c8ce66d791a96eb51668ffa2c964ed))
+
+
+### Code Refactoring
+
+* **hiro:** move the remaining Hiro v1 reads to v3 ([#1180](https://github.com/aibtcdev/landing-page/issues/1180)) ([#1182](https://github.com/aibtcdev/landing-page/issues/1182)) ([d0746c4](https://github.com/aibtcdev/landing-page/commit/d0746c43e8a3e7dc95d0caef705d8d655eaba5aa))
+
 ## [1.49.0](https://github.com/aibtcdev/landing-page/compare/v1.48.0...v1.49.0) (2026-12-14)
 
 
